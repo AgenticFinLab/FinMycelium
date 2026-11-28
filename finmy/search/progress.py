@@ -12,11 +12,6 @@ def query_read_feedback(state, sid, query, *, question=None):
     from .topic import SYNONYMS
 
     entry = state.data['sources'][sid]
-    question_names = {question} if question else set()
-    for check in state.data.get('fact_checks', []):
-        names = {check['question'], *check.get('replaces', [])}
-        if question in names:
-            question_names.update(names)
     aliases = {word: min(group) for group in SYNONYMS for word in group}
     terms = lambda text: {aliases.get(word, word) for word in tokens(text)}
     current = terms(query)
@@ -30,12 +25,13 @@ def query_read_feedback(state, sid, query, *, question=None):
                    for q in (query, attempt['query'])]
         negation = [bool(re.search(r'\b(?:not|no|never|without|unless|only)\b|n[\'’]t\b|不|未|无', q, re.I))
                     for q in (query, attempt['query'])]
-        same_question = bool(question and attempt.get('question') in question_names)
-        if ((question and attempt.get('question') and not same_question)
-                or (not same_question and ((numbers[0] - numbers[1] and numbers[1] - numbers[0])
-                    or negation[0] != negation[1]
-                    or len(current & previous) / max(1, len(current | previous)) < .55))):
+        if (numbers[0] != numbers[1] or negation[0] != negation[1]
+                or len(current & previous) / max(1, len(current | previous)) < .55):
             continue
+        locations = {(r['block'], r['start'], r['end']) for r in attempt['ranges']}
+        if failed and locations != repeated_locations:
+            break  # A different returned location is still exploration, not a replay.
+        repeated_locations = locations
         added = [p for p in state.data.get('priority_passages', [])
                  if p['source_id'] == sid and p['version'] == attempt['version']
                  and [p['block'], p['start'], p['end']] not in attempt['marks']]
@@ -50,7 +46,7 @@ def query_read_feedback(state, sid, query, *, question=None):
         progress=dict(new_chars=0, returned_chars=0,
             hint='Two similar reads of this version produced no new located evidence marks. '
                  'Mark useful returned originals now, use another source, or read an explicit new location; '
-                 'rewording the same query is deferred. New questions and new versions remain readable.'))
+                 'rewording the same query is deferred. Distinct queries, new locations and new versions remain readable.'))
 
 
 def record_query_read(state, sid, query, result, *, question=None):
@@ -106,10 +102,6 @@ def provider_observations(state):
 
 def record_progress(state, operation, feedback, *, new_sources=0, new_marks=0, reviewed_chars=0):
     if operation == 'finish':
-        return
-    if feedback.get('kind') in {'task_scope_review', 'task_scope_followups'}:
-        # These bounded review requests are neither failed reads nor evidence gain.
-        # Do not let the review itself trigger stagnation before a followup can run.
         return
     new_chars = feedback.get('progress', {}).get('new_chars', 0)
     version_changed = feedback.get('progress', {}).get('source_version_changed', False)

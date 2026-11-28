@@ -44,7 +44,8 @@ def test_completion_gap_returns_to_ordinary_search_and_cache_selection(tmp_path)
     facts=[check('What did the committee announce?',sid,mark(sid,0,announcement)),
            check(question,status='planned',detail='An announcement is available; completion has not been established.')]
     record_checks(state,facts)
-    normal=context_for(state)['next_steps']
+    assert 'next_steps' not in context_for(state)
+    normal=research_steps(state)
     assert normal[0]['remedy']=='search'
     assert not (state.run_dir/'builder_input.json').exists()
     state.save()
@@ -80,7 +81,8 @@ def test_unread_candidate_uses_same_navigation_without_becoming_read_at_finish(t
     candidate,doc=saved(tools,'interview',original)
     q='What local consent did Ada require before authorizing Orion?'
     record_checks(state,[check(q,status='missing')])
-    normal=context_for(state)['next_steps']
+    assert 'next_steps' not in context_for(state)
+    normal=research_steps(state)
     assert normal[0]['remedy']=='read_source' and normal[0]['source']==candidate
     assert not state.data['sources'][candidate].get('read_ranges')
     def fail(_): raise RuntimeError('Synthetic failure')
@@ -101,9 +103,9 @@ def test_renaming_preserves_search_and_read_attempts_without_resetting_them(tmp_
     record_checks(state,[dict(check(new,status='planned'),replaces=[old])])
     state.save();restored=SearchState(tmp_path,'case')
     assert len(question_attempts(restored,restored.data['fact_checks'][0]))==1
-    assert query_read_feedback(restored,sid,'different words',question=new)
-    assert query_read_feedback(restored,sid,'Orion did not open 2021',question=new)
-    assert not research_steps(restored)
+    assert query_read_feedback(restored,sid,'different words',question=new) is None
+    assert query_read_feedback(restored,sid,'Orion opening',question=new)
+    assert query_read_feedback(restored,sid,'Orion did not open 2021',question=new) is None
     feedback=execute_action(restored,SearchTools(restored),finish([sid]))
     assert restored.data['status']=='finished' and new in str(feedback['gaps'])
     assert old not in str(feedback['gaps'])

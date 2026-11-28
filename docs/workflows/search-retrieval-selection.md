@@ -269,12 +269,14 @@ support is recorded. The existing source/version/range and no-gain guards still 
 | `research_steps` | Suggest review of inspected text, a cached location, or a previously unattempted targeted search. |
 | Selection and delivery checks | Deduplicate, retain marginal evidence within the ceiling, and validate actual delivered support. |
 
-`next_steps` suggests work during ordinary research.
-A named question restricts navigation to that question, without broad personal or
-background fallback groups. If no useful cached match remains and no targeted
-search for the question is recorded, it can suggest a search within the existing
-budget. Previously attempted questions may remain explicit gaps. Suggestions are
-navigation, not assertions that a candidate answers the question.
+Ordinary research follows the original task and new source leads. `question` is
+optional on every search/read, and `fact_checks` records evidence rather than bounding
+the exploration plan. Ordinary context no longer injects question-led `next_steps`.
+Inspected sources receive rotating per-source preview allowances under the existing
+shared excerpt and total-context limits. Unread cached discovery remains available.
+Two similar queries are deferred only after repeated returned locations without new
+marks; changing a question label does not bypass duplicate control, and different
+queries, dates, negation or returned locations are not merged by a shared question.
 
 Every first read, including a nonzero cursor, attempts eligible partial-body
 completion before recording inspected text. If completion changes the version,
@@ -290,21 +292,10 @@ cached bodies inspected. Skip decisions persist across deferred actions and
 resume. Failed acquisition, exhausted source slots and forced finalization leave
 explicit source gaps and cannot claim supported completion. Both source-based
 and legacy span-based finish use this gate. Other candidates remain optional.
-Before voluntary finish, the agent submits `scope_review` with a substantive
-`summary` comparing the original task with the actual saved answers, and
-`followups: [{"question": "one unresolved fact", "reason": "task requirement or source lead"}]`.
-This reviews unexplored parts of the task as well as already listed questions;
-all current checks being `supported` is not itself a coverage assessment.
-Followups enter the existing `fact_checks` ledger as missing. Reopening a supported
-question preserves its citations and selected originals. Omitting an unresolved
-question from a later scope review does not remove it from the ledger.
-New unattempted followups receive a bounded navigation opportunity through the same
-`next_steps`, source inspection and search budgets. Prior attempts and question
-renames are retained. A missing or malformed assessment receives at most one
-correction turn; if still absent, it remains an explicit coverage gap. Forced
-finalization does not spend extra calls and cannot claim assessed scope without
-a valid review. The review is saved in `run.json` under `scope_review` and can be
-reused after its followups have been resolved. No event-specific fact list is used.
+Before finish, the agent compares the original task with actual answers and records
+unresolved requirements in fact checks or gaps. There is no separate `scope_review`
+gate or followup turn. Historical scope-review fields are accepted but do not reopen
+questions, defer finish or certify coverage. Existing saved fact checks and gaps persist.
 
 Finish then performs one located citation repair if necessary. Once finalization
 is imposed, undecided originals become

@@ -15,7 +15,6 @@ from .inspection import (passage_id, pending_passages, pending_preview, excluded
 from .handoff import assemble, prepare_complete_sources, derive_input, save_handoff
 from .protocol import parse_action, request_parameters, request_record
 from .progress import NO_PROGRESS_LIMIT, provider_observations, record_progress
-from .scope_review import REVIEW_HINT, review_task_scope
 from .working_context import context_sizes
 from .model_transport import call_model, stream_action, streaming_timeout, ModelIdleTimeout
 
@@ -40,7 +39,7 @@ On acquisition failure use search_leads to trace originals.
 Use provider_observations; no Chinese-only channel or required bilingual duplication.
 Apply equal evidence standards, trace originals, preserve quotes and label translations.
 Inspect results before exhausting searches; leave room for gaps/inaccessible originals.
-Search one unresolved question at a time; do not pack the whole event chronology into a query.
+Search from the original task and concrete source leads; use focused queries for specific gaps.
 Use terms from foreign-language leads when reading them. Missing an English full name
 is not an entity conflict; verify abbreviations and attribution from the shown originals.
 
@@ -55,17 +54,17 @@ scope; never invent acts, graph phases or counts. Corporate acts alone do not pr
 Return ONE JSON action, then wait; no prose/XML/DSML or invented results.
 Follow evidence_review.response_schema. Handle required_passage_ids NOW, with the next
 action; do not wait for an error. Replace example IDs below with actual shown IDs:
-{"action":"search","question":"exact saved question","query":"short keywords","provider_queries":{},"gap":"Importance and why saved material cannot answer it","fact_checks":[],"passage_exclusions":{"p-shown":"Newsletter boilerplate; no event evidence."}}
-{"action":"read_source","question":"exact saved question","source":"runtime ID or public URL","query":"passage keywords","fact_checks":[],"passage_exclusions":{"p-shown":"Repeated wording already retained, with no added condition."}}
+{"action":"search","question":"optional research question","query":"short keywords","provider_queries":{},"gap":"Importance and why saved material cannot answer it","fact_checks":[],"passage_exclusions":{"p-shown":"Newsletter boilerplate; no event evidence."}}
+{"action":"read_source","question":"optional research question","source":"runtime ID or public URL","query":"passage keywords","fact_checks":[],"passage_exclusions":{"p-shown":"Repeated wording already retained, with no added condition."}}
 {"action":"finish","source_ids":["inspected ID"],"source_exclusions":{},"gaps":[],"reason":"supported|low_gain|insufficient","fact_checks":[],"passage_exclusions":{}}
 Follow provider-specific tool_constraints; keep queries concise. Read rationale goes in gap.
-The first search may omit question. Thereafter link searches and reads to one saved
-question; keep that wording when changing keywords or continuing with a cursor.
+The question field is optional on every search and read. Explore task-relevant leads directly,
+even before registering a fact check. When following an existing question, keep its wording.
 Read long bodies with distinctive names/actions, not broad years/report words.
 Use reading.candidate_locations when a query misses or a matching window is long.
 
-Use fact_checks as the single record of task-relevant questions. Establish the important
-questions from the confirmed scope early; update them as originals reveal new facts.
+Use fact_checks to record established facts and unresolved questions as research proceeds.
+The ledger is not an exhaustive research plan; follow the original task and new source leads.
 Split broad directions early: a supported condition or reason does not exhaust that direction.
 Select against the WHOLE confirmed event/person scope, not just the active question or facets.
 Keep event-linked funding/enabling actions, applied constraints/trade-offs and dated continued
@@ -150,15 +149,11 @@ Its final detail is derived from those delivered checks; include conditions and 
 personal questions in this list. Use an empty list when personal research is unattempted.
 Assess separately from chronology. Personal detail and factual gaps are derived from the
 same delivered checks; finish.gaps is for acquisition/budget or other operational limits.
-Compare task scope with fact_checks throughout research, including important unattempted
-process questions. next_steps uses these same checks in the ordinary research loop:
-- review_passage: inspect the already shown original and cite useful support now;
-- read_source: read the matching cached location if its text is not currently shown;
-- search: make a targeted attempt for the named important question without cached support;
-- correct_citation/revise_selection: repair that specific delivery issue or retain the gap.
-Suggestions are navigation, not verified answers. Use the existing search/read_source/finish
-actions. Follow task_scope_review before finish; all checks supported does not imply complete
-coverage. Finish also checks shown passages and citation delivery; attempted low-yield gaps may remain.
+Compare the original task with the actual evidence throughout research and before finish.
+Consider important unexplored personal actions, conditions, responses and outcomes; all
+registered checks being supported does not establish complete task coverage. Explore useful
+leads directly, and record unresolved task requirements in fact_checks or gaps. No separate
+scope_review response is required. Finish checks shown passages and actual citation delivery.
 In finalize, save useful shown originals and finish within the imposed limit. Any undecided
 passage becomes a located gap; the program never silently treats it as irrelevant.
 Finish in about 1,000 output tokens; no repeated quotes or marks.
@@ -168,9 +163,9 @@ Read seeds, then gaps. Unread differs from access_failed/parse_failed; uncached 
 remain readable. Trace observed links, titles and quotes; do not invent originals.
 Respect retry timing. Failed partial expansion preserves cached text.
 
-New text alone is not evidence gain. Two reads of the same question without new
+New text alone is not evidence gain. Two similar queries returning the same locations without new
 located marks defer further rewording: mark useful originals, switch source, or use
-an explicit new location. New questions and versions remain readable. Already-read
+an explicit new location. Distinct queries, new locations and new versions remain readable. Already-read
 ranges get one verification replay, then replay_suppressed feedback; a missing compact
 excerpt is not unread text. Read evidence remains available for marking.
 In finalize return finish ONLY, explaining the constraint and retaining unresolved gaps.
@@ -388,19 +383,6 @@ def context_for(state, *, finalize=False):
         # the existing source marks on every decision call.
         context['fact_checks'] = [{k:c[k] for k in ('question','status','source_ids','detail')}
                                  for c in state.data['fact_checks']]
-    if state.data.get('retrieval_plan'):
-        context['task_scope_review'] = dict(
-            required_before_finish=not bool(state.data.get('scope_review')),
-            review=state.data.get('scope_review'),
-            hint=REVIEW_HINT if state.data.get('scope_review_requested') else
-                'Before finish, compare the original task with actual answers, including unexplored parts. '
-                'Submit scope_review: {"summary":"Coverage, limits and why stop", '
-                '"followups":[{"question":"Unresolved fact","reason":"Task requirement or source lead"}]}. '
-                'Followups enter fact_checks and normal research. Reuse a saved review after resolving '
-                'its followups; do not resubmit resolved ones. All checks supported is not a coverage summary.')
-    from .review import research_steps
-    if not finalizing:
-        context['next_steps'] = research_steps(state)
     review_context(state, context, model_context, len(SYSTEM_PROMPT))
     # Spend only the remaining context allowance on located originals. This works
     # at finalization too, after the latest feedback spans have been removed.
@@ -429,14 +411,10 @@ def context_for(state, *, finalize=False):
         return review_context(state, context, model_context, len(SYSTEM_PROMPT))
     prior = state.data.get('actions', [])
     active = prior[-1].get('query') if prior else None
-    pending = context.get('next_steps', [])
-    focus = pending[0]['question'] if pending else None
     if not finalizing and state.config.retrieval.get('mode') == 'bm25' and available > 400:
         from .retrieval import cached_candidates
         action = dict(fact_checks=state.data.get('fact_checks', []),
                       query=active,provider_queries=prior[-1].get('provider_queries',{}) if prior else {})
-        if focus:
-            action['query'] = focus
         quota = min(3200,available//2 if documents else available)
         candidates = cached_candidates(state,action,unread_only=True,max_chars=min(2400,quota))
         shown = []
@@ -450,41 +428,33 @@ def context_for(state, *, finalize=False):
         if shown:
             context['cached_evidence'] = shown
             available -= len(json.dumps(shown,ensure_ascii=False)) + 32
-    # Rank unmarked inspected excerpts together instead of reserving space for
-    # every source's old body. Marks and their original coordinates remain above.
-    from .budget import rank_blocks
-    queries = list(dict.fromkeys(([focus] if focus else []) + ([active] if active else []) +
-        [c['question'] for c in state.data.get('fact_checks',[]) if c['status']!='supported']))
-    if not queries:
-        queries = state.data.get('retrieval_plan',{}).get('facets',[]) + [state.data['task']['query_text']]
-    previews = []
+    # Give each inspected source a turn under the SAME shared excerpt allowance.
+    # Rotate the start so small budgets do not permanently starve later sources.
     by_id = {s['source_id']:s for s in context['sources']}
+    eligible = [s for s in sources if s['source_id'] in documents and s['source_id'] in by_id]
+    if eligible:
+        start = state.data['usage']['model'] % len(eligible)
+        eligible = eligible[start:] + eligible[:start]
     recent = state.data.get('feedback') or {}
-    for source in sources:
+    current_source = recent.get('source_id')
+    eligible.sort(key=lambda s: s['source_id'] != current_source)
+    remaining = len(eligible)
+    for source in eligible:
         sid = source['source_id']
-        if sid not in documents:
-            continue
-        latest = (recent.get('source_id')==sid and recent.get('version')==documents[sid]['version']
-                  and bool(recent.get('spans')))
-        ranges = ([dict(version=recent['version'],**{k:s[k] for k in ('block','start','end')})
-                   for s in recent['spans']] if latest else state.data['sources'][sid].get('read_ranges',[]))
-        excerpts = located_preview(documents[sid],ranges,
-                                   queries,available if latest else min(3200,available),
-                                   source['priority_passages']+excluded_ranges(state,sid,documents[sid]['version']),
-                                   unmarked_only=True)
-        previews.extend(dict(s,source_id=sid) for s in excerpts)
-    scores = {}
-    for row in rank_blocks({'blocks':list(range(len(previews)))},{'blocks':previews},queries):
-        for i,score in row['ranking']:
-            scores[i] = max(scores.get(i,0),score)
-    current_source = feedback.get('source_id') if isinstance(feedback,dict) else None
-    for i in sorted(range(len(previews)),key=lambda i:(previews[i]['source_id']!=current_source,-scores.get(i,0),i)):
-        preview = dict(previews[i]);source=by_id[preview.pop('source_id')]
-        preview['passage_id'] = passage_id(source['source_id'],source['version'],preview)
-        cost = len(json.dumps(preview,ensure_ascii=False))+32
-        if cost<=available:
-            source.setdefault('read_evidence',[]).append(preview)
-            available-=cost
+        quota = min(3200, max(0, available // max(remaining, 1)))
+        queries = list(dict.fromkeys([state.data['task']['query_text']] + questions.get(sid, [])))
+        excerpts = located_preview(documents[sid], state.data['sources'][sid].get('read_ranges', []),
+            queries, max(0, quota - 100),
+            source['priority_passages'] + excluded_ranges(state, sid, documents[sid]['version']),
+            unmarked_only=True)
+        for preview in excerpts:
+            preview['passage_id'] = passage_id(sid, source['version'], preview)
+            cost = len(json.dumps(preview, ensure_ascii=False)) + 32
+            if cost <= quota and cost <= available:
+                by_id[sid].setdefault('read_evidence', []).append(preview)
+                available -= cost
+                quota -= cost
+        remaining -= 1
     return review_context(state, context, model_context, len(SYSTEM_PROMPT))
 
 
@@ -624,9 +594,6 @@ def execute_action(state, tools, action):
                 detail='The model did not provide a valid personal-evidence assessment; review required.')
     from .review import finish_review, review_before_finish
     feedback = require_source_leads(state)
-    if feedback:
-        return feedback
-    feedback = review_task_scope(state, action)
     if feedback:
         return feedback
     finish_review(state, action)
