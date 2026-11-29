@@ -8,6 +8,8 @@ def context_sizes(context, serialize):
         k: len(json.dumps(v, ensure_ascii=False)) for k, v in context.items()})
     if 'context_compaction' in context:
         sizes['compaction'] = {k: v for k, v in context['context_compaction'].items() if k != 'note'}
+    if 'memory_view' in context:
+        sizes['memory'] = {k:v for k,v in context['memory_view'].items() if k != 'instruction'}
     return sizes
 
 

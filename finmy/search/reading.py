@@ -56,6 +56,17 @@ def record_presented(state, candidates):
         new_chars += added
         if added:
             ranges.append(row)
+        # Tool-returned ranges and model-visible ranges have different lifecycles.
+        # Persist compact intervals only after a successful model response.
+        shown = state.data['sources'][sid].setdefault('presented_ranges', [])
+        merged = []
+        for span in sorted(shown + [row], key=lambda r:(r['version'], r['block'], r['start'])):
+            if (merged and merged[-1]['version'] == span['version']
+                    and merged[-1]['block'] == span['block'] and merged[-1]['end'] >= span['start']):
+                merged[-1]['end'] = max(merged[-1]['end'], span['end'])
+            else:
+                merged.append(dict(span))
+        state.data['sources'][sid]['presented_ranges'] = merged
     return new_chars
 
 

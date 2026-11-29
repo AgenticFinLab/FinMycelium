@@ -45,10 +45,14 @@ class SearchConfig:
     lm_name: str | None = 'ark/deepseek-v4-1-flash-261017'
     retrieval: dict = field(default_factory=lambda: {'mode': 'bm25'})
     generation_config: dict = field(default_factory=lambda: {'max_tokens':8192})
+    # Legacy reproduces the previous context projection for paired experiments.
+    memory_mode: str = 'tiered'
 
     def __post_init__(self):
         from .retrieval import validate_options
         validate_options(self.retrieval)
+        if self.memory_mode not in ('legacy', 'tiered'):
+            raise ValueError('memory_mode must be legacy or tiered')
         if not self.providers or len(set(self.providers)) != len(self.providers):
             raise ValueError('Select unique providers')
         if set(self.providers) - {'baidu', 'bocha', 'exa'}:

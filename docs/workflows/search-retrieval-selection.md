@@ -120,14 +120,34 @@ unknown rather than selecting an arbitrary provider's date.
 
 ## Final evidence selection
 
-The model judges relevance against the entire confirmed event/person scope, rather
-than only the active question or retrieval facets. Funding and enabling actions,
-constraints applied to the commitment, and dated continued ownership/participation
-can establish distinct facts even after transaction terms are supported. Shared
-paragraphs must explicitly connect the target to those actions; group totals and
-other entities' actions cannot be attributed to the target alone. Unconnected
-general policy remains background. A later holding supports its dated state, not
-an unreported acquisition or exact receipt.
+The model judges whether an original explains the event's process, participants,
+decision setting, conditions or consequences within the original task. The active
+question, registered checks and retrieval facets do not narrow that scope.
+
+Retain linked financing and enabling actions even when they use a separate
+instrument or involve another party. Retain company, counterparty and regulator
+responses with their actual speakers and dates; an assessment establishes that
+party's expressed view, not the truth of the assessment or the focal person's
+intent. A source-linked prior experience or reluctance can explain or contrast the
+present decision; preserve that connection and both time frames. Unrelated
+biography, general policy or a shared name alone does not establish relevance.
+
+"Corporate quote", "separate financing", "background", "no personal action" and
+"no new terms" are not sufficient exclusion reasons. The short reason identifies
+the missing task connection or an already-kept equivalent fact. Compare actors,
+dates, states, conditions, qualifications and independent support before treating
+two passages as duplicates. Record newly revealed scoped facts in the same
+decision through atomic `fact_checks.evidence`; no extra planning call is needed.
+
+Corporate acts remain attributed to their own actors. Shared paragraphs must
+explicitly connect the target to those actions; group totals cannot be assigned to
+the target alone. A later holding supports its dated state, not an unreported
+acquisition or exact receipt.
+
+Selected table values need their column names, units, as-of date and qualifying
+footnotes. Mark separate header and footnote blocks explicitly. Another company's
+first row is not a column header. Read missing nearby context or retain the
+interpretation gap rather than infer meanings for unlabeled numbers.
 
 For mixed passages, the model selects useful complete sentences with their
 referents before excluding the remainder. Pending remainders can include
@@ -136,10 +156,26 @@ prefix in the same source/version/block. This preserves the antecedent of phrase
 such as "these commitments" when the prefix has left the ordinary preview. It uses
 the existing serialized excerpt allowance, is omitted if it would displace the
 remainder, and never exposes non-whitespace gaps or creates another delivery mark.
-Distinct scoped facts go into atomic fact checks; an answered broader question,
-absence of new terms, or mention of other entities alone does not justify exclusion.
+Distinct responses, financing steps, decision background and constraints get their
+own atomic fact keys. An answered broader question does not cover them all, and
+`context` is not a discard label for non-personal evidence. Necessary attribution
+and qualifications stay with the supported fact.
 
 Delivery still starts exclusively from validated, previously read priority spans.
+Evidence selection and fact-ledger updates are committed independently: a bad
+question status or rename cannot discard an otherwise valid inspected original.
+An overlapping exclusion is rejected if an explicitly selected range did not save;
+the original remains pending for correction in the next response without a reread.
+Valid unrelated selections and exclusions still commit. These decisions persist
+across checkpoint/resume.
+
+Passage annotations belong inside `fact_checks[].evidence[]`. Known annotations
+placed on a fact check are accepted as defaults for its explicit evidence items;
+per-passage values take precedence. Invalid annotations, unread ranges and stale
+source versions still fail validation. Unknown fact-check fields are named in
+feedback rather than reported as missing required fields. A rejected fact update
+does not become supported merely because its original text was saved.
+
 Optional mark annotations support coverage-aware choice:
 
 ```json

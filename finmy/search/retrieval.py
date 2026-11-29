@@ -131,8 +131,60 @@ def mentions(text, phrase):
     return bool(re.search(r'(?<![a-z0-9_])'+re.escape(phrase)+r'(?![a-z0-9_])',text))
 
 
+def continuation_links(document, windows, marks, exclusions, plan):
+    """Offer only the immediate continuation of selected originals with local cues.
+
+    Same paragraph is a structural cue, not automatic relevance. A shared topic
+    term, anaphora or qualification must connect the successor. No transitive
+    expansion: selecting the next window is a later, explicit model decision.
+    """
+    from .topic import words, continuation, excluded, WEAK
+    from .reading import unread_ranges
+    name_terms = set().union(*(words(e) for e in plan['entities']+plan['focal_people']))
+    links, by_block = {}, {}
+    for i,window in enumerate(windows):
+        by_block.setdefault(window['block'], []).append(i)
+    for mark in marks:
+        anchors = [i for i in by_block.get(mark['block'], [])
+                   if windows[i]['start']<mark['end'] and windows[i]['end']>mark['start']]
+        if not anchors:
+            continue
+        index = anchors[-1]; anchor = windows[index]
+        for i in (index, index+1):
+            if i >= len(windows):
+                continue
+            window = windows[i]
+            if window['heading'] or excluded(window,plan):
+                continue
+            adjacent = (window['block']==anchor['block'] and window['start']==anchor['end'])
+            adjacent |= (i==index+1 and window['section']==anchor['section']
+                         and window['block']==anchor['block']+1)
+            # A clipped selection can also leave a relevant tail in its own window.
+            adjacent |= i==index and mark['end']<window['end']
+            if not adjacent:
+                continue
+            original = document['blocks'][mark['block']]['text']
+            text = original[mark['start']:mark['end']]
+            tail = window['text'] if i!=index else original[mark['end']:window['end']]
+            shared = (words(text) & words(tail)) - name_terms - WEAK
+            qualification = bool(re.search(r'\b(?:unless|subject to|provided that|as a result|in addition)\b|因此|此外|前提|除非',tail,re.I))
+            if not (shared or continuation(tail) or qualification):
+                continue
+            # Attribution is a previously selected exact location, never an unseen prefix.
+            if list(unread_ranges(mark['block'],mark['start'],mark['end'],exclusions)) != [(mark['start'],mark['end'])]:
+                continue
+            ref = {k:mark[k] for k in ('block','start','end')}
+            if len(text)<=400: ref['text']=text
+            links.setdefault(i, dict(ref, note='Possible local continuation; verify relevance before selecting.'))
+    return links
+
+
 def cached_candidates(state, action, selected=None, *, unread_only=False, max_chars=3200):
-    """Local BM25 navigation; an explicit question disables broad discovery groups."""
+    """Three navigation slots: current question, task gaps, and exploration.
+
+    No selection marks, extra calls or question-level prohibition. Explicit
+    question-only callers (finish diagnostics) still request a focused lookup.
+    """
     from .sources import SourceStore
     from .budget import rank_blocks, tokens
     from .coverage import normalized, overlap
@@ -145,11 +197,6 @@ def cached_candidates(state, action, selected=None, *, unread_only=False, max_ch
     people = list(dict.fromkeys(plan['focal_people'] + [alias for p in plan['focal_people'] if p.split()
                   for alias in (p.split()[-1],' '.join((p.split()[0],p.split()[-1])) if len(p.split())>1 else p)]))
     names = plan['entities'] + people
-    person_pattern = '(?:'+'|'.join(re.escape(p) for p in people)+')'
-    acts = r'(?:said|says|stated|explained|told|decided|approved|declined|stipulated|promised|表示|决定|要求)'
-    attribution = re.compile(r'\b'+person_pattern+r'\b\s+(?:(?:has|had|also|personally)\s+)?'+acts+
-        r'\b|\b'+acts+r'\s+'+person_pattern+r'\b|^\s*'+person_pattern+r'\s*[:：]|'
-        +person_pattern+r'\s*(?:表示|决定|要求)',re.I)
     if not names:
         return []
     store, candidates, known = SourceStore(state), [], []
@@ -163,9 +210,6 @@ def cached_candidates(state, action, selected=None, *, unread_only=False, max_ch
         doc = store.document(entry['source_id'], entry['version'])
         known.extend(doc['blocks'][r['block']]['text'][r['start']:r['end']] for r in entry.get('ranges', [dict(block=b,start=0,end=len(doc['blocks'][b]['text'])) for b in entry.get('blocks',[])]))
     known_texts = [normalized(text) for text in known]
-    condition = re.compile(r'\b(?:unless|stipulat\w*|conditional|contingent|prerequisite)\b|'
-        r'\bonly (?:if|after)\b|\bif\b.{0,180}\b(?:would|will|could|do|did)\s+not\b|'
-        r'\bwould not\b.{0,180}\bif\b|只有|除非|前提|条件|要求|才会|不得|禁止',re.I|re.S)
     for sid, entry in state.data['sources'].items():
         version = entry.get('version')
         if not version or entry['status'] not in {'success', 'partial'}:
@@ -179,7 +223,10 @@ def cached_candidates(state, action, selected=None, *, unread_only=False, max_ch
         scope = dict(doc.get('metadata', {}).get('evidence_scope', {}))
         if metadata.get('published_at'):
             scope['published_at'] = metadata['published_at']
-        for window in passage_windows(doc,min(1600,state.config.max_read_chars)):
+        windows = list(passage_windows(doc,min(1600,state.config.max_read_chars)))
+        continuations = continuation_links(doc, windows, [m for m in marks if m['source_id']==sid],
+                                           excluded_ranges(state,sid,version), plan)
+        for wi, window in enumerate(windows):
             plain=normalized(window['text'].lstrip('#> '))
             title=normalized(entry['title'])
             if window['heading'] or (plain and title and plain in title):
@@ -195,7 +242,10 @@ def cached_candidates(state, action, selected=None, *, unread_only=False, max_ch
                 # Expansion stays inside the same paragraph; it never propagates aliases
                 # across a report or reinstates already-read text in a decision preview.
                 if not unread_only:
-                    a,b = max(window['start'],left),min(window['end'],right)
+                    # Sentence expansion cannot cross a kept or excluded interval.
+                    blocked = list(unread_ranges(window['block'], max(window['start'],left),
+                                   min(window['end'],right), own_marks))
+                    a,b = next(((x,y) for x,y in blocked if x<=a and y>=b), (a,b))
                 text = doc['blocks'][window['block']]['text'][a:b]
                 if (not text.strip() or text.rstrip().rstrip('\"”’').endswith(('?', '？'))
                         or len(text) > min(1600,state.config.max_read_chars)):
@@ -203,15 +253,9 @@ def cached_candidates(state, action, selected=None, *, unread_only=False, max_ch
                 fingerprint = normalized(text)
                 if fingerprint in candidate_texts or any(fingerprint in old for old in known_texts):
                     continue
-                personal = any(mentions(text, n) for n in people)
-                speech = personal and bool(attribution.search(text))
-                process = personal and bool(re.search(
-                    r'\b(?:approach\w*|negotiat\w*|propos\w*|introduc\w*|contact\w*|decid\w*|commit\w*)\b|接洽|提议|决定|承诺',text,re.I))
-                conditional = personal and any(any(mentions(text[max(0,m.start()-100):m.end()],p) for p in people)
-                    or bool(re.search(r'\bI\b',text[max(0,m.start()-100):m.end()])) for m in condition.finditer(text))
                 candidate_texts.add(fingerprint)
                 candidates.append(dict(source_id=sid,version=version,block=window['block'],start=a,end=b,
-                    text=text,personal=personal,condition=conditional,speech=speech,process=process,
+                    text=text, continuation=continuations.get(wi),
                     unread=bool(list(unread_ranges(window['block'],a,b,current)))))
     if unread_only:
         candidates = [c for c in candidates if normalized(c['text']) not in inspected_texts]
@@ -221,86 +265,136 @@ def cached_candidates(state, action, selected=None, *, unread_only=False, max_ch
     # A rendered ledger gap is the same question, not a second retrieval request.
     questions += [g for g in action.get('gaps', []) if not any(
         g == c['question'] or g.startswith(c['question']+':') for c in checks)]
-    active = action.get('query')
+    active = action.get('question') or action.get('query')
     variants = list(dict.fromkeys(([active] if active else []) + list(action.get('provider_queries',{}).values())))
-    groups = []
-    if people:
-        groups.append(([i for i,c in enumerate(candidates) if c['condition']],
-                       'Focal-person conditions','condition'))
-    # Interleave the current question with personal evidence and task facets.
-    # A stale question cannot monopolize every candidate slot.
-    if not variants and questions:
-        variants.append(questions.pop(0))
-    groups += [(all_indexes,q,'question') for q in variants]
-    if people:
-        groups.append(([i for i,c in enumerate(candidates) if c['personal'] and (c['speech'] or c['condition'] or c['process'])],
-                       'Focal-person actions, statements and conditions','personal'))
-    groups += [(all_indexes,q,'question') for q in questions]
-    if unread_only or not checks:
-        groups += [(all_indexes,q,'question') for q in plan['facets']]
+    name_terms = set(tokens(' '.join(names)))
+    def focus(query):
+        terms = words(query) - name_terms
+        # Task-triggered vocabulary expansion, with equal treatment of aspects.
+        for group in ('condition conditions conditional consent require required stipulated unless',
+                      'decision decisions decide decided approve approved',
+                      'outcome outcomes completed completion impact result results'):
+            aliases = set(group.split())
+            if terms & aliases:
+                terms |= aliases
+        return terms
+    def ranked(query):
+        ranks = rank_blocks({'blocks':all_indexes}, {'blocks':candidates},
+                            [' '.join(sorted(focus(query)))], focused=True, query_coverage=True)
+        return ranks[0]['ranking'] if ranks else []
+
+    # Rotation is derived from the persisted call count; no new planning state.
+    # Prefer less covered directions, then rotate ties. Coverage here is a lexical
+    # navigation heuristic, never a factual verdict or a ban on further reads.
+    directions = list(dict.fromkeys(questions + plan['facets'] + [state.data['task']['query_text']]))
+    directions = [q for q in directions if not any(focus(q)==focus(v) for v in variants)]
+    turn = state.data['usage']['model']
+    if directions:
+        offset = turn % len(directions)
+        directions = directions[offset:] + directions[:offset]
+    known_terms = [words(text) for text in known]
+    def coverage(q):
+        terms = focus(q)
+        return max((len(terms & old)/max(1,len(terms)) for old in known_terms), default=0)
+    directions.sort(key=coverage)
+    current = [(q, ranked(q)) for q in variants]
+    breadth = [(q, ranked(q)) for q in directions]
+    exploration = [('Related continuation', [(i,1) for i,c in enumerate(candidates) if c['continuation']])]
+    exploration += [(state.data['task']['query_text'], ranked(state.data['task']['query_text']))]
+    # Broad source-local leads are a fallback in the exploration slot, never a
+    # fixed person/statement priority. Both corporate and individual acts qualify.
+    predicates = re.compile(r'\b(?:said|says|told|explained|approved|announced|required|stipulated|'
+                            r'received|completed|paid|delivered|signed|subject to)\b|表示|批准|完成|支付|要求|同意', re.I)
+    exploration += [('Task-linked original', [(i,1) for i,c in enumerate(candidates)
+                      if any(mentions(c['text'],n) for n in names) and predicates.search(c['text'])])]
+    pools = [('current',current), ('task_gap',breadth), ('exploration',exploration)]
     if action.get('question'):
-        groups = [(all_indexes, action['question'], 'question')]
-    seen_queries = set()
-    chosen, locations = [], set()
-    new_sources, remaining = set(), min(max_chars,state.config.max_read_chars)
-    for indexes,query,kind in groups:
-        key = tuple(sorted(tokens(query)))
-        if key in seen_queries:
-            continue
-        seen_queries.add(key)
-        if kind in {'personal','condition'}:
-            ranking = [(i,1) for i in indexes]
-        else:
-            # Name-only matches do not answer a missing fact; scope is verified by the model.
-            name_terms = set(tokens(' '.join(names)))
-            focus = ' '.join(sorted(words(query) - name_terms))
-            ranks = rank_blocks({'blocks':indexes},{'blocks':candidates},[focus],focused=True,query_coverage=True)
-            ranking = ranks[0]['ranking'] if ranks else []
-        # Compare copied wording only after lexical selection, not for every
-        # paragraph in every annual report once the name gate is removed.
-        for index,_ in ranking:
-            row=candidates[index]
-            if 'novelty' not in row:
-                row['novelty']=1-overlap(row['text'],known)
-        group_sources = set()
-        for index,score in sorted(ranking,key=lambda r:(candidates[r[0]]['novelty'] < .5,
-                                  not candidates[r[0]]['unread'], -r[1],
-                                  not (candidates[r[0]]['condition'] or candidates[r[0]]['process']),
-                                  -candidates[r[0]]['novelty'] if kind=='question' else 0,r[0])):
-            row = candidates[index]
-            sid = row['source_id']
-            location = (sid,row['block'],row['start'],row['end'])
-            if (sid in group_sources or location in locations or len(row['text']) > remaining
-                    or any(normalized(row['text']) in old for old in known_texts)):
-                continue
-            if (sid not in state.data['read_sources'] and sid not in new_sources
-                    and len(state.data['read_sources'])+len(new_sources) >= state.config.max_read_sources):
-                continue
-            spans = [dict(block=row['block'],start=row['start'],end=row['end'],text=row['text'],
-                          read_location=dict(block=row['block'],offset=row['start']))]
-            if row['start'] and not any(mentions(row['text'],e) for e in plan['entities']):
-                block = store.document(sid,row['version'])['blocks'][row['block']]
-                _,end = sentence_bounds(block,0,1)
-                prefix = block['text'][:end]
-                if (end <= row['start'] and end <= 600 and end+len(row['text']) <= remaining
-                        and any(mentions(prefix,e) for e in plan['entities'])):
-                    spans.insert(0,dict(block=row['block'],start=0,end=end,text=prefix,
-                                       read_location=dict(block=row['block'],offset=0)))
-            if row['block'] and row['start'] == 0:
-                previous = store.document(sid,row['version'])['blocks'][row['block']-1]['text']
-                if (len(previous) <= 400 and previous.rstrip().rstrip('"”’').endswith(('?', '？'))
-                        and len(previous)+len(row['text']) <= remaining):
-                    spans.insert(0,dict(block=row['block']-1,start=0,end=len(previous),text=previous,
-                                        read_location=dict(block=row['block']-1,offset=0)))
-            chosen.append(dict(source_id=sid,version=row['version'],query=query,spans=spans,
-                               reading_status='cached_unread' if row['unread'] else 'read_unmarked'))
-            locations.add(location); known.append(row['text']); known_texts.append(normalized(row['text']))
-            if sid not in state.data['read_sources']:
-                new_sources.add(sid)
-            remaining -= sum(len(s['text']) for s in spans)
-            group_sources.add(sid)
-            if len(group_sources) >= 1 or len(chosen) == 3:
-                break
-        if len(chosen) == 3:
+        pools = [('current',current)]
+
+    # Copied wording across hosts is not new evidence. Novel values, conditions,
+    # dates and outcome terms remain eligible even in a mostly repeated paragraph.
+    originals = list(dict.fromkeys(known + sorted(inspected_texts)))
+    chosen, locations, new_sources = [], set(), set()
+    remaining = min(max_chars,state.config.max_read_chars)
+    recent_sources = {a.get('source') for a in state.data.get('actions',[])[-3:] if a.get('action')=='read_source'}
+
+    def offer(slot, groups, allowance):
+        nonlocal remaining
+        for query, ranking in groups:
+            for index,_ in ranking:
+                row = candidates[index]
+                if 'novelty' not in row:
+                    row['novelty'] = 1-overlap(row['text'], originals)
+            def order(item):
+                index,score = item
+                row = candidates[index]
+                duplicate = row['novelty'] < .5
+                similar = overlap(row['text'], [s['text'] for c in chosen for s in c['spans']]) > .7
+                return (duplicate, similar, row['source_id'] in {c['source_id'] for c in chosen},
+                        row['source_id'] in recent_sources, not row['unread'], -score, -row['novelty'], index)
+            for index,_ in sorted(ranking, key=order):
+                row = candidates[index]; sid = row['source_id']
+                location = (sid,row['block'],row['start'],row['end'])
+                if (location in locations or len(row['text']) > min(allowance,remaining)
+                        or any(c['source_id']==sid and s['block']==row['block']
+                               and s['start']<row['end'] and s['end']>row['start']
+                               for c in chosen for s in c['spans'])
+                        or any(normalized(row['text']) in old for old in known_texts)):
+                    continue
+                if (sid not in state.data['read_sources'] and sid not in new_sources
+                        and len(state.data['read_sources'])+len(new_sources) >= state.config.max_read_sources):
+                    continue
+                doc = store.document(sid,row['version'])
+                from .inspection import excluded_ranges
+                exclusions = excluded_ranges(state,sid,row['version'])
+                spans = [dict(block=row['block'],start=row['start'],end=row['end'],text=row['text'],
+                              read_location=dict(block=row['block'],offset=row['start']))]
+                def prefix(block, start, end):
+                    # Never revive an excluded prefix or overlap another offered span.
+                    if any(r['block']==block and r['start']<end and r['end']>start for r in exclusions):
+                        return
+                    if any(c['source_id']==sid and s['block']==block and s['start']<end and s['end']>start
+                           for c in chosen for s in c['spans']):
+                        return
+                    if sum(len(s['text']) for s in spans)+end-start <= min(allowance,remaining):
+                        spans.insert(0,dict(block=block,start=start,end=end,text=doc['blocks'][block]['text'][start:end],
+                                            read_location=dict(block=block,offset=start)))
+                if row['start'] and not any(mentions(row['text'],e) for e in plan['entities']):
+                    _,end = sentence_bounds(doc['blocks'][row['block']],0,1)
+                    if end<=row['start'] and end<=600 and any(mentions(doc['blocks'][row['block']]['text'][:end],e) for e in plan['entities']):
+                        prefix(row['block'],0,end)
+                if row['block'] and row['start']==0:
+                    previous=doc['blocks'][row['block']-1]['text']
+                    if len(previous)<=400 and previous.rstrip().rstrip('"”’').endswith(('?', '？')):
+                        prefix(row['block']-1,0,len(previous))
+                candidate = dict(source_id=sid,version=row['version'],query=query,spans=spans,slot=slot,
+                                 reading_status='cached_unread' if row['unread'] else 'read_unmarked')
+                if row['continuation']:
+                    candidate['continuation_of'] = row['continuation']
+                # Describe partial originals even when the next window is not ranked.
+                covered = exclusions + [m for m in marks if m['source_id']==sid] + [
+                    r for r in state.data['sources'][sid].get('read_ranges',[]) if r['version']==row['version']]
+                following = list(unread_ranges(row['block'],row['end'],len(doc['blocks'][row['block']]['text']),covered))
+                if following:
+                    candidate['unread_location'] = dict(block=row['block'],offset=following[0][0])
+                chosen.append(candidate); locations.add(location)
+                known.append(row['text']); known_texts.append(normalized(row['text']))
+                if sid not in state.data['read_sources']: new_sources.add(sid)
+                remaining -= sum(len(s['text']) for s in spans)
+                return True
+        return False
+
+    # Reserve each available role first. Empty/oversized roles lend their space
+    # in the second pass; never let current-question variants fill all slots first.
+    initial = remaining
+    filled = set()
+    for slot,groups in pools:
+        if offer(slot, groups, initial//len(pools)):
+            filled.add(slot)
+    for slot,groups in pools:
+        if slot not in filled and len(chosen)<3:
+            offer(slot, groups, remaining)
+    while len(chosen)<3:
+        if not any(offer(slot,groups,remaining) for slot,groups in pools):
             break
     return chosen

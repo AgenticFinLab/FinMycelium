@@ -29,6 +29,15 @@ def source_pool(state, proposed, exclusions=None):
     for sid in set(proposed) | set(exclusions):
         if sid not in sources:
             raise ValueError('Unknown source ID: ' + sid)
+    # A title/partial view cannot discard a returned body that never reached the
+    # model. Keep the exclusion as a scoped note; only explicit marks deliver text.
+    from .inspection import unpresented_passages
+    from .topic import POLICY
+    unseen = ({r['source_id'] for r in unpresented_passages(state)}
+              if state.data.get('retrieval_plan', {}).get('policy') == POLICY else set())
+    partial = {sid:dict(reason=reason, status='partially_presented', evidence_reviewed=False)
+               for sid,reason in exclusions.items() if sid in unseen}
+    exclusions = {sid:reason for sid,reason in exclusions.items() if sid not in partial}
     # A reasoned exclusion overrides the proposed pool, including unread IDs.
     # Normalize before the inspection check; excluded candidates need no retry.
     overlap = sorted(set(proposed) & set(exclusions))
@@ -47,6 +56,8 @@ def source_pool(state, proposed, exclusions=None):
                   note='Inspected candidates, not factual verification; cleanup and character allocation follow')
     if overlap:
         review['excluded_from_proposed'] = overlap
+    if partial:
+        review['partial_exclusions'] = partial
     return retained, review
 
 

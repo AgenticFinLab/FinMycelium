@@ -1,0 +1,415 @@
+"""Bounded, rebuildable working memory over the authoritative SearchState.
+
+No memory record is evidence by itself. The original source/inspection/selection
+ledgers remain the only authority for reads, coordinates, and final handoff.
+This module never writes state, fetches a URL, or records presentation.
+"""
+from collections import Counter
+from copy import deepcopy
+import hashlib
+import json
+import re
+
+
+# A soft *working-window* target, not a new provider/model or read budget.
+WORKING_TARGET = 80_000
+RECALL_LIMIT = 8_000
+SOURCE_DETAILS = 4
+FACT_DETAILS = 6
+
+
+def _json(value):
+    return json.dumps(value, ensure_ascii=False, separators=(',', ':'), sort_keys=True)
+
+
+def _key(prefix, value):
+    return prefix + '-' + hashlib.sha256(_json(value).encode()).hexdigest()[:24]
+
+
+def fact_memory_id(question):
+    return _key('Q', question)
+
+
+def _location(mark):
+    return {k: mark[k] for k in ('source_id', 'version', 'block', 'start', 'end')}
+
+
+def evidence_memory_id(mark):
+    return _key('E', _location(mark))
+
+
+def _records(data, kind):
+    """Records are derived from persisted data, never a second mutable store."""
+    if kind == 'source':
+        return {sid: entry for sid, entry in data.get('sources', {}).items()}
+    if kind == 'fact':
+        return {fact_memory_id(c['question']): c for c in data.get('fact_checks', [])}
+    if kind == 'evidence':
+        result = {}
+        for mark in data.get('priority_passages', []):
+            mid = evidence_memory_id(mark)
+            row = result.setdefault(mid, dict(location=_location(mark), marks=[]))
+            row['marks'].append(mark)
+        return result
+    if kind == 'history':
+        # Do not include recall itself: paging through history must not create
+        # more history results or make its own cursor stale.
+        result = {f'H-{i+1:06d}': action for i, action in enumerate(data.get('actions', []))
+                  if action.get('action') != 'recall'}
+        for key in ('finish_gap_review', 'finish_delivery_review'):
+            if key in data:
+                result['H-' + key] = data[key]
+        return result
+    raise ValueError('recall type must be fact, source, evidence or history')
+
+
+def _terms(text):
+    return set(re.findall(r'[a-z0-9]+|[\u3400-\u9fff]', str(text).lower()))
+
+
+def _score(query, value):
+    q = _terms(query)
+    return len(q & _terms(value)) / max(1, len(q))
+
+
+def _searchable(kind, record):
+    if kind == 'source':
+        clues = ' '.join(str(d.get(k, '')) for d in record.get('discoveries', [])
+                         for k in ('query', 'snippet', 'summary'))
+        return ' '.join((str(record.get('title', '')), str(record.get('url', '')), clues))
+    if kind == 'fact':
+        return ' '.join((record['question'], record.get('detail', ''),
+                         ' '.join(record.get('replaces', []))))
+    if kind == 'history':
+        return ' '.join(str(record.get(k, '')) for k in ('action','question','query','gap','source','kind'))
+    return _json(record)
+
+
+def recall_memory(state, action):
+    """Read a bounded page from local memory. No read/search counter is consumed.
+
+    An oversized record is returned as an exact JSON fragment, with a cursor;
+    the caller can recover the entire record, including all source coordinates.
+    Cursor fingerprints reject changed result sets instead of silently skipping.
+    """
+    kind = action.get('type')
+    if kind not in ('source', 'fact', 'evidence', 'history'):
+        raise ValueError('recall type must be fact, source, evidence or history')
+    records = _records(state.data, kind)
+    ids, query = action.get('ids'), action.get('query')
+    if ids is not None and query is not None:
+        raise ValueError('recall accepts ids OR query, not both')
+    if ids is not None:
+        if (not isinstance(ids, list) or not 1 <= len(ids) <= 8
+                or any(not isinstance(i, str) or not i for i in ids)):
+            raise ValueError('recall ids must contain 1..8 nonempty memory IDs')
+        aliases = {fact_memory_id(old): mid for mid, row in records.items()
+                   for old in row.get('replaces', [])} if kind == 'fact' else {}
+        resolved = []
+        for mid in ids:
+            canonical = mid if mid in records else aliases.get(mid)
+            if canonical is None:
+                raise ValueError('Unknown memory ID: ' + mid)
+            resolved.append(canonical)
+        keys = list(dict.fromkeys(resolved))
+    elif query is not None:
+        if not isinstance(query, str) or not query.strip():
+            raise ValueError('recall query must be nonempty text')
+        if len(query) > 2_000:
+            raise ValueError('recall query must not exceed 2000 characters')
+        scored = [(mid, _score(query, _searchable(kind, row))) for mid, row in records.items()]
+        keys = [mid for mid, score in sorted(scored, key=lambda item: (-item[1], item[0])) if score]
+    else:
+        keys = list(records)  # Browse the entire registry; deterministic pagination.
+    fingerprint = _key('R', [kind, [(mid, records[mid]) for mid in keys]])
+    cursor = action.get('cursor')
+    index = offset = 0
+    if cursor is not None:
+        match = re.fullmatch(r'(R-[0-9a-f]{24}):(\d+):(\d+)', cursor) if isinstance(cursor, str) else None
+        if not match or match[1] != fingerprint:
+            raise ValueError('Memory cursor is invalid or records changed; restart this recall')
+        index, offset = int(match[2]), int(match[3])
+        if index >= len(keys):
+            raise ValueError('Memory cursor is outside the result set')
+    # Leave room for task/rules, feedback envelope and original evidence, even
+    # with unusually small configured windows. All accounting is in characters.
+    limit = min(RECALL_LIMIT, max(512, state.config.max_model_context_chars // 12))
+    page = dict(kind='memory_recall', type=kind, total=len(keys), records=[], next_cursor=None,
+                note='Saved memory, not newly read original evidence. Verify via read_source and original coordinates.')
+
+    def cursor_for(i, o=0):
+        return f'{fingerprint}:{i}:{o}' if i < len(keys) else None
+
+    def fits(rows, next_cursor):
+        # Use the same compact serializer as the tiered view, and account for
+        # its full result envelope. No silent clipping of quoted JSON values.
+        return len(_json(dict(page, records=rows, next_cursor=next_cursor))) <= limit
+
+    while index < len(keys):
+        mid = keys[index]
+        record = records[mid]
+        row = dict(memory_id=mid, record=record)
+        if not offset and fits(page['records'] + [row], cursor_for(index+1)):
+            page['records'].append(deepcopy(row))
+            index += 1
+            continue
+        if page['records']:
+            break
+        # A single source/old action can be much larger than a working window.
+        # Page that record losslessly, rather than failing or omitting fields.
+        encoded = _json(record)
+        if offset >= len(encoded):
+            raise ValueError('Memory cursor is outside this record')
+        lo, hi, best = 1, min(len(encoded)-offset, limit), 0
+        while lo <= hi:
+            n = (lo+hi)//2
+            end = offset+n
+            fragment = dict(memory_id=mid, json_fragment=encoded[offset:end],
+                            start=offset, end=end, total_chars=len(encoded))
+            following = cursor_for(index+1) if end == len(encoded) else cursor_for(index, end)
+            if fits([fragment], following):
+                best = n
+                lo = n+1
+            else:
+                hi = n-1
+        if best == 0:
+            raise ValueError('Configured memory window cannot fit a recall record; use a larger context limit')
+        end = offset+best
+        page['records'].append(dict(memory_id=mid, json_fragment=encoded[offset:end],
+                                    start=offset, end=end, total_chars=len(encoded)))
+        if end == len(encoded):
+            index, offset = index+1, 0
+        else:
+            offset = end
+        break
+    page['next_cursor'] = cursor_for(index, offset)
+    return page
+
+
+def _light_source(source):
+    fields = ('source_id', 'title', 'status', 'reviewed', 'body_available', 'acquisition_state',
+              'version', 'saved_chars', 'read_chars', 'shown_chars', 'unread_saved_chars',
+              'tool_returned_unpresented_chars', 'published_at', 'publication_status')
+    row = {k: source[k] for k in fields if k in source}
+    if len(str(row.get('title', ''))) > 240:
+        row['title_preview'] = row.pop('title')[:240]
+    row['selected_count'] = len(source.get('priority_passages', []))
+    url = source.get('url', '')
+    if url:
+        row['url' if len(url) <= 200 else 'url_preview'] = url[:200]
+    # Preserve a small discovery clue even when the source is not active.
+    leads = source.get('leads', [])
+    if leads:
+        lead = leads[-1]
+        hint = lead.get('snippet') or lead.get('summary') or ''
+        if hint:
+            row['lead_preview'] = str(hint)[:160]
+    # Use the runtime ID, not a shortened URL, for subsequent reads.
+    return row
+
+
+def _light_fact(check):
+    row = dict(memory_id=fact_memory_id(check['question']), question=check['question'],
+               status=check['status'], source_count=len(check.get('source_ids', [])),
+               evidence_count=len(check.get('evidence', [])))
+    ids = check.get('source_ids', [])
+    if ids:
+        row['source_ids' if len(ids) <= 3 else 'source_id_preview'] = ids[:3]
+    return row
+
+
+def _active_query(state):
+    actions = [a for a in state.data.get('actions', []) if a.get('action') in ('search', 'read_source')]
+    last = actions[-1] if actions else {}
+    return ' '.join(str(last.get(k, '')) for k in ('question','query','gap')), last
+
+
+def project_memory(context, state, serialize, *, system_chars, max_chars, reserve_chars, queued=()):
+    """Project a bounded hot view, preserving exact authoritative state.
+
+    For small states retain the existing view. On larger states give all records
+    light indices if possible; if even these overflow, page explicitly, always
+    prioritizing the next queued original and unresolved checks. Only a small
+    active working set receives full details. There is no LLM summarization.
+
+    The reserve is for the existing original-preview budget, plus envelope and
+    review overhead; it does NOT increase max_read_chars or change retrieval.
+    """
+    before = system_chars + len(serialize(context))
+    # Very small explicitly configured windows cannot promise a full 16k read.
+    # Reserve a feasible share without treating the soft target as a hard limit.
+    mandatory = {k: deepcopy(v) for k,v in context.items() if k not in
+                 {'sources','fact_checks','search_attempts','prior_actions','provider_observations',
+                  'context_compaction','feedback','evidence_feedback'}}
+    mandatory_size = system_chars + len(serialize(mandatory))
+    feasible = max(0, (max_chars - mandatory_size - 2_048)//2)
+    reserve = min(reserve_chars, feasible)
+    # Keep ordinary full context for small histories: compaction is an access
+    # policy, not a second schema for every early decision.
+    cap = min(max_chars - reserve, max(WORKING_TARGET - reserve, mandatory_size + 2_048))
+    feedback = context.get('feedback') or {}
+    recalled = feedback.get('kind') == 'memory_recall'
+    if before <= cap and not recalled:
+        return context
+
+    view = mandatory
+    for key in ('feedback', 'evidence_feedback'):
+        if key in context:
+            view[key] = deepcopy(context[key])
+    # Current feedback is deliberately not summarized or replaced by stale notes.
+    # If mandatory data itself is too large, fail honestly at the existing hard
+    # guard; we never hide the task, a required evidence decision or an error.
+    view['sources'] = []
+    view['fact_checks'] = []
+    checks = state.data.get('fact_checks', [])
+    sources = context.get('sources', [])
+    query, last = _active_query(state)
+    source_map = {s['source_id']: s for s in sources}
+    current_sid = feedback.get('source_id') or last.get('source')
+    if current_sid not in source_map:
+        current_sid = next((sid for sid, row in source_map.items() if row.get('url') == current_sid), None)
+    queue_ids = list(dict.fromkeys(r['source_id'] for r in queued))
+    related_facts = sorted(checks, key=lambda c: (-_score(query, c['question']),
+                                                   c['status']=='supported', c['question']))
+    active_facts = [c for c in related_facts if query and _score(query, c['question']) > 0][:FACT_DETAILS]
+    if view.get('phase') == 'finalize':
+        active_facts = [c for c in related_facts if c['status'] != 'supported'][:FACT_DETAILS]
+    # Keep the current/pending carriers navigable; also recall relevant saved
+    # candidate metadata even if no fact check has cited those sources yet.
+    related_sources = sorted(source_map, key=lambda sid: (-_score(query,
+        _searchable('source', state.data['sources'].get(sid, {}))), sid))
+    related_sources = [sid for sid in related_sources if query and _score(query,
+        _searchable('source', state.data['sources'].get(sid, {}))) > 0][:SOURCE_DETAILS]
+    active_ids = list(dict.fromkeys([*queue_ids, current_sid,
+                                    *(sid for c in active_facts for sid in c.get('source_ids', [])),
+                                    *related_sources]))
+    active_ids = [sid for sid in active_ids if sid in source_map]
+    order = {sid:i for i,sid in enumerate(active_ids)}
+    sources = sorted(sources, key=lambda s: (order.get(s['source_id'], len(order)),
+                     not s.get('reviewed', False), s['source_id']))
+    facts = sorted(checks, key=lambda c: (c['status']=='supported',
+                         -_score(query, c['question']), c['question']))
+    view['memory_view'] = dict(strategy='tiered_v1', base_before_chars=before,
+        base_limit_chars=cap, base_after_chars=0, reserved_chars=reserve,
+        source_total=len(sources), source_visible=0, fact_total=len(facts), fact_visible=0,
+        evidence_total=len(_records(state.data, 'evidence')),
+        fact_status_counts=dict(Counter(c['status'] for c in facts)),
+        history_total=len(_records(state.data, 'history')), unpresented_ranges=len(queued),
+        instruction=('Sources and fact_checks are lightweight indices, not the complete ledger. '
+            'Omitted detail is saved, not missing or excluded. Use runtime source_id to read; '
+            'memory_id is only for recall; update fact_checks using the exact original question '
+            'and normal fields (not memory_id). To restore saved records: '
+            '{"action":"recall","type":"fact","ids":["Q-..."]}; type can also be source, '
+            'evidence or history. Query or no ids/query browses a registry; repeat the same '
+            'selector with next_cursor as cursor for another page. Recall is metadata/annotations, '
+            'NOT a newly shown original or a new fact. It consumes a decision call. '
+            'Full state remains authoritative for retrieval, evidence validation and finish; '
+            'do not exclude unlisted sources or assume unlisted facts were absent. '
+            'In finalize return finish only.'))
+    if view.get('phase') != 'finalize' and 'recall' not in view.get('allowed_actions', []):
+        view['allowed_actions'] = list(view.get('allowed_actions', [])) + ['recall']
+
+    def size():
+        return system_chars + len(serialize(view))
+
+    # The soft target must never displace the latest tool feedback or mandatory
+    # scope. Allow a small catalog headroom above it, only within the hard limit
+    # and the already-reserved read allowance. Oversized mandatory input is
+    # still caught by the original hard guard, not silently truncated.
+    cap = min(max_chars - reserve, max(cap, size() + 2_048))
+    view['memory_view']['base_limit_chars'] = cap
+
+    def append_if(key, row):
+        view[key].append(row)
+        if size() <= cap - 256:
+            return True
+        view[key].pop()
+        return False
+
+    # Round-robin the two catalogs, admitting compact index entries BEFORE
+    # enriching any record. This avoids paging later facts/sources just because
+    # earlier discovery snippets or metadata were large. The exact source
+    # version stays in every reviewed carrier for the original-preview code.
+    for i in range(max(len(sources), len(facts))):
+        if i < len(sources):
+            s = sources[i]
+            row = {k:s[k] for k in ('source_id','version','reviewed','status','body_available') if k in s}
+            label = s.get('title') or s.get('url') or s['source_id']
+            row['title_preview'] = str(label)[:96]
+            if not append_if('sources', row):
+                append_if('sources', {k: row[k] for k in ('source_id','version','reviewed','status') if k in row})
+        if i < len(facts):
+            c = facts[i]
+            row = dict(memory_id=fact_memory_id(c['question']), question=c['question'], status=c['status'])
+            if not append_if('fact_checks', row):
+                append_if('fact_checks', dict(memory_id=row['memory_id'], status=row['status'],
+                                             question_preview=row['question'][:96]))
+
+    # Enrich existing index entries only when the bounded view can afford it.
+    # Restore precise cursor, last read, discovered hints and saved marks for
+    # active sources. Otherwise keep the indexed source navigable by ID.
+    active_source_ids = set(active_ids[:SOURCE_DETAILS])
+    active_fact_ids = {fact_memory_id(c['question']) for c in active_facts}
+    by_fact_id = {fact_memory_id(c['question']):c for c in checks}
+    # First add cheap navigation links for as many entries as possible.
+    for key, lookup, convert, identity in (
+            ('sources', source_map, _light_source, 'source_id'),
+            ('fact_checks', by_fact_id, _light_fact, 'memory_id')):
+        for i, row in enumerate(view[key]):
+            candidate = convert(lookup[row[identity]])
+            view[key][i] = candidate
+            if size() > cap - 256:
+                view[key][i] = row
+    for i, row in enumerate(view['sources']):
+        if row['source_id'] in active_source_ids:
+            source = source_map[row['source_id']]
+            # Full current source projection, not raw acquisition artifacts.
+            candidate = deepcopy(source)
+            view['sources'][i] = candidate
+            if size() > cap - 256:
+                view['sources'][i] = row
+    for i, row in enumerate(view['fact_checks']):
+        if row['memory_id'] in active_fact_ids:
+            c = by_fact_id[row['memory_id']]
+            candidate = dict(row, **{k:deepcopy(c[k]) for k in ('question','source_ids','detail','evidence','replaces') if k in c})
+            candidate.pop('question_preview', None)
+            candidate.pop('source_id_preview', None)
+            view['fact_checks'][i] = candidate
+            if size() > cap - 256:
+                view['fact_checks'][i] = row
+    # A supported question alone may not tell the model what was learned. Use
+    # spare capacity for verbatim short answers (or explicitly labeled previews),
+    # but never trade away an entire index entry to carry a long answer.
+    for i, row in enumerate(view['fact_checks']):
+        if 'detail' in row:
+            continue
+        detail = by_fact_id[row['memory_id']].get('detail', '')
+        if not detail:
+            continue
+        field = 'detail' if len(detail) <= 180 else 'detail_preview'
+        row[field] = detail[:180]
+        if size() > cap - 256:
+            row.pop(field)
+    # Retain recent operations and useful provider diagnostics; exact older
+    # search/read attempts remain in the history registry and existing trace.
+    attempts = context.get('search_attempts', [])
+    related = sorted(range(max(0, len(attempts)-3)), key=lambda i: (-_score(query, _json(attempts[i])), i))
+    keep_attempts = sorted(set(range(max(0, len(attempts)-3), len(attempts))) |
+                           {i for i in related[:3] if query and _score(query, _json(attempts[i]))})
+    for key, rows in (('search_attempts', [attempts[i] for i in keep_attempts]),
+                      ('prior_actions', context.get('prior_actions', [])[-3:]),
+                      ('provider_observations', [{**{k:v for k,v in row.items() if k!='queries'},
+                         'query_count':len(row.get('queries', [])), 'queries':row.get('queries', [])[-2:]}
+                         for row in context.get('provider_observations', [])])):
+        if rows:
+            view[key] = []
+            for row in rows:
+                append_if(key, deepcopy(row))
+    report = view['memory_view']
+    report.update(source_visible=len(view['sources']), fact_visible=len(view['fact_checks']))
+    for _ in range(8):
+        n = size()
+        if n == report['base_after_chars']:
+            break
+        report['base_after_chars'] = n
+    return view

@@ -51,7 +51,9 @@ def review_context(state, context, serialize, system_chars):
         # Charge the obligation itself to the same context ceiling. Remove only
         # whole previews; never mark a trimmed/unshown original as inspected.
         containers = [context.get('pending_evidence', [])]
-        containers += [s.get('read_evidence', []) for s in context.get('sources', [])]
+        recent = (context.get('feedback') or {}).get('source_id')
+        sources = sorted(context.get('sources', []), key=lambda s:s['source_id'] != recent)
+        containers += [s.get('read_evidence', []) for s in sources]
         containers += [s.get('spans', []) for s in context.get('cached_evidence', [])]
         container = next((c for c in reversed(containers) if c), None)
         if container is None:
@@ -67,7 +69,8 @@ def accept_presentation(state, context):
     from .topic import POLICY
     if state.data.get('retrieval_plan', {}).get('policy') != POLICY:
         # Historical document-selection tasks do not require passage decisions.
-        return record_presented(state, context.get('cached_evidence', []))
+        return record_presented(state, [dict(source_id=r['source_id'], version=r['version'], spans=[r])
+                                        for r in context_passages(context)])
     rows = list(context_passages(context))
     candidates = [dict(source_id=r['source_id'], version=r['version'], spans=[r]) for r in rows]
     new_chars = record_presented(state, candidates)
@@ -86,6 +89,49 @@ def accept_presentation(state, context):
 def excluded_ranges(state, source_id, version):
     return [r for r in state.data.get('passage_reviews', {}).values()
             if r.get('excluded_reason') and r['source_id'] == source_id and r['version'] == version]
+
+
+def presented_ranges(state, source_id, version):
+    """Old checkpoints already record actual presentation in passage_reviews."""
+    return ([r for r in state.data['sources'][source_id].get('presented_ranges', [])
+             if r['version'] == version] +
+            [r for r in state.data.get('passage_reviews', {}).values()
+             if r['source_id'] == source_id and r['version'] == version])
+
+
+def unpresented_passages(state):
+    """Derive the presentation queue from existing read locations, never body copies.
+
+    Recent explicit reads go first, body before headings. Unshown tails survive
+    feedback replacement, context clipping, failed requests and checkpoint resume.
+    Marks/exclusions remain authoritative, including on older checkpoints.
+    """
+    from .topic import heading
+    store, result = SourceStore(state), []
+    recent = state.data.get('feedback') or {}
+    for sid, entry in state.data['sources'].items():
+        version = entry.get('version')
+        if not version or not entry.get('read_ranges'):
+            continue
+        doc = store.document(sid, version)
+        covered = presented_ranges(state, sid, version) + [
+            m for m in state.data.get('priority_passages', [])
+            if m['source_id'] == sid and m['version'] == version]
+        covered += excluded_ranges(state, sid, version)
+        latest = recent.get('spans', []) if (recent.get('source_id') == sid
+                   and recent.get('version') == version) else []
+        ranges = latest + [r for r in entry['read_ranges'] if r['version'] == version]
+        for r in ranges:
+            for start, end in list(unread_ranges(r['block'], r['start'], r['end'], covered)):
+                ref = dict(source_id=sid, version=version, block=r['block'], start=start, end=end)
+                covered.append(ref)
+                block = doc['blocks'][r['block']]
+                if block['text'][start:end].strip():
+                    is_title = (heading(block) or block['text'].strip().lstrip('# ') == entry['title'])
+                    fresh = any(s['block'] == r['block'] and s['start'] < end and s['end'] > start
+                                for s in latest)
+                    result.append((not fresh, is_title, ref))
+    return [r for _, _, r in sorted(result, key=lambda x:x[:2])]
 
 
 def pending_passages(state):
@@ -126,7 +172,7 @@ def selected_prefix(state, ref, text):
     return None
 
 
-def pending_preview(state, pending, limit):
+def pending_preview(state, pending, limit, *, read_metadata=False):
     """Replay only outstanding originals under the existing serialized text budget."""
     result, store, documents = [], SourceStore(state), {}
     for ref in pending:
@@ -135,6 +181,8 @@ def pending_preview(state, pending, limit):
             documents[key] = store.document(*key)
         text = documents[key]['blocks'][ref['block']]['text']
         row = dict(ref, passage_id=passage_id(ref['source_id'], ref['version'], ref), text='')
+        if read_metadata:
+            row.update(read_location=dict(block=ref['block'],offset=ref['start']),mark_status='unmarked')
         prefix = selected_prefix(state, ref, text)
         # Undecided text has priority. Add its kept referent only when both fit,
         # charging all context text/coordinates to the same serialized allowance.
@@ -155,6 +203,29 @@ def pending_preview(state, pending, limit):
                 break
             row['text'] = row['text'][:-excess]
     return result
+
+
+def _uncommitted_selection(state, action, shown):
+    """An exclusion must not erase a selected range that failed to save."""
+    refs = list(action.get('priority_passages', [])) if isinstance(action.get('priority_passages'), list) else []
+    checks = action.get('fact_checks', [])
+    if isinstance(checks, list):
+        for check in checks:
+            if isinstance(check, dict) and isinstance(check.get('evidence'), list):
+                refs.extend(check['evidence'])
+    saved = [m for m in state.data.get('priority_passages', [])
+             if m['source_id'] == shown['source_id'] and m['version'] == shown['version']]
+    for ref in refs:
+        if not isinstance(ref, dict) or ref.get('source_id') != shown['source_id']:
+            continue
+        if type(ref.get('block')) is int and ref['block'] != shown['block']:
+            continue
+        start, end = shown['start'], shown['end']
+        if all(type(ref.get(k)) is int for k in ('start', 'end')) and ref['start'] < ref['end']:
+            start, end = max(start, ref['start']), min(end, ref['end'])
+        if start < end and any(unread_ranges(shown['block'], start, end, saved)):
+            return True
+    return False
 
 
 def commit_evidence(state, action):
@@ -178,6 +249,12 @@ def commit_evidence(state, action):
                 if (key not in ledger or not isinstance(reason, str)
                         or not reason.strip() or len(reason) > 300):
                     rejected.append(dict(passage_id=key, reason='Use a shown passage ID and a brief nonempty reason'))
+                    continue
+                if _uncommitted_selection(state, action, ledger[key]):
+                    ledger[key].pop('excluded_reason', None)
+                    rejected.append(dict(passage_id=key, reason=
+                        'Selected original was not saved; correct its evidence fields before '
+                        'excluding the remainder. This passage remains pending; no reread is needed.'))
                     continue
                 ledger[key]['excluded_reason'] = reason
                 accepted += 1

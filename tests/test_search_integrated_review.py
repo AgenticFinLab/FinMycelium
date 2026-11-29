@@ -180,15 +180,19 @@ def test_table_rows_keep_original_units_and_never_invent_headers(tmp_path,with_h
     assert table in derive_input(state,complete)[0]['samples'][0]['content']
 
 
-def test_third_party_comment_does_not_outrank_the_persons_own_statement(tmp_path):
+def test_person_statement_remains_eligible_without_fixed_priority_over_other_evidence(tmp_path):
     state,tools=setup(tmp_path)
     kept,_=saved(tools,'release','The Orion program launched.',read=True)
     analyst='Ada Vale is "taking less risk," said analyst Iris Fox about the Orion program.'
     original='Ada Vale told Iris Fox by telephone that she welcomed the Orion agreement.'
     sid,_=saved(tools,'interview',analyst+'\n\n'+original)
     checks=[dict(question='Did Orion launch?',status='supported',source_ids=[kept],detail='Yes.')]
-    chosen=next(c for c in cached_candidates(state,finish([kept],fact_checks=checks)) if c['source_id']==sid)
-    assert chosen['spans'][0]['text']==original
+    candidates=cached_candidates(state,finish([kept],fact_checks=checks))
+    texts=[s['text'] for c in candidates if c['source_id']==sid for s in c['spans']]
+    assert original in texts and analyst in texts
+    # An explicit question can still give personal evidence priority on relevance.
+    focused=cached_candidates(state,dict(question='What did Ada say by telephone?',fact_checks=checks))
+    assert focused[0]['spans'][0]['text']==original
 
 
 def test_short_chinese_original_is_not_filtered_by_english_length(tmp_path):
