@@ -364,3 +364,34 @@ python -m pytest -q tests/test_search_retrieval.py tests/test_search_coverage.py
   tests/test_search_question_flow.py tests/test_search_inspection.py \
   tests/test_search_acquisition.py tests/test_search_flow_transitions.py
 ```
+
+
+### Pressure-triggered working-state compaction
+
+Before allocating excerpts or testing the hard context ceiling, the search agent
+checks the serialized system/context size plus the upcoming excerpt allowance.
+At 75% of `max_model_context_chars`, it builds a compact model-facing projection.
+This is deterministic and adds no model call. The same projection is recomputed
+on each decision and resume; `run.json` and source artifacts remain authoritative.
+
+- Remove BM25 ranking diagnostics and acquisition timestamps, hashes and artifact
+  paths from the prompt. Retain cursor locations, query outcomes, retry information
+  and observed links.
+- Group saved passage locations only when their annotations are identical. Groups
+  inherit the enclosing source ID/version; all ranges, reasons, fact IDs, claim IDs
+  and evidence roles remain recoverable. Different claims or versions stay separate.
+- Keep every source, original task, full fact-check detail, unresolved question and
+  conflicting status. No current-question filtering or prose summarization applies.
+- Preserve pending-passage decisions, rotating source previews and the existing
+  shared excerpt budget. Compaction cannot approve evidence or mark text as read.
+
+`trace.jsonl` context-size events include `compaction.before_chars`, `after_chars`
+and `saved_chars` for the base context including the system prompt, before excerpt
+allocation. The existing `total_chars` measures the final user context without the
+system prompt. Actual hard-limit handling remains in place if protected content
+itself cannot fit. Final Builder delivery still uses the complete persisted marks.
+
+This follows Anthropic's [context-engineering guidance](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents):
+clear redundant tool results, preserve unresolved work, and retain persistent
+records outside the working context. It uses structural compaction rather than
+an additional model-generated summary.
