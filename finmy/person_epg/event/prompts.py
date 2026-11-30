@@ -348,8 +348,14 @@ Actions, including those outside this batch. A stable fact may explain only a fe
 case reuse its Context ID in each applicable assigned Action's typed delta and support each link.
 A shared fact may also play a distinct role in one Action. Add that supported role to its delta
 without repeating the baseline role. Use a supported exclusion for an actual exception.
-When present, context_selection.context_leads identifies passages cited for both records' content.
-Inspect the words for the proposed role. Also check promising Context from other sources in the index.
+For each Action, including those with Context, check both sides. At the time, what did the person
+know, have or face, and what did others offer, request or restrict? Afterwards, whose situation
+changed and what ties that change to this Action? Attribute each party's reasons to that party.
+context_selection.context_leads pairs Actions and candidate Contexts with exact quotes in
+related_records. Shared or nearby passages and distinctive wording across sources are leads.
+Inspect the typed role, timing and scope. Keep existing supported associations and distinct new
+ones; correct mistaken links. Use the global index for other leads and Phases. Actions, their
+membership, attribution, time and evidence are read-only. There is no Context quota.
 If the excerpt cuts off a lead, use a targeted read of the frozen passage.
 Follow up explanatory facts embedded in the Action narrative against the original passages. Reuse a matching
 Context ID or propose the missing Context together with its supported ContextRef. Support the fact and its

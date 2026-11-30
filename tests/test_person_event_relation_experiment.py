@@ -9,7 +9,8 @@ from test_person_event_contract import payload
 from test_person_event_pipeline import SyntheticEventModel
 from finmy.person_epg.event.build import run_event
 from finmy.person_epg.event.relation_experiment import load_snapshot, run_relations
-from finmy.person_epg.event.records import fingerprint
+from finmy.person_epg.event.proposals import replace_references
+from finmy.person_epg.event.records import action_content_hash, fingerprint
 
 
 @pytest.fixture(autouse=True)
@@ -49,6 +50,39 @@ def test_stage_replay_preserves_source_and_only_calls_relations(tmp_path, baseli
     assert report['usage'][0]['total_tokens'] == 20
     assert report['config']['api_json_mode'] is False
     assert report['semantic_review_required']
+
+
+def test_phase_comparison_keeps_frozen_actions_and_cross_phase_targets(tmp_path, baseline):
+    class ScopedRelations(SyntheticEventModel):
+        def __call__(self, system, user, name):
+            task = json.loads(user)['task']
+            result = super().__call__(system, user, name)
+            result['relations'] = [r for r in result['relations'] if r['from_action_id'] in task['assigned_action_ids']]
+            existing = {c['description_preview']: c['context_id'] for c in task['facts_index']['contexts']}
+            mapping = {c['context_id']: existing[c['description']] for c in result['contexts'] if c['description'] in existing}
+            needed = {r['context_id'] for rows, field in [('phase_context_updates', 'baseline_context_refs'),
+                       ('action_context_updates', 'delta_context_refs')] for u in result[rows] for r in u[field]}
+            result['contexts'] = [c for c in result['contexts'] if c['context_id'] in needed - mapping.keys()]
+            return replace_references(result, {'contexts': mapping})
+    _, snapshot = baseline
+    frozen = load_snapshot(snapshot)['snapshot']['graph']
+    sig = action_content_hash(frozen)
+    for mode in (False, True):
+        model = ScopedRelations()
+        out = tmp_path / str(mode)
+        state = run_relations(snapshot, out, config={'relation_batch_by_phase': mode}, model=model)
+        assert state['result_status'] == 'draft'
+        summary = json.loads((out / 'relation-summary.json').read_text())
+        assert summary['initial_action_count'] == summary['final_action_count'] == 3
+        assert summary['initial_action_content_sha256'] == summary['final_action_content_sha256'] == sig
+        assert sorted(sorted(v) for v in summary['effective_context_roles_by_action'].values()) == [
+            ['constraint'], ['constraint'], ['constraint', 'knowledge-source']]
+        assert len(model.calls) == (2 if mode else 1)
+        graph = json.loads((out / state['output']).read_text())
+        phases = {a['action_id']: a['phase_id'] for a in graph['actions']}
+        assert sum(phases[r['from_action_id']] != phases[r['to_action_id']] for r in graph['relations']) == 2
+        with pytest.raises(ValueError):
+            run_relations(snapshot, out, config={'relation_batch_by_phase': not mode}, model=model, resume=True)
 
 
 @pytest.mark.parametrize('change', ['digest', 'quote', 'incomplete'])

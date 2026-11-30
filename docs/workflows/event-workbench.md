@@ -32,6 +32,8 @@ Selecting several events with confirmed scopes saves one task per event. Per-tas
 
 For a person event, open the confirmed search handoff and review its material before saving a build task. The default Ark Kimi K3.1 Pro configuration uses low reasoning for per-source extraction, one full-handoff supplement and high reasoning for subsequent stages. It uses ordinary prompt-based JSON, up to 60 calls, 65,536 output tokens per call and 240,000 context characters. Extraction batches are 12,000 characters and local reading is capped at 60 reads and 160,000 characters total. Open **调整构建配置** to change this task. Saving freezes the selected handoff and settings. Start the build separately from its task detail.
 
+The joint Action relation and Context review normally batches by context capacity. Enable **按 Phase 分批审查行动关系与背景** in the advanced settings to assign each Phase separately. Both settings use the full Event index for cross-phase relations and compare the Action and candidate Context with their source passages. The saved task shows its batching mode.
+
 For an evidence-gap experiment, enable **允许按证据缺口补搜一轮** in the build settings. With Ark Kimi this selects ceilings of 120 Builder calls and 80 local reads totaling 200,000 characters. The per-call limits stay at 240,000 context characters and 65,536 output tokens. The task panel shows the questions, usage, added material, graph differences and the complete input bound to the graph. A resumed task shares the same Search round and counters.
 
 Under **数据集 → 普通事件 → 本机事件记录**, the local event list opens a detail view when you select a row. **返回事件列表**

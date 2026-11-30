@@ -4,10 +4,11 @@ from types import SimpleNamespace
 
 from finmy.person_epg.event.build import Construction
 from finmy.person_epg.event.context import sized_request
+from finmy.person_epg.event.context_links import review_candidates
 from finmy.person_epg.event.grouping import ambiguity_groups
 from finmy.person_epg.event.prompts import system_prompt
 from finmy.person_epg.event.proposals import Receiver, reference
-from finmy.person_epg.event.records import IdMap, compose_context, prompt_json
+from finmy.person_epg.event.records import IdMap, compose_context, index_records, prompt_json
 from finmy.person_epg.event.runtime import EventBuildConfig
 from finmy.person_epg.event.validation import check_graph
 from test_person_event_contract import facts_from_graph, graph, payload
@@ -81,8 +82,17 @@ def test_joint_request_and_final_report_identify_only_unlinked_content_quotes(gr
                                            state={'id_map': {}}))
     builder.graph = graph
     request = builder.relation_request(['ACTION-1'], ['PHASE-1'])
-    expected = dict(action_id='ACTION-1', context_id='CTX-2', evidence_ids=['EV-3'])
-    assert request['context_selection']['context_leads'] == [expected]
+    shared, nearby = request['context_selection']['context_leads']
+    assert (shared['action_id'], shared['context_id'], shared['cue'], shared['evidence_ids']) == (
+        'ACTION-1', 'CTX-2', 'shared_passage', ['EV-3'])
+    assert (nearby['context_id'], nearby['cue'], nearby['evidence_ids']) == ('DATE-ONLY', 'nearby_passages', ['EV-1'])
+    assert shared['description'] == graph['contexts'][1]['description']
+    supplied = {r['record']['evidence_id']: r['record'] for r in request['related_records'] if r['collection'] == 'evidence'}
+    for lead in (shared, nearby):
+        for eid in [lead['action_evidence_id'], *lead['evidence_ids']]:
+            e = supplied[eid]
+            sample = next(s for s in payload['samples'] if s['sample_id'] == e['sample_id'])
+            assert e['source_id'] == sample['raw_data_id'] and sample['content'][e['start']:e['end']] == e['quote']
     assert not request['context_selection']['uncovered_action_ids']
     assert len(system_prompt('relations')) + len(prompt_json(dict(task=request, read_results=[]))) <= 45000
 
@@ -93,17 +103,14 @@ def test_joint_request_and_final_report_identify_only_unlinked_content_quotes(gr
     assert all(i['code'] != 'CONTEXT_LINK_REVIEW' for i in check_graph(graph, payload, complete=False)['issues'])
     assert graph == before
 
-    # At the size needed for the ordinary request, leads may use space otherwise
-    # taken by optional full Source records. The source index and passages stay available.
+    # The navigation and core Action/Relation passages survive a tighter request.
     base = {k: v for k, v in request.items() if k not in ('facts_index', 'related_records', 'context_selection')}
     ordinary = deepcopy(request)
     del ordinary['context_selection']['context_leads']
     limit = len(prompt_json(dict(task=ordinary, read_results=[])))
     tight = sized_request(base, graph, 60000, 60000 - limit)
-    def substantive(req):
-        return [item for item in req['related_records'] if item['collection'] != 'sources']
-
-    assert substantive(tight) == substantive(ordinary)
+    assert tight['context_selection']['uncovered_action_ids'] == []
+    assert tight['context_selection']['omitted_relation_evidence_ids'] == []
     assert tight['facts_index']['sources'] == ordinary['facts_index']['sources']
     assert len(prompt_json(dict(task=tight, read_results=[]))) <= limit
 
@@ -137,6 +144,43 @@ def test_one_context_used_by_a_subset_retains_each_actions_own_role_and_evidence
     assert (received['relation_type'], received['support']) == ('knowledge-source', receipt['support'])
     assert (constraint['relation_type'], constraint['support']) == ('constraint', public_constraint['support'])
     assert links(briefing) == []
+
+
+def test_cross_source_review_uses_distinctive_matter_and_two_located_endpoints(graph):
+    a = graph['actions'][0]
+    a['delta_context_refs'] = []
+    a['description'] = 'Lee committed to expand the scholarship endowment.'
+    for eid, quote in [('EV-3', 'Lee committed funds for the scholarship endowment.'),
+                       ('EV-6', 'The trustees approved the expansion of the scholarship endowment.')]:
+        e = next(row for row in graph['evidence'] if row['evidence_id'] == eid)
+        e.update(quote=quote, start=0, end=len(quote))
+    first = graph['contexts'][0]
+    support = [dict(target='/description', mode='A', evidence_ids=['EV-6'])]
+    graph['contexts'] = [
+        dict(first, context_id='RELEVANT', description='The foundation authorized expansion of the scholarship endowment.', support=support),
+        dict(first, context_id='NAMES-ONLY', description='Mina Lee and the Harbor Project Office issued an update in 2020.', support=support)]
+    for source in graph['phases']:
+        source['baseline_context_refs'] = []
+    [lead] = list(review_candidates(index_records(graph), [a['action_id']]))
+    assert (lead['cue'], lead['context_id'], lead['evidence_ids']) == ('cross_source_matter', 'RELEVANT', ['EV-6'])
+    assert lead['action_evidence_id'] != 'EV-6'
+    next(e for e in graph['evidence'] if e['evidence_id'] == 'EV-6')['location_status'] = 'unlocated'
+    assert not list(review_candidates(index_records(graph), [a['action_id']]))
+
+
+def test_phase_batches_own_empty_phases_and_unassigned_actions_once(graph, payload):
+    graph['actions'][2]['phase_id'] = None
+    builder = Construction(SimpleNamespace(payload=payload, config=EventBuildConfig(relation_batch_by_phase=True),
+                                           state={'id_map': {}}))
+    builder.graph = graph
+    batches = []
+    def receive(task, role, package, request, **scope):
+        batches.append((scope['action_ids'], scope['phase_ids']))
+        assert {row['action_id'] for row in request['facts_index']['actions']} == {'ACTION-1', 'ACTION-2', 'ACTION-3'}
+        return package, {}
+    builder.receive = receive
+    builder.relate()
+    assert batches == [(['ACTION-1', 'ACTION-2'], ['PHASE-1']), ([], ['PHASE-2']), (['ACTION-3'], [])]
 
 
 def test_inherited_review_respects_exclusions_and_keeps_each_hard_error(graph, payload):

@@ -3,7 +3,7 @@ from collections import deque
 from copy import deepcopy
 from itertools import zip_longest
 
-from .context_links import shared_passage_leads
+from .context_links import review_candidates
 from .proposals import ID_FIELDS, LIST_REFS
 from .records import index_records, prompt_json
 from .role_evidence import add_role_evidence
@@ -169,6 +169,10 @@ def sized_request(base, package, max_chars, reserve, *, payload=None):
     records = task_records(base['role'], package, base, indexes=indexes)
     allowance = max_chars // 4
     relation_actions = set(base.get('assigned_action_ids', []))
+    leads = []
+    if base['role'] == 'relations' and relation_actions and base.get('relation_discovery') and not base.get('correction'):
+        top_k = base.get('read_limits', {}).get('retrieval_top_k', 4)
+        leads = list(review_candidates(indexes, base['assigned_action_ids'], top_k))
     best = None
     for preview in (160, 80, 40, 0):
         request['facts_index'] = navigation(package, preview, base['role'], supplied, relation_actions)
@@ -177,11 +181,12 @@ def sized_request(base, package, max_chars, reserve, *, payload=None):
             related_included=0, complete_records='read_records; exact source ranges through read_sample')
         if base['role'] == 'relations':
             request.pop('role_evidence', None)
-            result = balanced_relation_request(request, indexes, records, limit, allowance, payload)
+            result = balanced_relation_request(request, indexes, records, limit, allowance, payload, leads)
             selection = result['context_selection']
-            omitted = (len(selection['uncovered_action_ids']), len(selection['omitted_relation_evidence_ids']))
+            omitted = (len(selection['uncovered_action_ids']), len(selection['omitted_relation_evidence_ids']),
+                       *context_lead_shortfall(selection))
             if len(prompt_json(dict(task=result, read_results=[]))) <= limit:
-                if omitted == (0, 0):
+                if not any(omitted):
                     return result
                 if best is None or omitted < best[0]:
                     best = (omitted, deepcopy(result))
@@ -204,7 +209,46 @@ def sized_request(base, package, max_chars, reserve, *, payload=None):
     return request
 
 
-def balanced_relation_request(request, indexes, records, limit, allowance, payload):
+def context_lead_shortfall(selection):
+    delivered = selection.get('context_leads', ())
+    return (selection.get('shared_context_pairs_available', 0) - sum(l['cue'] == 'shared_passage' for l in delivered),
+            selection.get('context_actions_available', 0) - len({l['action_id'] for l in delivered}))
+
+
+def add_context_leads(request, indexes, views, selected, limit, allowance, leads):
+    """Deliver an Action/Context lead and both verbatim citations atomically, sharing quote records."""
+    if not leads:
+        return 0
+    initial = len(prompt_json(dict(task=request, read_results=[])))
+    selection = request['context_selection']
+    # Allow a small margin for the counters refreshed by the caller.
+    remaining = min(limit - initial - 64, allowance)
+    header = dict(context_leads=[])
+    remaining -= len(prompt_json(header))
+    if remaining < 0:
+        return 0
+    selection.update(header)
+    for lead in leads:
+        missing = {}
+        for eid in (lead['action_evidence_id'], *lead['evidence_ids']):
+            ref = ('evidence', eid)
+            if ref not in selected and ref not in missing:
+                e = indexes['evidence'][eid]
+                missing[ref] = dict(collection='evidence', record={
+                    k: e[k] for k in ('evidence_id', 'sample_id', 'source_id', 'start', 'end', 'quote')})
+        size = len(prompt_json(lead)) + 1 + sum(len(prompt_json(view)) + 1 for view in missing.values())
+        if size > remaining:
+            continue
+        selection['context_leads'].append(lead)
+        request['related_records'].extend(missing.values())
+        views.update(missing)
+        selected.update(missing)
+        remaining -= size
+    selection['related_available'] = len(views)
+    return len(prompt_json(dict(task=request, read_results=[]))) - initial
+
+
+def balanced_relation_request(request, indexes, records, limit, allowance, payload, leads):
     """Give every owned Action a quote before optional dependencies use the budget.
 
     Full quotes and offsets remain immutable. A minimum quote per Action may use
@@ -236,8 +280,12 @@ def balanced_relation_request(request, indexes, records, limit, allowance, paylo
             owners.append((collection, oid, evidence))
     selected, used = set(), 0
     selection = request['context_selection']
-    selection['policy'] = 'action-and-relation-evidence-v1'
+    selection['policy'] = 'action-and-relation-evidence-v2'
     selection['related_available'] = len(views)
+    if leads:
+        selection.update(context_pairs_available=len(leads),
+                         context_actions_available=len({l['action_id'] for l in leads}),
+                         shared_context_pairs_available=sum(l['cue'] == 'shared_passage' for l in leads))
     link_quotes = {eid for c in request.get('relation_candidates', []) for s in c.get('support', [])
                    if s.get('target') in ('', '/type', '/description') for eid in s['evidence_ids']
                    if indexes['evidence'].get(eid, {}).get('location_status') == 'matched'}
@@ -289,10 +337,16 @@ def balanced_relation_request(request, indexes, records, limit, allowance, paylo
     # Allocate the endpoint index and exact connecting text before optional
     # citations and dependencies can consume the initial request. Local-read
     # headroom is already excluded from limit.
+    review_context = request.get('assigned_action_ids') and request.get('relation_discovery') and not request.get('correction')
+    before = len(prompt_json(dict(task=request, read_results=[])))
+    context_room = min(allowance // 2, max(0, limit - before) // 2) if leads else 0
     if payload is not None and not request.get('correction'):
-        before = len(prompt_json(dict(task=request, read_results=[])))
-        add_role_evidence(request, indexes, limit, payload)
+        add_role_evidence(request, indexes, limit - context_room, payload)
         used += len(prompt_json(dict(task=request, read_results=[]))) - before
+    if review_context:
+        used += add_context_leads(request, indexes, views, selected, limit, allowance // 2, leads)
+        refresh()
+        records = sorted(records, key=lambda item: item['collection'] == 'sources')
     # Equal turns stop an evidence-rich early Action from consuming every slot.
     for collection in ('actions', 'phases'):
         queues = [deque(eids) for c, _, eids in owners if c == collection]
@@ -301,30 +355,9 @@ def balanced_relation_request(request, indexes, records, limit, allowance, paylo
                 while queue:
                     if add(('evidence', queue.popleft())):
                         break
-    review_context = request.get('assigned_action_ids') and request.get('relation_discovery') and not request.get('correction')
-    source_ids = []
     for item in records:
         collection = item['collection']
         oid = item['record'][COLLECTION_IDS[collection]]
-        if review_context and collection == 'sources':
-            source_ids.append(oid)
-        else:
-            add((collection, oid))
+        add((collection, oid))
     refresh()
-    if review_context:
-        # Passages and substantive records come first. Source titles and dates
-        # are already in the global index; additional full Source records follow.
-        room = min(allowance - used, limit - len(prompt_json(dict(task=request, read_results=[]))))
-        leads = []
-        overhead = len(prompt_json({'context_leads': []}))
-        for lead in shared_passage_leads(indexes, request['assigned_action_ids']):
-            size = len(prompt_json(lead)) + (1 if leads else overhead)
-            if size <= room:
-                leads.append(lead)
-                room -= size
-                used += size
-        if leads:
-            selection['context_leads'] = leads
-        for oid in source_ids:
-            add(('sources', oid))
     return request

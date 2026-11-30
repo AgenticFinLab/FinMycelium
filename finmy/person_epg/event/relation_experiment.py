@@ -7,7 +7,7 @@ from pathlib import Path
 import time
 
 from finmy.search.summary import directory_lock
-from .records import IdMap, fingerprint, validate_input, sha256, json_bytes
+from .records import IdMap, action_content_hash, compose_context, fingerprint, validate_input, sha256, json_bytes
 from .runtime import EventBuildConfig, Execution, LimitReached, PauseRequested, write_json
 from .validation import check_graph
 
@@ -122,7 +122,16 @@ def run_relations(snapshot, directory, *, config=None, model=None, allow_network
         state = builder.finish(status, reason)
         # Raw usage is retained; absent usage is never presented as zero cost.
         calls = state['calls']
+        contexts_by_action = {
+            a['action_id']: [item['reference']['relation_type'] for item in
+                             compose_context(builder.graph, a['action_id'])['associations']]
+            for a in builder.graph['actions']}
         summary = dict(snapshot_fingerprint=envelope['fingerprint'],
+            input_sha256=body['origin']['input_sha256'],
+            initial_action_count=len(body['graph']['actions']), final_action_count=len(builder.graph['actions']),
+            initial_action_content_sha256=action_content_hash(body['graph']),
+            final_action_content_sha256=action_content_hash(builder.graph),
+            effective_context_roles_by_action=contexts_by_action,
             source_code_sha256=body['origin']['code_sha256'],
             experiment_code_sha256=state['code_sha256'], config=asdict(config),
             upstream_calls=len(body['origin']['calls']), stage_calls=len(calls),

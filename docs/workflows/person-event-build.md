@@ -105,7 +105,12 @@ Context task. Its fingerprint binds the input, facts, hierarchy and source run.
 For a comparison, run the same snapshot into separate fresh directories. Each
 run records its delivered evidence and per-action review in the step requests
 and `relation-discovery.json`. Unresolved upstream proposals must be dealt with
-before using the isolated replay command.
+before using the isolated replay command. To compare batching modes, pass a config
+override with `relation_batch_by_phase` set to `false` or `true` and use the same
+organization snapshot for both runs. The relation summary records the initial
+and final Action content hashes and counts, and the effective Context roles per
+Action after Phase inheritance. Check added and lost associations against their
+original passages when comparing the results.
 
 ```bash
 python -m finmy.person_epg.event.relation_experiment run "$SNAPSHOT" \

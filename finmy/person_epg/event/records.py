@@ -312,6 +312,12 @@ def support_located(supports, package):
     return True
 
 
+def action_content_hash(graph):
+    """Fingerprint every organized Action including its attribution, time, evidence and Phase."""
+    return fingerprint([{k: v for k, v in a.items() if k not in ('delta_context_refs', 'baseline_context_exclusions')}
+                        for a in graph['actions']])
+
+
 def compose_context(package, action_id):
     """Derive baseline minus supported exclusions plus delta; never mutate facts."""
     indexes = index_records(package)

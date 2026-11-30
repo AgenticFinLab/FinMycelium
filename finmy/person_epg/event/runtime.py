@@ -38,6 +38,7 @@ class EventBuildConfig:
     full_corpus_supplement: bool = True
     automatic_search: bool = False
     reasoning_effort: str | None = 'auto'
+    relation_batch_by_phase: bool = False
 
     @classmethod
     def from_saved(cls, values):
@@ -51,6 +52,8 @@ class EventBuildConfig:
             raise ValueError('full_corpus_supplement must be a boolean')
         if type(self.automatic_search) is not bool:
             raise ValueError('automatic_search must be a boolean')
+        if type(self.relation_batch_by_phase) is not bool:
+            raise ValueError('relation_batch_by_phase must be a boolean')
         if type(self.api_json_mode) is not bool:
             raise ValueError('api_json_mode must be a boolean')
         if self.api_json_mode and not person_build_json_mode_supported(self.lm_name):
@@ -61,7 +64,7 @@ class EventBuildConfig:
         elif self.reasoning_effort not in effort_options:
             raise ValueError('reasoning_effort accepts by_stage, low, high or max for Kimi K3.1 Pro, or None for the service default')
         for key, value in asdict(self).items():
-            if key in ('lm_name', 'graph_schema_version', 'api_json_mode', 'full_corpus_supplement', 'automatic_search', 'reasoning_effort'):
+            if key in ('lm_name', 'graph_schema_version', 'api_json_mode', 'full_corpus_supplement', 'automatic_search', 'reasoning_effort', 'relation_batch_by_phase'):
                 continue
             minimum = 0 if key in ('extraction_overlap', 'final_repair_rounds', 'max_read_calls') else 1
             if type(value) is not int or value < minimum:
@@ -146,6 +149,8 @@ def semantic_config(config):
     # explicit JSON mode still changes all request/checkpoint dependencies.
     if not config.automatic_search:
         value.pop('automatic_search')
+    if not config.relation_batch_by_phase:
+        value.pop('relation_batch_by_phase')
     if not config.full_corpus_supplement:
         value.pop('full_corpus_supplement')
     if not config.api_json_mode:

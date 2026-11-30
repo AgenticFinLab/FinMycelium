@@ -9,12 +9,12 @@ import uuid
 from finmy.search.summary import directory_lock
 from .prompts import system_prompt
 from .proposals import Receiver, exact_deduplicate, graph_from_facts, reference, validate_envelope
-from .records import IdMap, fingerprint, index_records, seed_facts, validate_input, prompt_json
+from .records import IdMap, action_content_hash, fingerprint, index_records, seed_facts, validate_input, prompt_json
 from .runtime import EventBuildConfig, Execution, InvalidResponse, LimitReached, PauseRequested, now, write_json
 from .schema import COLLECTION_IDS
 from .feedback import (correction_scope, correction_issues, validate_correction,
                        unresolved_report, reserved_records, clear_resolved_pending)
-from .context import navigation, sized_request
+from .context import context_lead_shortfall, navigation, sized_request
 from .grouping import ambiguity_groups
 from .hierarchy_correction import HierarchyCorrection
 from .validation import check_graph
@@ -207,6 +207,8 @@ class Construction:
         method = {'extraction': receiver.extract, 'consolidation': receiver.consolidate,
                   'organization': receiver.organize, 'relations': receiver.relate}[role]
         result, report = method(raw, **scope)
+        if role == 'relations' and action_content_hash(result) != action_content_hash(package):
+            raise ValueError('Relation review changed an organized Action outside its Context references')
         record = dict(task_id=task_id, role=role, report=report)
         if scope.get('review_scope') is not None:
             record['relation_discovery_scope'] = deepcopy(scope['review_scope'])
@@ -320,12 +322,25 @@ class Construction:
 
     def relate(self):
         # Own each Action/Phase once, while all other endpoints remain navigable.
-        actions = [a['action_id'] for a in self.graph['actions']]
         phases = [p['phase_id'] for p in self.graph['phases']]
         action_phases = {a['action_id']: a.get('phase_id') for a in self.graph['actions']}
+        groups = [(list(action_phases), phases)]
+        if self.run.config.relation_batch_by_phase:
+            by_phase = {pid: [] for pid in phases}
+            unassigned = []
+            for aid, pid in action_phases.items():
+                by_phase.get(pid, unassigned).append(aid)
+            groups = [(members, [pid]) for pid, members in by_phase.items()]
+            if unassigned or not groups:
+                groups.append((unassigned, []))
+        number = 0
+        for actions, phase_ids in groups:
+            number = self.relate_group(actions, phase_ids, action_phases, number)
+
+    def relate_group(self, actions, phases, action_phases, number):
+        """Divide one ownership group further only when the request budget requires it."""
         reserve = max(self.run.config.read_chars + 1024, self.run.config.max_context_chars // 4)
         initial_limit = self.run.config.max_context_chars - reserve
-        number = 0
         while actions or phases or number == 0:
             owned_actions, owned_phases = [], []
             request = self.relation_request([], [])
@@ -335,7 +350,14 @@ class Construction:
                 candidate = self.relation_request(owned_actions + [aid], candidate_phases)
                 selection = candidate['context_selection']
                 missing_evidence = selection['uncovered_action_ids'] or selection['omitted_relation_evidence_ids']
-                if ((owned_actions and missing_evidence) or
+                if not owned_actions and candidate_phases and missing_evidence:
+                    alone = self.relation_request([aid], [])
+                    alone_selection = alone['context_selection']
+                    if (not alone_selection['uncovered_action_ids'] and not alone_selection['omitted_relation_evidence_ids']
+                            and len(system_prompt('relations')) + len(prompt_json(dict(task=alone, read_results=[]))) <= initial_limit):
+                        break  # Review the Phase first so its Action can receive its full core evidence.
+                losing_context = context_lead_shortfall(selection) > context_lead_shortfall(request['context_selection'])
+                if ((owned_actions and (missing_evidence or losing_context)) or
                         len(system_prompt('relations')) + len(prompt_json(dict(task=candidate, read_results=[]))) > initial_limit):
                     break
                 owned_actions.append(aid); owned_phases = candidate_phases; request = candidate
@@ -351,7 +373,7 @@ class Construction:
                     current = request['context_selection']
                     selection = candidate['context_selection']
                     if any(set(selection[field]) - set(current[field]) for field in
-                           ('uncovered_action_ids', 'omitted_relation_evidence_ids')):
+                           ('uncovered_action_ids', 'omitted_relation_evidence_ids')) or context_lead_shortfall(selection) > context_lead_shortfall(current):
                         break
                     owned_phases.append(pid); request = candidate
             if (actions or phases) and not (owned_actions or owned_phases):
@@ -362,6 +384,7 @@ class Construction:
             actions = [aid for aid in actions if aid not in owned_actions]
             phases = [pid for pid in phases if pid not in owned_phases]
             number += 1
+        return number
 
     @staticmethod
     def outstanding(record):

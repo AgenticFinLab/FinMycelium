@@ -41,6 +41,7 @@ def test_bare_ark_id_and_missing_mode_are_compatible():
     old = asdict(EventBuildConfig())
     old.pop('api_json_mode')
     old.pop('automatic_search')
+    old.pop('relation_batch_by_phase')
     assert not EventBuildConfig(**old).api_json_mode
     old.pop('max_calls')
     assert semantic_config(EventBuildConfig()) == old

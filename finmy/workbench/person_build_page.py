@@ -58,6 +58,8 @@ def person_build_form(store, task_id, save_task):
         supplement=st.checkbox('逐份抽取后，用完整交接正文补读一次', value=defaults.full_corpus_supplement,
             help='新任务默认开启，可取消。补读最多调用一次模型，计入总调用上限。Kimi 分阶段模式使用 high；完整请求超出上下文上限时跳过并记录原因。')
         repair=st.checkbox('允许最多一轮最终定向修正',value=bool(defaults.final_repair_rounds))
+        by_phase = st.checkbox('按 Phase 分批审查行动关系与背景', value=defaults.relation_batch_by_phase,
+            key='relation-phase-'+task_id, help='每批负责本阶段的行动。可查阅其他阶段的行动和原文，并建立有据的跨阶段关系。')
         if automatic:
             st.caption('补搜共用一轮额度，最多 2 个问题、6 次渠道请求、4 个新阅读来源、12 次检索模型调用。追加正文单独计量。')
         else:
@@ -72,7 +74,8 @@ def person_build_form(store, task_id, save_task):
             try:
                 tid=save_task(
                     dict(lm_name=model,automatic_search=automatic,api_json_mode=api_json_mode,reasoning_effort=effort,max_calls=calls,max_new_tokens=tokens,max_context_chars=context,
-                         extraction_chars=batch,full_corpus_supplement=supplement,max_read_calls=local_reads,max_read_chars=local_chars,final_repair_rounds=int(repair)),
+                         extraction_chars=batch,full_corpus_supplement=supplement,relation_batch_by_phase=by_phase,
+                         max_read_calls=local_reads,max_read_chars=local_chars,final_repair_rounds=int(repair)),
                     confirmed=confirmed)
                 navigate('任务',**{'task-selected':tid,'task_event_filter':''})
             except (ValueError,OSError) as exc:
@@ -94,6 +97,7 @@ def person_build_panel(store, controller, row, labels):
     elif body.get('search_collection'):
         st.caption('已采用检索：' + str(Path(body['catalog']['root'])/body['search_collection']['directory']))
     st.caption('构建思考档位：' + effort_label(body['person_config'].get('reasoning_effort')))
+    st.caption('关系与背景审查：' + ('按 Phase 分批' if body['person_config'].get('relation_batch_by_phase') else '按上下文容量分批'))
     run=body.get('run_state',{})
     runtime=Path(body['artifact_directory'])/'state.json'
     if runtime.is_file():
