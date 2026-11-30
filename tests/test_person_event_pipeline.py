@@ -80,12 +80,19 @@ class SyntheticEventModel:
             return dict(stages=graph['stages'], phases=graph['phases'], assignments=assignments, split_proposals=[],
                         event_overview={k: graph['event'][k] for k in ('time', 'summary', 'support')}, evidence=[], pending=[])
         if role == 'relations':
-            result = dict(contexts=graph['contexts'], relations=graph['relations'],
+            result = dict(contexts=graph['contexts'],
+                relations=[r for r in graph['relations'] if r['from_action_id'] in request['assigned_action_ids']],
                 phase_context_updates=[dict(phase_id=p['phase_id'], baseline_context_refs=p['baseline_context_refs'])
                                        for p in graph['phases'] if p['phase_id'] in request['assigned_phase_ids']],
                 action_context_updates=[dict(action_id=a['action_id'], delta_context_refs=a.get('delta_context_refs', []),
                                              baseline_context_exclusions=a.get('baseline_context_exclusions', []))
                                         for a in graph['actions'] if a['action_id'] in request['assigned_action_ids']], evidence=[], pending=[])
+            existing = {c['description_preview']: c['context_id'] for c in index['contexts']}
+            mapping = {c['context_id']: existing[c['description']] for c in result['contexts'] if c['description'] in existing}
+            needed = {r['context_id'] for rows, field in [('phase_context_updates', 'baseline_context_refs'),
+                       ('action_context_updates', 'delta_context_refs')] for u in result[rows] for r in u[field]}
+            result['contexts'] = [c for c in result['contexts'] if c['context_id'] in needed - mapping.keys()]
+            result = replace_references(result, {'contexts': mapping})
             if 'correction' in request:
                 result.update(contexts=[], relations=[],
                     phase_context_updates=[dict(phase_id=p['phase_id'], baseline_context_refs=p.get('baseline_context_refs', []))
@@ -124,7 +131,7 @@ def test_complete_new_protocol_pipeline(tmp_path, payload):
     assert check_graph(graph, payload)['valid']
     assert sha256(graph_path.read_bytes()) == state['graph_sha256']
     assert len(graph['actions']) == 3 and len(graph['phases']) == 2
-    assert len(model.calls) == 6
+    assert len(model.calls) == 7
     assert all(r['status'] == 'processed' for r in state['coverage'])
     assert json.loads((tmp_path / state['checks']).read_text())['review_required']
 
@@ -139,7 +146,7 @@ def test_budget_resume_does_not_repeat_body_or_change_ids(tmp_path, payload):
     assert model.calls.count('extract.0') == 1
     graph = json.loads((tmp_path / second['output']).read_text())
     assert old_actions[0]['action_id'] in {a['action_id'] for a in graph['actions']}
-    assert len(second['calls']) == 6
+    assert len(second['calls']) == 7
 
 
 def test_body_ranges_cover_all_text_without_hidden_truncation(payload):
@@ -270,4 +277,4 @@ def test_valid_information_gap_completes_without_a_repair_round(tmp_path, payloa
         target='/action_type', reason='No narrower action category is established.'))
     state = run_event(payload, tmp_path, model=model)
     assert state['result_status'] == 'draft'
-    assert len(model.calls) == 6 and not state['final_repair_used']
+    assert len(model.calls) == 7 and not state['final_repair_used']

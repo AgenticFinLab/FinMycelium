@@ -37,7 +37,8 @@ characters, extraction batch size, local reading limits and the optional repair 
 Ark build presets are Seed 2.1 Pro, Seed Evolving, DeepSeek V4 Pro and Kimi K3.1 Pro.
 A workspace without saved build settings selects `ark/kimi-k3-1-pro-261024` by default;
 saved workspace preferences and existing task configurations remain authoritative.
-The native `EventBuildConfig` uses the same default model.
+The native `EventBuildConfig` uses the same default model. New builds review relations and Context by Phase.
+Set `relation_batch_by_phase=False` to batch by capacity across Phases. Saved tasks retain their original mode.
 Search presets and TokenHub choices are independent. Historical model IDs remain
 usable through the custom model field. The output mode, reasoning policy and
 construction limits are saved when the task is created.
@@ -60,7 +61,8 @@ For new Ark and TokenHub Kimi K3.1 Pro tasks, **构建思考档位** defaults to
 
 | Build stage | API `reasoning_effort` |
 |---|---|
-| Extract facts from each body range | `low` |
+| Extract focal actions and check the same passage for explanatory circumstances | `low` |
+| Read the full handoff once for missed facts and explanations across sources | `high` |
 | Consolidate actions and organize Stages and Phases | `high` |
 | Discover relations, assign Context and perform the final targeted repair | `high` |
 

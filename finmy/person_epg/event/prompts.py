@@ -150,20 +150,26 @@ go from earlier/enabling act to affected act; responds_to/continues/resumes go f
 the responding/continuing/resumed act to its antecedent; interrupted_by goes from the
 interrupted act to the interrupting act. Others' independent acts remain Context."""
 
-CONTEXT_DISCOVERY = """For each focal Action, look for a distinct fact that changes how to understand it:
-another party's request or role, a resource or constraint, what the person learned or said they believed,
-or a change the act produced. Preserve that fact as Context even when it is already described in the
-Action. One passage can document both. Keep who acted, knew or reported what, and when; attribute stated
-beliefs to the speaker. Keep one reusable fact when accounts support the same statement. Isolate a
-shared detail only if it independently explains an Action or Phase; preserve each account's limits.
-When several passages jointly imply a conclusion, mark I and state the premises. Leave baseline and delta assignment
-to the relations role. An Action with no such fact needs no extra Context."""
+CONTEXT_DISCOVERY = """Keep each explanatory fact attributable: identify whose circumstances, knowledge,
+request or later assessment the passage describes, and preserve its time and an exact quotation.
+Distinguish what was public from what the person knew then. Distinguish an expected effect from a documented
+change, and a later account of a belief from evidence that it informed the decision at the time.
+A passage may support both an Action and a distinct Context. The same fact can serve several Actions.
+Preserve disagreements and qualifications. Mark a conclusion requiring multiple premises as I and cite them.
+Leave Phase baseline, Action delta and the role of a Context link to the later relations review."""
 
 SUPPLEMENT_ROLE = """Read the complete ordered corpus in documents together with the existing first-pass fact index.
 This is one incremental cross-document extraction. Each document is a supplied continuous evidence range;
 all have already been read individually. Produce only meaningful additions. Preserve the identity, role and
 scope in the request. Look for (1) consequential independent support for a specific field of an existing fact,
 (2) missing documented focal-person actions or explanatory Context, (3) evidence for Action-to-Action links across these documents.
+For the Context check, compare the existing Action and Context descriptions with the full passages.
+Look first for explanations that survived only inside an Action description or its quotation. Then follow
+the same matter across documents: one may describe the act while another identifies the request, the
+person's contemporaneous understanding, or what actually changed for an identified party afterwards.
+Return a new Context only for a distinct supported fact. When the fact is already indexed, use
+support_additions for a materially different supporting passage. Preserve the independent fact if the
+sources leave its connection to the Action open. An empty addition is valid.
 Existing IDs are read-only. Connect supported new or existing Actions; a repeated description of the same act
 does not create a new Action or relation. Separate the focal person from their organization. A retrospective
 statement is not itself the earlier act. Shared dates, common topics or adjacent text alone do not demonstrate
@@ -190,6 +196,15 @@ supported acts instead of compressing a process into a single summary. Existing 
 IDs are canonical; reuse them and add evidenced aliases without changing name/type.
 If this batch adds a new passage for a previously indexed Context, preserve the claim and its
 new field-specific support as a candidate with a fresh temporary ID for consolidation.
+
+First retain every distinct, supported focal-person act in this passage, including decisions, authorizations
+and communication. Before returning the same response, reread the passage for what would be lost from
+the account if only those acts remained. What did the person know, believe or face at that time? What
+did another party ask, offer or restrict? Afterwards, whose situation actually changed, and how?
+Keep a material explanation as its own Context even when it appears only in a quote used for an Action.
+A source can document a relevant circumstance without naming a new focal-person act. Preserve that
+circumstance on its own evidence and leave its eventual Action assignment open. Return only the facts
+the passage supplies. The questions carry no minimum count.
 
 While extracting each process, preserve its explicitly supported links in
 relation_candidates, together with the Actions and their time evidence. Clear narration

@@ -38,12 +38,13 @@ class EventBuildConfig:
     full_corpus_supplement: bool = True
     automatic_search: bool = False
     reasoning_effort: str | None = 'auto'
-    relation_batch_by_phase: bool = False
+    relation_batch_by_phase: bool = True
 
     @classmethod
     def from_saved(cls, values):
         """Restore the defaults in effect before each setting was recorded."""
-        return cls(**{'reasoning_effort': None, 'full_corpus_supplement': False, **values})
+        return cls(**{'reasoning_effort': None, 'full_corpus_supplement': False,
+                      'relation_batch_by_phase': False, **values})
 
     def __post_init__(self):
         if not isinstance(self.lm_name, str) or not self.lm_name.strip():

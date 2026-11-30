@@ -39,7 +39,8 @@ class TruncateOrganization(SyntheticEventModel):
 def stopped_run(directory, payload, monkeypatch):
     current = runtime.code_identity
     monkeypatch.setattr(runtime, 'code_identity', lambda: recovery.OUTPUT_ORIGIN)
-    state = run_event(payload, directory, {'max_new_tokens': 32768}, model=TruncateOrganization())
+    state = run_event(payload, directory, {'max_new_tokens': 32768, 'relation_batch_by_phase': False},
+                      model=TruncateOrganization())
     assert state['execution_status'] == 'failed' and state['reason'] == 'IncompleteCompletionError'
     monkeypatch.setattr(runtime, 'code_identity', current)
     monkeypatch.setattr(recovery, 'compatible_output_code', lambda: True)

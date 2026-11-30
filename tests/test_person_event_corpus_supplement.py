@@ -1,3 +1,4 @@
+from copy import deepcopy
 import json
 
 import pytest
@@ -13,6 +14,39 @@ from test_person_event_pipeline import SyntheticEventModel
 def test_both_extraction_modes_receive_the_context_discovery_guidance():
     for role in ('extraction', 'corpus_supplement'):
         assert CONTEXT_DISCOVERY in system_prompt(role)
+    assert 'reread the passage' in system_prompt('extraction')
+    assert 'same matter across documents' in system_prompt('corpus_supplement')
+
+
+def test_source_context_and_cross_source_explanation_preserve_actions(tmp_path, payload):
+    model = SyntheticEventModel()
+    model.bind(payload)
+
+    def respond(system, user, name):
+        response = model(system, user, name)
+        if name == 'extract.0':
+            response['contexts'] = [deepcopy(model.graph['contexts'][0])]
+        if name == TASK_ID:
+            indexed = json.loads(user)['task']['existing']
+            assert len(indexed['actions']) == 3 and len(indexed['contexts']) == 1
+            context = deepcopy(model.graph['contexts'][1])
+            context['support'][0].update(evidence_ids=['EV-3', 'EV-4'],
+                reason='Lee acknowledged receipt and later held an internal briefing on the restriction.')
+            response.update(contexts=[context], evidence=[
+                {key: e[key] for key in ('evidence_id', 'sample_id', 'quote')}
+                for e in model.graph['evidence'] if e['evidence_id'] in ('EV-3', 'EV-4')])
+        return response
+
+    state = run_event(payload, tmp_path, model=respond, stop_after_organization=True)
+    assert state['corpus_supplement']['status'] == 'processed'
+    snapshot = json.loads((tmp_path / state['organization_snapshot']).read_text())['snapshot']
+    facts = snapshot['facts']
+    assert {a['name'] for a in facts['actions']} == {a['name'] for a in model.graph['actions']}
+    assert {c['description'] for c in facts['contexts']} == {c['description'] for c in model.graph['contexts']}
+    belief = next(c for c in facts['contexts'] if c['perspective'] == 'belief')
+    ids = set(belief['support'][0]['evidence_ids'])
+    assert {e['sample_id'] for e in facts['evidence'] if e['evidence_id'] in ids} == {'SAMPLE-1', 'SAMPLE-2'}
+    assert model.calls.count(TASK_ID) == 1
 
 
 class CorpusModel(SyntheticEventModel):

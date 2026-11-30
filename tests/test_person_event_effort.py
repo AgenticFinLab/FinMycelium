@@ -59,7 +59,25 @@ def test_saved_default_preserves_legacy_semantic_config():
     for key in ('reasoning_effort', 'api_json_mode', 'full_corpus_supplement', 'automatic_search', 'relation_batch_by_phase', 'max_calls'):
         old.pop(key)
     assert semantic_config(EventBuildConfig.from_saved(old)) == old
-    assert semantic_config(EventBuildConfig()) == {**old, 'reasoning_effort': 'by_stage', 'full_corpus_supplement': True}
+    assert EventBuildConfig.from_saved(old).relation_batch_by_phase is False
+    assert semantic_config(EventBuildConfig()) == {**old, 'reasoning_effort': 'by_stage', 'full_corpus_supplement': True,
+                                                  'relation_batch_by_phase': True}
+
+
+def test_historical_capacity_run_resumes_with_its_recorded_batches(tmp_path, payload):
+    model = SyntheticEventModel()
+    first = run_event(payload, tmp_path, dict(relation_batch_by_phase=False, max_calls=1), model=model)
+    assert first['execution_status'] == 'limit'
+    for name in ('state.json', 'config.json'):
+        path = tmp_path / name
+        saved = json.loads(path.read_text())
+        settings = saved['config'] if name == 'state.json' else saved
+        assert settings.pop('relation_batch_by_phase') is False
+        write_json(path, saved)
+    resumed = run_event(payload, tmp_path, dict(max_calls=15), model=model, resume=True)
+    assert resumed['result_status'] == 'draft'
+    assert resumed['config']['relation_batch_by_phase'] is False
+    assert [name for name in model.calls if name.startswith('relate.')] == ['relate.0']
 
 
 @pytest.mark.parametrize('policy', [None, 'low', 'high', 'by_stage'])

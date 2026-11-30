@@ -9,7 +9,6 @@ from test_person_event_contract import payload
 from test_person_event_pipeline import SyntheticEventModel
 from finmy.person_epg.event.build import run_event
 from finmy.person_epg.event.relation_experiment import load_snapshot, run_relations
-from finmy.person_epg.event.proposals import replace_references
 from finmy.person_epg.event.records import action_content_hash, fingerprint
 
 
@@ -22,7 +21,8 @@ def offline(monkeypatch):
 def baseline(tmp_path, payload):
     model = SyntheticEventModel()
     root = tmp_path / 'baseline'
-    state = run_event(payload, root, model=model, stop_after_organization=True)
+    # The archived single-batch experiment used a capacity-batched organization snapshot.
+    state = run_event(payload, root, {'relation_batch_by_phase': False}, model=model, stop_after_organization=True)
     assert state['execution_status'] == 'paused'
     assert not any(x.startswith('relate.') for x in model.calls)
     return root, root / state['organization_snapshot']
@@ -53,22 +53,11 @@ def test_stage_replay_preserves_source_and_only_calls_relations(tmp_path, baseli
 
 
 def test_phase_comparison_keeps_frozen_actions_and_cross_phase_targets(tmp_path, baseline):
-    class ScopedRelations(SyntheticEventModel):
-        def __call__(self, system, user, name):
-            task = json.loads(user)['task']
-            result = super().__call__(system, user, name)
-            result['relations'] = [r for r in result['relations'] if r['from_action_id'] in task['assigned_action_ids']]
-            existing = {c['description_preview']: c['context_id'] for c in task['facts_index']['contexts']}
-            mapping = {c['context_id']: existing[c['description']] for c in result['contexts'] if c['description'] in existing}
-            needed = {r['context_id'] for rows, field in [('phase_context_updates', 'baseline_context_refs'),
-                       ('action_context_updates', 'delta_context_refs')] for u in result[rows] for r in u[field]}
-            result['contexts'] = [c for c in result['contexts'] if c['context_id'] in needed - mapping.keys()]
-            return replace_references(result, {'contexts': mapping})
     _, snapshot = baseline
     frozen = load_snapshot(snapshot)['snapshot']['graph']
     sig = action_content_hash(frozen)
     for mode in (False, True):
-        model = ScopedRelations()
+        model = SyntheticEventModel()
         out = tmp_path / str(mode)
         state = run_relations(snapshot, out, config={'relation_batch_by_phase': mode}, model=model)
         assert state['result_status'] == 'draft'

@@ -69,6 +69,7 @@ def test_prepare_freezes_actual_input_and_sources(setup,tmp_path):
     bid=builds.create_person(search,tid,confirmed=True,artifact_root=tmp_path/'runs')
     row=builds.inspect(bid);body=row['body']
     assert row['status']=='ready' and not (tmp_path/'runs').exists()
+    assert body['person_config']['relation_batch_by_phase'] is True
     assert body['input']['samples']==before['builder_input']['samples']
     assert body['provenance']['handoff_revision']==before['handoff_revision']
     assert all(r['source_url']=='https://example.org/notice' for r in body['input']['user_query']['extras']['source_registry'].values())
@@ -132,6 +133,9 @@ def test_workbench_confirm_save_and_view_without_model(setup,tmp_path,monkeypatc
     supplement = find(app.checkbox, '逐份抽取后，用完整交接正文补读一次')
     assert supplement.value is True
     supplement.uncheck()
+    by_phase = find(app.checkbox, '按 Phase 分批审查行动关系与背景')
+    assert by_phase.value is True
+    by_phase.uncheck()
     find(app.checkbox,'我已检查本次实际材料与缺口，确认用于这条 event 的构建').check()
     find(app.button,'保存人物构建任务').click().run(timeout=30)
     assert not app.exception
@@ -139,6 +143,7 @@ def test_workbench_confirm_save_and_view_without_model(setup,tmp_path,monkeypatc
     assert row['status']=='ready' and not Path(row['body']['artifact_directory']).exists()
     config = row['body']['person_config']
     assert config['full_corpus_supplement'] is False
+    assert config['relation_batch_by_phase'] is False
     assert (config['lm_name'], config['reasoning_effort'], config['api_json_mode']) == (
         'ark/kimi-k3-1-pro-261024', 'by_stage', False)
     assert (config['max_calls'], config['max_new_tokens'], config['max_context_chars'],

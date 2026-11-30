@@ -74,7 +74,7 @@ class LimitRelations(SyntheticEventModel):
 def stopped_run(path,payload,monkeypatch):
     current=runtime.code_identity
     monkeypatch.setattr(runtime,'code_identity',lambda:recovery.RELATION_ORIGIN)
-    state=run_event(payload,path,model=LimitRelations())
+    state=run_event(payload,path,{'relation_batch_by_phase': False},model=LimitRelations())
     assert state['execution_status']=='limit' and state['reason']=='model_context_chars'
     monkeypatch.setattr(runtime,'code_identity',current)
     monkeypatch.setattr(recovery,'compatible_relation_code',lambda:True)

@@ -41,7 +41,6 @@ def test_bare_ark_id_and_missing_mode_are_compatible():
     old = asdict(EventBuildConfig())
     old.pop('api_json_mode')
     old.pop('automatic_search')
-    old.pop('relation_batch_by_phase')
     assert not EventBuildConfig(**old).api_json_mode
     old.pop('max_calls')
     assert semantic_config(EventBuildConfig()) == old
@@ -160,5 +159,6 @@ def test_prepare_two_workbench_tasks_changes_only_mode(search_setup, tmp_path):
     assert constrained.pop('api_json_mode') is True
     assert ordinary == constrained
     assert ordinary['reasoning_effort'] == 'by_stage'
+    assert ordinary['relation_batch_by_phase'] is True
     assert all(not Path(body['artifact_directory']).exists() for body in (a, b))
     assert search.inspect(tid) == before and requests == previous_requests
