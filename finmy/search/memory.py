@@ -51,6 +51,25 @@ def _records(data, kind):
             row = result.setdefault(mid, dict(location=_location(mark), marks=[]))
             row['marks'].append(mark)
         return result
+    if kind == 'direction':
+        return dict(data.get('research_directions', {}))
+    if kind == 'path':
+        return dict(data.get('research_path_rejections', {}))
+    if kind == 'gain':
+        # Preserve legacy per-call IDs and expose individual gain references
+        # used by semantic comparisons without copying the authoritative ledger.
+        rows = {f'G-{r["call"]:06d}':r for r in data.get('substantive_progress',{}).get('history',[])}
+        if data.get('config',{}).get('research_direction',{}).get('embedding',{}).get('enabled'):
+            rows.update({f'G-{r["call"]:06d}-{i+1:03d}':claim
+                         for r in data.get('substantive_progress',{}).get('history',[])
+                         for i,claim in enumerate(r.get('accepted',[]))})
+        # Review IDs are addressable through the existing gain registry; there
+        # is no second knowledge store. Full records remain in SearchState.
+        progress = data.get('substantive_progress', {})
+        rows.update(progress.get('semantic_review_records', {}))
+        from .research_gain import review_id
+        rows.update({p.get('id') or review_id(p['claim']): p for p in progress.get('semantic_pending', [])})
+        return rows
     if kind == 'history':
         # Do not include recall itself: paging through history must not create
         # more history results or make its own cursor stale.
@@ -60,7 +79,7 @@ def _records(data, kind):
             if key in data:
                 result['H-' + key] = data[key]
         return result
-    raise ValueError('recall type must be fact, source, evidence or history')
+    raise ValueError('recall type must be fact, source, evidence, history, direction, path or gain')
 
 
 def _terms(text):
@@ -80,6 +99,12 @@ def _searchable(kind, record):
     if kind == 'fact':
         return ' '.join((record['question'], record.get('detail', ''),
                          ' '.join(record.get('replaces', []))))
+    if kind == 'gain' and 'detail' in record:
+        return str(record['detail'])
+    if kind == 'gain' and 'claim' in record:
+        return str(record['claim'].get('detail', '')) + ' ' + str(record.get('status', 'pending'))
+    if kind == 'direction':
+        return ' '.join([record.get('label',''), *record.get('questions',[])])
     if kind == 'history':
         return ' '.join(str(record.get(k, '')) for k in ('action','question','query','gap','source','kind'))
     return _json(record)
@@ -93,8 +118,8 @@ def recall_memory(state, action):
     Cursor fingerprints reject changed result sets instead of silently skipping.
     """
     kind = action.get('type')
-    if kind not in ('source', 'fact', 'evidence', 'history'):
-        raise ValueError('recall type must be fact, source, evidence or history')
+    if kind not in ('source', 'fact', 'evidence', 'history', 'direction', 'path', 'gain'):
+        raise ValueError('recall type must be fact, source, evidence, history, direction, path or gain')
     records = _records(state.data, kind)
     ids, query = action.get('ids'), action.get('query')
     if ids is not None and query is not None:
@@ -117,8 +142,12 @@ def recall_memory(state, action):
             raise ValueError('recall query must be nonempty text')
         if len(query) > 2_000:
             raise ValueError('recall query must not exceed 2000 characters')
-        scored = [(mid, _score(query, _searchable(kind, row))) for mid, row in records.items()]
-        keys = [mid for mid, score in sorted(scored, key=lambda item: (-item[1], item[0])) if score]
+        from . import structural_memory
+        if structural_memory.enabled(state):
+            keys = structural_memory.rank(state,kind,records,query,linked=False)
+        else:
+            scored = [(mid, _score(query, _searchable(kind, row))) for mid, row in records.items()]
+            keys = [mid for mid, score in sorted(scored, key=lambda item: (-item[1], item[0])) if score]
     else:
         keys = list(records)  # Browse the entire registry; deterministic pagination.
     fingerprint = _key('R', [kind, [(mid, records[mid]) for mid in keys]])
@@ -235,12 +264,22 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
     The reserve is for the existing original-preview budget, plus envelope and
     review overhead; it does NOT increase max_read_chars or change retrieval.
     """
+    workspace = context.get('research_workspace')
+    compact_finish = workspace is not None and context.get('phase') == 'finalize'
     before = system_chars + len(serialize(context))
     # Very small explicitly configured windows cannot promise a full 16k read.
     # Reserve a feasible share without treating the soft target as a hard limit.
     mandatory = {k: deepcopy(v) for k,v in context.items() if k not in
                  {'sources','fact_checks','search_attempts','prior_actions','provider_observations',
-                  'context_compaction','feedback','evidence_feedback'}}
+                  'context_compaction','feedback','evidence_feedback','research_workspace'}}
+    if workspace is not None:
+        # Keep the decision essentials in Hot Memory. Optional registry rows
+        # compete with other memory in the same projection, not a second cap.
+        core = deepcopy(workspace)
+        for key in ('open_questions','paths','other_directions'):
+            core['frontier'].pop(key,None)
+        core['progress'].pop('supported_questions',None)
+        mandatory['research_workspace'] = core
     mandatory_size = system_chars + len(serialize(mandatory))
     feasible = max(0, (max_chars - mandatory_size - 2_048)//2)
     reserve = min(reserve_chars, feasible)
@@ -249,13 +288,17 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
     cap = min(max_chars - reserve, max(WORKING_TARGET - reserve, mandatory_size + 2_048))
     feedback = context.get('feedback') or {}
     recalled = feedback.get('kind') == 'memory_recall'
-    if before <= cap and not recalled:
+    if before <= cap and not recalled and workspace is None:
         return context
 
     view = mandatory
     for key in ('feedback', 'evidence_feedback'):
         if key in context:
             view[key] = deepcopy(context[key])
+    if compact_finish:
+        # Preserve the latest review diagnostics but discard tool feedback
+        # describing past research actions. Pending originals are added later.
+        view.pop('feedback',None)
     # Current feedback is deliberately not summarized or replaced by stale notes.
     # If mandatory data itself is too large, fail honestly at the existing hard
     # guard; we never hide the task, a required evidence decision or an error.
@@ -272,6 +315,11 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
     related_facts = sorted(checks, key=lambda c: (-_score(query, c['question']),
                                                    c['status']=='supported', c['question']))
     active_facts = [c for c in related_facts if query and _score(query, c['question']) > 0][:FACT_DETAILS]
+    if compact_finish:
+        # Only unresolved questions need detailed inspection at finish; the
+        # complete supported ledger remains authoritative on disk.
+        checks = [c for c in checks if c['status'] != 'supported']
+        related_facts = [c for c in related_facts if c['status'] != 'supported']
     if view.get('phase') == 'finalize':
         active_facts = [c for c in related_facts if c['status'] != 'supported'][:FACT_DETAILS]
     # Keep the current/pending carriers navigable; also recall relevant saved
@@ -280,6 +328,13 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
         _searchable('source', state.data['sources'].get(sid, {}))), sid))
     related_sources = [sid for sid in related_sources if query and _score(query,
         _searchable('source', state.data['sources'].get(sid, {}))) > 0][:SOURCE_DETAILS]
+    from . import structural_memory
+    if structural_memory.enabled(state) and view.get('phase') != 'finalize':
+        records = _records(state.data,'fact')
+        matches = structural_memory.rank(state,'fact',records,query)
+        active_facts = [records[mid] for mid in matches[:FACT_DETAILS]]
+        records = _records(state.data,'source')
+        related_sources = structural_memory.rank(state,'source',records,query)[:SOURCE_DETAILS]
     active_ids = list(dict.fromkeys([*queue_ids, current_sid,
                                     *(sid for c in active_facts for sid in c.get('source_ids', [])),
                                     *related_sources]))
@@ -291,16 +346,17 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
                          -_score(query, c['question']), c['question']))
     view['memory_view'] = dict(strategy='tiered_v1', base_before_chars=before,
         base_limit_chars=cap, base_after_chars=0, reserved_chars=reserve,
-        source_total=len(sources), source_visible=0, fact_total=len(facts), fact_visible=0,
+        source_total=len(sources), source_visible=0, fact_total=len(state.data.get('fact_checks',[])), fact_visible=0,
         evidence_total=len(_records(state.data, 'evidence')),
-        fact_status_counts=dict(Counter(c['status'] for c in facts)),
+        fact_status_counts=dict(Counter(c['status'] for c in state.data.get('fact_checks',[]))),
         history_total=len(_records(state.data, 'history')), unpresented_ranges=len(queued),
+        retrieval_mode='hybrid_lexical_links' if structural_memory.enabled(state) else 'lexical_v1',
         instruction=('Sources and fact_checks are lightweight indices, not the complete ledger. '
             'Omitted detail is saved, not missing or excluded. Use runtime source_id to read; '
             'memory_id is only for recall; update fact_checks using the exact original question '
             'and normal fields (not memory_id). To restore saved records: '
             '{"action":"recall","type":"fact","ids":["Q-..."]}; type can also be source, '
-            'evidence or history. Query or no ids/query browses a registry; repeat the same '
+            'evidence, history, direction, path or gain. Query or no ids/query browses a registry; repeat the same '
             'selector with next_cursor as cursor for another page. Recall is metadata/annotations, '
             'NOT a newly shown original or a new fact. It consumes a decision call. '
             'Full state remains authoritative for retrieval, evidence validation and finish; '
@@ -325,6 +381,25 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
             return True
         view[key].pop()
         return False
+
+    if workspace is not None:
+        # Reuse existing working-set detail limits (not a new character budget).
+        # Full directions, rejections and gain history remain recallable.
+        for section,key,limit in (('frontier','paths',SOURCE_DETAILS),
+                ('frontier','open_questions',FACT_DETAILS),
+                ('frontier','other_directions',SOURCE_DETAILS),
+                ('progress','supported_questions',FACT_DETAILS)):
+            if key not in workspace[section] or (compact_finish and key != 'open_questions'):
+                continue
+            target = view['research_workspace'][section]
+            rows = workspace[section][key]
+            target[key] = []
+            target[key+'_total'] = len(rows)
+            for row in rows[:limit]:
+                target[key].append(row)
+                if size() > cap - 256:
+                    target[key].pop()
+                    break
 
     # Round-robin the two catalogs, admitting compact index entries BEFORE
     # enriching any record. This avoids paging later facts/sources just because
@@ -361,7 +436,7 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
             if size() > cap - 256:
                 view[key][i] = row
     for i, row in enumerate(view['sources']):
-        if row['source_id'] in active_source_ids:
+        if not compact_finish and row['source_id'] in active_source_ids:
             source = source_map[row['source_id']]
             # Full current source projection, not raw acquisition artifacts.
             candidate = deepcopy(source)
@@ -401,11 +476,13 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
                       ('provider_observations', [{**{k:v for k,v in row.items() if k!='queries'},
                          'query_count':len(row.get('queries', [])), 'queries':row.get('queries', [])[-2:]}
                          for row in context.get('provider_observations', [])])):
-        if rows:
+        if rows and not compact_finish:
             view[key] = []
             for row in rows:
                 append_if(key, deepcopy(row))
     report = view['memory_view']
+    if state.data.get('semantic_memory_status'):
+        report['semantic_memory'] = state.data['semantic_memory_status']
     report.update(source_visible=len(view['sources']), fact_visible=len(view['fact_checks']))
     for _ in range(8):
         n = size()

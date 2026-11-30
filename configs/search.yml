@@ -21,3 +21,25 @@ max_download_bytes: 20000000
 max_model_context_chars: 180000  # Conservative character guard, not a model token guarantee.
 # Select {mode: topic} to use the topic reader explicitly.
 retrieval: {mode: bm25}
+# Independently switch off either research policy for paired evaluation.
+# v1 reproduces the preceding joint scheme. v2 flags support independent ablations.
+research_direction:
+  enabled: true
+  version: v2
+  decision_policy: true
+  source_family: true
+  hybrid_memory: true
+  substantive_gain: true
+  embedding:
+    enabled: true
+    model_path: models/Qwen3-Embedding-8B
+    device: cuda
+    dtype: float16
+    batch_size: 4
+    max_length: 2048
+    memory: true
+    novelty: true
+    directions: true
+    comparison_threshold: 0.65  # comparison trigger, never equivalence
+    on_error: raise  # fail fast in strict embedding trials
+adaptive_reading: {enabled: true, short_document_max_chars: 6000}

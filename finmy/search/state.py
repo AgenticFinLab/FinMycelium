@@ -47,12 +47,31 @@ class SearchConfig:
     generation_config: dict = field(default_factory=lambda: {'max_tokens':8192})
     # Legacy reproduces the previous context projection for paired experiments.
     memory_mode: str = 'tiered'
+    # Library callers and old checkpoints retain their previous behavior. The
+    # repository search profile enables both; explicit overrides enable ablation.
+    research_direction: dict = field(default_factory=lambda: {'enabled': False})
+    adaptive_reading: dict = field(default_factory=lambda: {'enabled': False, 'short_document_max_chars': 6000})
 
     def __post_init__(self):
         from .retrieval import validate_options
         validate_options(self.retrieval)
         if self.memory_mode not in ('legacy', 'tiered'):
             raise ValueError('memory_mode must be legacy or tiered')
+        for name, allowed in (('research_direction', {'enabled','version','decision_policy','source_family','hybrid_memory','substantive_gain','embedding'}),
+                              ('adaptive_reading', {'enabled', 'short_document_max_chars'})):
+            value = getattr(self, name)
+            if not isinstance(value, dict) or set(value) - allowed or type(value.get('enabled', False)) is not bool:
+                raise ValueError('Invalid ' + name + ' options')
+        if self.research_direction.get('version','v1') not in ('v1','v2'):
+            raise ValueError('research_direction.version must be v1 or v2')
+        for key in ('decision_policy','source_family','hybrid_memory','substantive_gain'):
+            if key in self.research_direction and type(self.research_direction[key]) is not bool:
+                raise ValueError('research_direction.' + key + ' must be boolean')
+        from .semantic_memory import validate_options as validate_embedding_options
+        validate_embedding_options(self.research_direction.get('embedding',{}))
+        threshold = self.adaptive_reading.get('short_document_max_chars', 6000)
+        if type(threshold) is not int or threshold < 1:
+            raise ValueError('short_document_max_chars must be positive')
         if not self.providers or len(set(self.providers)) != len(self.providers):
             raise ValueError('Select unique providers')
         if set(self.providers) - {'baidu', 'bocha', 'exa'}:

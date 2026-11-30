@@ -224,7 +224,8 @@ class SearchTools:
         self.state.trace(dict(action='search',query=query,provider_queries=provider_queries,result=result))
         return result
 
-    def read_source(self, source, location=None, *, query=None, agent_feedback=False, question=None):
+    def read_source(self, source, location=None, *, query=None, agent_feedback=False, question=None,
+                    reading_mode='focused'):
         if question is not None and (not isinstance(question,str) or not question.strip()):
             raise ValueError('Reading question must be nonempty text')
         if location is not None and (not isinstance(location,dict) or set(location)-{'block','offset'}
@@ -245,16 +246,29 @@ class SearchTools:
             if urlsplit(url).scheme in {'http', 'https'}:
                 self.sources.register_link(url)
         guarded = agent_feedback and self.state.config.retrieval.get('mode') == 'bm25'
+        adaptive = self.state.config.adaptive_reading.get('enabled',False)
+        full_candidate = False
+        entry = self.state.data['sources'][source]
+        if adaptive and reading_mode == 'auto' and query and entry.get('version') and entry.get('status') in ('success','partial'):
+            from .adaptive_reading import select_mode
+            full_candidate = select_mode(self.state.config,self.sources.document(source),query=query,
+                ranges=entry.get('read_ranges',[])) == 'full'
         if guarded:
             from .progress import query_read_feedback, record_query_read
-            feedback = query_read_feedback(self.state, source, query, question=question) if query is not None else None
+            # V2 owns the path admission decision across directions and family
+            # members. Retain the legacy guard for V1 and direct legacy callers.
+            from .decision_policy import v2
+            feedback = query_read_feedback(self.state, source, query, question=question) if (
+                not v2(self.state) and query is not None and not full_candidate
+                and not (adaptive and reading_mode=='section')) else None
             if feedback:
                 self.state.trace(dict(action='read_deferred', source=source, result=feedback))
                 return feedback
         started = time.monotonic()
         previous = list(self.state.data['sources'][source].get('read_ranges', []))
         self.state.trace(dict(action='read_started',source=source,location=location or {},query=query))
-        result = self.sources.read(source, **(location or {}), query=query)
+        options = {'reading_mode': reading_mode} if adaptive else {}
+        result = self.sources.read(source, **(location or {}), query=query, **options)
         if result.get('status') == 'partial':
             result['body_origin'] = self.sources.document(source, result['version']).get('fetch_metadata', {})
         if result.get('status') not in {'success', 'partial'}:

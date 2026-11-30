@@ -1,0 +1,305 @@
+"""Task-local semantic access; SearchState remains the authoritative memory.
+
+Cache is derived, content-addressed, and isolated by model/preprocessing ID.
+No network or LLM calls, no automatic fact merging, no evidence presentation.
+"""
+import hashlib
+from copy import deepcopy
+import json
+import time
+from .vector_store.base import VectorRecord
+from .retrievers.base import RetrievalRecord
+
+DEFAULT = dict(enabled=False, model_path='models/Qwen3-Embedding-8B', device='cuda',
+               dtype='float16', batch_size=4, max_length=2048, memory=True,
+               novelty=True, directions=True, comparison_threshold=.78,
+               on_error='lexical')
+MEMORY_INSTRUCTION = 'Retrieve relevant previously acquired research memories for this financial event question. Preserve actor, date, quantities, modality and source attribution.'
+NOVELTY_INSTRUCTION = 'Retrieve previously learned propositions that may overlap this financial-event evidence or claim. Include related facts with different dates, amounts, actors, plans or actual outcomes for comparison, not merging.'
+DIRECTION_INSTRUCTION = 'Retrieve research objectives about the same phase, transaction, person or process of the event; distinguish separate transactions and time periods.'
+FIELDS = ('source_id','version','block','start','end')
+
+
+def validate_options(opts):
+    if not isinstance(opts,dict) or set(opts)-set(DEFAULT):
+        raise ValueError('Invalid research_direction.embedding options')
+    for k in ('enabled','memory','novelty','directions'):
+        if k in opts and type(opts[k]) is not bool: raise ValueError('embedding.'+k+' must be boolean')
+    for k in ('model_path','device'):
+        if k in opts and (not isinstance(opts[k],str) or not opts[k].strip()): raise ValueError('embedding.'+k+' must be text')
+    if opts.get('dtype',DEFAULT['dtype']) not in ('float16','bfloat16','float32'):
+        raise ValueError('Invalid embedding dtype')
+    if opts.get('on_error',DEFAULT['on_error']) not in ('raise','lexical'):
+        raise ValueError('embedding.on_error must be raise or lexical')
+    for k,maximum in [('batch_size',64),('max_length',32768)]:
+        if k in opts and (type(opts[k]) is not int or not 1<=opts[k]<=maximum): raise ValueError('Invalid embedding.'+k)
+    t=opts.get('comparison_threshold',DEFAULT['comparison_threshold'])
+    if type(t) not in (int,float) or not 0<t<=1: raise ValueError('Invalid comparison_threshold')
+
+
+def options(state):
+    return {**DEFAULT, **getattr(state.config,'research_direction',{}).get('embedding',{})}
+
+
+def enabled(state, feature=None):
+    rd=getattr(state.config,'research_direction',{})
+    o=options(state)
+    return bool(rd.get('enabled') and rd.get('version')=='v2' and o['enabled'] and
+                (feature is None or o[feature]) and not getattr(state,'_semantic_disabled',False))
+
+
+class SemanticSession:
+    def __init__(self, provider, cache, index_factory=None):
+        if (provider.model_id,provider.dimension)!=(cache.model_id,cache.dimension):
+            raise ValueError('Provider/cache identity mismatch')
+        self.provider,self.cache=provider,cache
+        if index_factory is None:
+            from .vector_store.numpy_store import NumPyVectorStore
+            index_factory=NumPyVectorStore
+        self.index_factory=index_factory
+        self.hits=self.misses=0
+
+    def _key(self, text, instruction):
+        return hashlib.sha256(json.dumps([self.provider.model_id,instruction,text],ensure_ascii=False).encode()).hexdigest()
+
+    def vectors(self, texts, *, instruction=None):
+        texts=list(texts)
+        keys=[self._key(t,instruction) for t in texts]
+        known={k:self.cache.get(k) for k in dict.fromkeys(keys)}
+        missing={k:t for k,t in zip(keys,texts) if known[k] is None}
+        self.hits+=sum(known[k] is not None for k in keys); self.misses+=len(missing)
+        if missing:
+            values=(self.provider.embed_documents(list(missing.values())) if instruction is None else
+                    self.provider.embed_queries(list(missing.values()),instruction=instruction))
+            if len(values)!=len(missing): raise ValueError('Embedding output count mismatch')
+            self.cache.upsert([VectorRecord(k,v) for k,v in zip(missing,values)])
+            known.update({k:self.cache.get(k) for k in missing})
+            self.cache.persist()
+        return [known[k] for k in keys]
+
+    def rank_many(self, records, queries, *, instruction=None, top_k=8):
+        records=list(records); queries=list(queries)
+        if not records: return [[] for _ in queries]
+        # The active index only contains CURRENT records; old cached vectors
+        # can be reused but cannot cause a stale or deleted record to surface.
+        vectors=self.vectors([r.text for r in records])
+        index=self.index_factory(self.provider.model_id,self.provider.dimension)
+        index.upsert([VectorRecord(r.id,v,r.metadata) for r,v in zip(records,vectors)])
+        qvecs=self.vectors(queries,instruction=instruction or MEMORY_INSTRUCTION)
+        return [index.search(v,top_k) for v in qvecs]
+
+
+def session(state):
+    if not hasattr(state,'_semantic_session'):
+        from .embedding.local import LocalQwenEmbedding
+        from .vector_store.numpy_store import NumPyVectorStore
+        o=options(state)
+        provider=LocalQwenEmbedding(**{k:o[k] for k in ('model_path','device','dtype','batch_size','max_length')})
+        path=state.run_dir/'semantic_memory'/ (provider.model_id.split(':')[-1]+'.npz')
+        state._semantic_session=SemanticSession(provider,NumPyVectorStore(provider.model_id,provider.dimension,path))
+        state.trace(dict(action='embedding_session',model_id=provider.model_id,dimension=provider.dimension,
+                         device=o['device'],dtype=o['dtype'],max_length=o['max_length'],batch_size=o['batch_size']))
+    return state._semantic_session
+
+
+def handle_error(state, exc):
+    # Explicit degradation: never silently label a lexical run as dense.
+    state.data['semantic_memory_status']={'mode':'lexical_fallback','error':type(exc).__name__,
+                                          'detail':str(exc)[:300]}
+    state.trace(dict(action='embedding_failed',**state.data['semantic_memory_status']))
+    state.save()
+    if options(state)['on_error']=='raise':
+        raise RuntimeError('Semantic memory failed: '+str(exc)) from exc
+    state._semantic_disabled=True
+
+
+def measured(state, purpose, operation):
+    started=time.monotonic()
+    try:
+        s=session(state); before=(s.hits,s.misses)
+        result=operation(s)
+        state.data['semantic_memory_status']={'mode':'dense','model_id':s.provider.model_id}
+        state.trace(dict(action='embedding_retrieval',purpose=purpose,duration_seconds=round(time.monotonic()-started,3),
+                         cache_hits=s.hits-before[0],encoded=s.misses-before[1]))
+        return result
+    except Exception as exc:
+        handle_error(state,exc)
+        return None
+
+
+def gain_records(state, current=()):
+    rows={}
+    for entry in state.data.get('substantive_progress',{}).get('history',[]):
+        for i,claim in enumerate(entry.get('accepted',[])):
+            rows[f'G-{entry["call"]:06d}-{i+1:03d}']=claim
+    for i,claim in enumerate(current):
+        rows[f'G-{state.data["usage"]["model"]:06d}-{i+1:03d}']=claim
+    return rows
+
+
+def _rank_gains(state, texts, current=()):
+    rows=gain_records(state,current)
+    records=[RetrievalRecord(k,v['detail']) for k,v in rows.items() if v.get('detail')]
+    if not records or not texts: return [[] for _ in texts]
+    hits=measured(state,'novelty',lambda s:s.rank_many(records,texts,instruction=NOVELTY_INSTRUCTION,top_k=3))
+    if hits is None: return [[] for _ in texts]
+    return [[dict(gain_id=h.id,score=round(h.score,5),kind=rows[h.id]['kind'],detail=rows[h.id]['detail'],
+                   evidence={k:rows[h.id][k] for k in FIELDS}) for h in group] for group in hits]
+
+
+def exact_detail(state, detail, current=()):
+    # Exact normalized statement != arbitrary semantic similarity. Preserve
+    # digits, negation and punctuation; don't merge facts via this check.
+    def norm(t): return ' '.join(t.casefold().split())
+    return any(norm(r['detail'])==norm(detail) for r in gain_records(state,current).values())
+
+
+def comparison_needed(state, detail, current=()):
+    if not enabled(state,'novelty'): return []
+    hits=_rank_gains(state,[detail],current)[0]
+    # Threshold selects review candidates, NOT equivalent facts.
+    threshold = options(state)['comparison_threshold']
+    selected = [h for h in hits if h['score'] >= threshold][:2]
+    # Keep pre-threshold rankings for calibration, not in the model context.
+    # A lexical fallback or an empty historical index is not a negative match.
+    state.trace(dict(action='semantic_novelty', model_call=state.data['usage']['model'],
+        claim=detail, threshold=threshold, matches=hits,
+        comparison_triggered=bool(selected), comparison_ids=[h['gain_id'] for h in selected],
+        mode='dense' if enabled(state,'novelty') else 'lexical_fallback',
+        prior_count=len(gain_records(state,current))))
+    return selected
+
+
+def comparisons_valid(item, matches):
+    supplied=item.get('comparison',{})
+    # A concise material delta for each requested prior proposition. A model
+    # can still misjudge it; the program does not pretend to prove entailment.
+    return (isinstance(supplied,dict) and all(isinstance(supplied.get(h['gain_id']),str) and
+             bool(supplied[h['gain_id']].strip()) for h in matches))
+
+
+def enrich_context(state, context, serialize, system_chars):
+    """Late projection over actual forthcoming originals. Same context ceiling.
+
+    Pending gain comparisons take priority over optional neighbors. Nothing
+    here creates an evidence mark or a new presentation record.
+    """
+    from . import research_gain
+    novelty=enabled(state,'novelty')
+    research=context.get('phase')=='research'
+    recall=enabled(state,'memory') and research
+    pending=research_gain.pending_reviews(state)
+    if not (pending or research and (novelty or recall)):
+        return context
+    from .inspection import context_passages
+    from .memory import WORKING_TARGET, _active_query
+    guidance=('Complete EVERY offered pending review in this same response using '
+              'semantic_reviews: [{"id":"SR-...","verdict":"new|strengthening|redundant|unsupported",'
+              '"reason":"concrete material difference or reason for rejection"}]. '
+              'Use the supplied candidate original to check support; compare with ALL related prior statements. '
+              'New or strengthening must add material knowledge or meaningful independent support. '
+              'Same fact in different words or another copy is redundant. If the original does not support '
+              'the candidate, use unsupported. Prior statements are not verified truth. Distinguish plans vs actual, '
+              'dates, actors, quantities, negation and attribution. Do not resubmit coordinates or reread merely '
+              'to settle these IDs. Submit reviews together with normal evidence decisions and next action, '
+              'including finish. Omitted IDs remain pending and earn no credit. For newly reviewed originals '
+              'continue to use information_gain as usual; related neighbors are comparison cues, not new evidence.')
+    view=dict(instruction=guidance,pending=[],pending_total=len(pending),related_knowledge=[],neighbors=[])
+    base_size=system_chars+len(serialize(context))
+    context['semantic_gain_review']=view
+    # Keep the existing global ceiling; pending records compete for the same
+    # context allowance as ordinary semantic neighbors, ahead of those neighbors.
+    cap=min(state.config.max_model_context_chars, max(WORKING_TARGET,base_size+2048))
+    def add(key,row):
+        view[key].append(row)
+        if system_chars+len(serialize(context))>cap:
+            view[key].pop(); return False
+        return True
+    for p in pending:
+        try:
+            ref=research_gain.loc(p['claim'])
+            original=research_gain._text(state,ref)
+            related=[]
+            for h in p['related']:
+                # Prior summaries are not truth; include their located originals
+                # when available. Never fabricate missing source text.
+                row=dict(h)
+                try:
+                    row['original_text']=research_gain._text(state,research_gain.loc(h['evidence']))
+                except (ValueError,KeyError,TypeError,IndexError,OSError):
+                    row['original_unavailable']=True
+                related.append(row)
+            row=dict(id=p['id'],claim=p['claim'],related=related,original_text=original)
+            if not add('pending',row):
+                # Prefer a complete candidate original and the historical
+                # propositions over an oversized optional prior excerpt.
+                row['related']=[{k:v for k,v in h.items() if k!='original_text'} for h in related]
+                row['prior_originals_omitted_for_budget']=True
+                add('pending',row)
+        except (ValueError,KeyError,TypeError,IndexError,OSError):
+            # A stale/unavailable original cannot be a positive review. Keep the
+            # record in warm memory for diagnostics, without offering its ID.
+            continue
+    view['pending_unshown']=len(pending)-len(view['pending'])
+    if not research:
+        return _review_obligation(context, serialize, system_chars, cap)
+    originals=list(context_passages(context)) if novelty else []
+    spans=list({tuple(r.get(k) for k in FIELDS):r for r in originals if r.get('text')}.values())[:12]
+    active,_=_active_query(state)
+    focus=[active] if active.strip() and recall else []
+    texts=focus+[r['text'] for r in spans]
+    hits=_rank_gains(state,texts) if texts else []
+    if focus and hits:
+        for h in hits[0]: add('related_knowledge',h)
+    seen={h['gain_id'] for h in view['related_knowledge']}
+    for span,group in zip(spans,hits[len(focus):]):
+        for h in group[:2]:
+            if h['gain_id'] in seen: continue
+            if add('neighbors',dict(original={k:span[k] for k in FIELDS}, **h)):
+                seen.add(h['gain_id'])
+    return _review_obligation(context, serialize, system_chars, cap)
+
+
+def offered_review_ids(context):
+    return tuple(p['id'] for p in context.get('semantic_gain_review',{}).get('pending',[]))
+
+
+def _review_obligation(context, serialize, system_chars, cap):
+    # Attach to the existing evidence-review schema rather than a new action.
+    # Charge its metadata to the same budget and remove optional neighbors first.
+    view=context['semantic_gain_review']
+    original=context.get('evidence_review')
+    while True:
+        ids=offered_review_ids(context)
+        if original is not None and ids:
+            review=deepcopy(original)
+            review['required_semantic_review_ids']=list(ids)
+            schema=review.get('response_schema')
+            if isinstance(schema,dict):
+                schema.setdefault('properties',{})['semantic_reviews']={'type':'array','items':{
+                    'type':'object','required':['id','verdict','reason'],
+                    'properties':{'id':{'enum':list(ids)}, 'verdict':{'enum':['new','strengthening','redundant','unsupported']}, 'reason':{'type':'string'}}}}
+                if 'semantic_reviews' not in schema.setdefault('required',[]):
+                    schema['required'].append('semantic_reviews')
+            context['evidence_review']=review
+        elif original is not None:
+            context['evidence_review']=original
+        view['pending_unshown']=view['pending_total']-len(ids)
+        if system_chars+len(serialize(context))<=cap:
+            return context
+        for key in ('neighbors','related_knowledge','pending'):
+            if view[key]:
+                view[key].pop()
+                break
+        else:
+            context.pop('semantic_gain_review',None)
+            if original is not None:
+                context['evidence_review']=original
+            return context
+
+
+def related_directions(state, query, rows):
+    if not enabled(state,'directions') or not query or not rows: return []
+    docs=[RetrievalRecord(k, r['label']+'\n'+'\n'.join(r.get('questions',[])[-4:])) for k,r in rows.items()]
+    hits=measured(state,'directions',lambda s:s.rank_many(docs,[query],instruction=DIRECTION_INSTRUCTION,top_k=3))
+    return [(h.id,h.score) for h in hits[0]] if hits else []
