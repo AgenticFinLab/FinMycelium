@@ -7,6 +7,7 @@ from unittest.mock import patch
 import pytest
 
 from finmy.builder.agent_build.visualizer_gantt import EventCascadeGanttVisualizer
+from finmy.builder.agent_build.gantt_stage_order import ordered_stage_groups
 from finmy.builder.event_time import normalize_build_times, parse_event_time
 from finmy.builder.sparse_build.contracts import check_temporal_scope
 
@@ -106,6 +107,55 @@ def test_quarter_only_axis_and_unknown_export(tmp_path):
     assert fig.layout.xaxis.tickformat == "%Y Q%q"
     empty = EventCascadeGanttVisualizer().plot_cascade(graph("unknown", None), str(tmp_path / "u.html"))
     assert empty.layout.xaxis.showticklabels is False
+    assert empty.layout.xaxis.visible is False
+    assert 'id="time-window-slider"' not in (tmp_path / "u.html").read_text()
+    assert any("Date unknown" in trace.name for trace in empty.data)
+
+
+def test_overlapping_stages_and_undated_children_use_order_not_calendar(tmp_path):
+    event = graph("2001-Q1", "2001-Q3")
+    s1 = event["stages"][0]
+    ep = s1["episodes"][0]
+    s1["index_in_event"] = 0
+    e6 = {**ep, "episode_id": "E6", "index_in_stage": 0,
+          "start_time": field("fiscal year ending on 2001-12-31"), "end_time": field("unknown"),
+          "participants": [{"participant_id": pid, "name": field(pid), "participant_type": field("Person")}
+                           for pid in ("P1", "P2")],
+          "participant_relations": [{"from_participant_id": "P1", "to_participant_id": "P2",
+                                     "relation_name": field("reported to"), "relation_type": field("unspecified")}]}
+    e7 = {**e6, "episode_id": "E7", "index_in_stage": 1, "participants": [], "participant_relations": []}
+    s2 = {**s1, "stage_id": "S2", "index_in_event": 1, "start_time": field("2001"), "episodes": [e7, e6]}
+    s10 = {**s1, "stage_id": "S10", "index_in_event": 2, "start_time": field("1999"), "episodes": []}
+    event["stages"] = [s10, s2, s1]
+    original = deepcopy(event)
+    fig = EventCascadeGanttVisualizer().plot_cascade(event, str(tmp_path / "ordered.html"))
+    assert event == original
+    stages = [t for t in fig.data if t.name.startswith("Stage ")]
+    assert [t.name for t in stages] == ["Stage S1", "Stage S2", "Stage S10"]
+    assert all(t.xaxis == "x2" and t.y == (0,) for t in stages)
+    assert all(a.base[0] + a.x[0] < b.base[0] for a, b in zip(stages, stages[1:]))
+    assert "2001 Q1" in stages[0].text[0] and "2001 →" in stages[1].text[0]
+    assert "E6 → E7" in stages[1].text[0]
+    assert fig.layout.xaxis2.fixedrange and fig.layout.xaxis2.type == "linear"
+    assert fig.layout.yaxis.domain[1] < fig.layout.yaxis2.domain[0]
+    undated = [t for t in fig.data if "Date unknown" in t.name]
+    assert [t.name for t in undated] == ["E6 · Date unknown", "E7 · Date unknown"]
+    assert undated[0].y[0] > undated[1].y[0]
+    assert all(t.base == stages[1].base and t.xaxis == "x2" for t in undated)
+    assert not any(t.name == "Episodes (S2)" for t in fig.data)
+    assert next(t for t in fig.data if t.name == "Participants (S2)").xaxis == "x2"
+    assert next(t for t in fig.data if t.name == "reported to" and not t.showlegend).xaxis == "x2"
+    assert next(t for t in fig.data if t.name == "Episodes (S1)").base == (datetime(2001, 1, 1),)
+
+
+def test_legacy_numbered_ids_and_ties():
+    groups = ordered_stage_groups({"stages": [
+        {"stage_id": sid, "episodes": [{"episode_id": eid} for eid in ("E11", "E2")]}
+        for sid in ("S10", "S2", "S1")]})
+    assert [s["stage_id"] for s, _ in groups] == ["S1", "S2", "S10"]
+    assert [ep["episode_id"] for ep in groups[0][1]] == ["E2", "E11"]
+    episodes = [{"episode_id": eid, "index_in_stage": 0} for eid in ("first", "second")]
+    assert ordered_stage_groups({"stages": [{"stage_id": "A", "episodes": episodes}]})[0][1] == episodes
 
 
 def test_workbench_preview_includes_quarter_and_single_sided_row():
@@ -114,10 +164,13 @@ def test_workbench_preview_includes_quarter_and_single_sided_row():
     event = graph("2001-Q1", "2001-Q2")
     episode = event["stages"][0]["episodes"][0]
     episode["start_time"] = field("quarter ending on March 31, 2001")
+    undated = {**episode, "episode_id": "E2", "end_time": None}
+    event["stages"][0]["episodes"].append(undated)
     with patch("finmy.workbench.app.st") as ui:
         timeline(event)
     fig = ui.plotly_chart.call_args.args[0]
-    assert fig.data[0].customdata[0] == "2001 Q1 → 2001 Q2"
+    assert "2001 Q1 → 2001 Q2" in next(t for t in fig.data if t.name == "Stage S1").text[0]
+    assert next(t for t in fig.data if t.name == "E2 · Date unknown").xaxis == "x2"
     marker = next(trace for trace in fig.data if trace.type == "scatter")
     assert marker.customdata[0] == "Unknown → 2001 Q2"
     assert marker.x[0].date().isoformat() == "2001-06-30"

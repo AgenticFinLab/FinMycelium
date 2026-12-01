@@ -9,8 +9,8 @@ advanced graph visualization techniques to handle complex participant relationsh
 Key Features:
 -------------
 1.  **Hierarchical Timeline**:
-    - Visualizes high-level **Stages** and granular **Episodes**.
-    - Supports "Unknown" time handling with visual cues (dotted lines/annotations).
+    - Stages occupy a single ordered row. Dated Episodes use the calendar.
+    - Episodes with two unknown boundaries stay with their stage in index order.
     - Adaptive time scaling (handling milliseconds to years).
 
 2.  **Participant Visualization**:
@@ -40,10 +40,9 @@ import math
 from datetime import datetime, timedelta
 from html import escape
 import pandas as pd
-import plotly.express as px
 import plotly.graph_objects as go
 
-from finmy.builder.event_time import parse_event_time
+from .gantt_stage_order import add_stage_order, boundary_hover, ordered_stage_groups
 
 
 class EventCascadeGanttVisualizer:
@@ -232,8 +231,7 @@ class EventCascadeGanttVisualizer:
             fields = {}
             hover = []
             for key, prefix in (("start_time", "Start"), ("end_time", "Finish")):
-                field = node.get(key)
-                parsed = parse_event_time(field)
+                parsed, description = boundary_hover(node.get(key), prefix)
                 label = parsed.label if parsed else "Unknown"
                 fields[prefix] = None
                 if parsed:
@@ -241,51 +239,16 @@ class EventCascadeGanttVisualizer:
                     fields[prefix] = parsed.first if prefix == "Start" else parsed.gantt_end
                 fields[prefix + "Label"] = label
                 fields[prefix + "Unknown"] = parsed is None
-                raw = field.get("value") if isinstance(field, dict) else field
-                wording = []
-                if isinstance(raw, str) and raw.lower() != "unknown" and (not parsed or raw != parsed.value):
-                    wording.append(raw)
-                quotes = field.get("evidence_source_contents") if isinstance(field, dict) else None
-                if isinstance(quotes, list):
-                    wording.extend(q for q in quotes if isinstance(q, str) and q)
-                excerpts = " · ".join(escape(item) for item in dict.fromkeys(wording))
-                line = f"{prefix}: {escape(label)}"
-                hover.append(f"{line}<br>{excerpts}" if excerpts else line)
+                hover.append(description)
             return fields, "<br>".join(hover)
 
-        rows = []
-        stages = cascade_data["stages"]
-
-        for stage in stages:
+        groups = ordered_stage_groups(cascade_data)
+        if not groups:
+            return None
+        episode_rows = []
+        for stage, episodes in groups:
             stage_id = stage["stage_id"]
-            stage_name = stage["name"]["value"]
-            stage_times, stage_time_text = boundaries(stage)
-            stage_descs = stage.get("descriptions", [])
-
-            # Format descriptions
-            desc_lines = []
-            if isinstance(stage_descs, list):
-                for d in stage_descs:
-                    if isinstance(d, dict) and "value" in d:
-                        desc_lines.append(f"- {d['value']}")
-                    elif isinstance(d, str):
-                        desc_lines.append(f"- {d}")
-            desc_str = "<br>".join(desc_lines) if desc_lines else "None"
-
-            stage_label = f"STAGE: {stage_id}"
-            rows.append(
-                {
-                    "Task": stage_label,
-                    **stage_times,
-                    "Type": "Stage",
-                    "Group": stage_id,
-                    "StageName": stage_name,
-                    "ID": stage_id,
-                    "Description": f"Stage: {stage_name}<br>{stage_time_text}<br>Descriptions:<br>{desc_str}",
-                }
-            )
-
-            for ep_i, ep in enumerate(stage["episodes"]):
+            for ep in episodes:
                 ep_id = ep["episode_id"]
                 ep_title = ep["name"]["value"]
                 ep_times, ep_time_text = boundaries(ep)
@@ -300,8 +263,6 @@ class EventCascadeGanttVisualizer:
                         elif isinstance(d, str):
                             ep_desc_lines.append(f"- {d}")
                 ep_desc_str = "<br>".join(ep_desc_lines) if ep_desc_lines else "None"
-
-                ep_index = ep.get("index_in_stage", ep_i)
 
                 participants = ep["participants"]
                 parsed_parts = []
@@ -357,9 +318,6 @@ class EventCascadeGanttVisualizer:
                         }
                     )
 
-                p_names = [p["name"] for p in parsed_parts]
-                p_str = ", ".join(p_names) if p_names else "None"
-
                 # Parse Relations
                 parsed_rels = []
                 raw_rels = ep["participant_relations"]
@@ -379,17 +337,11 @@ class EventCascadeGanttVisualizer:
                             {"src": src, "dst": dst, "name": full_rel_name}
                         )
 
-                rel_count = len(parsed_rels)
-
-                ep_label = f"{ep_title} ({ep_id})"
-                rows.append(
+                episode_rows.append(
                     {
-                        "Task": ep_label,
                         **ep_times,
-                        "Type": "Episode",
                         "Group": stage_id,
                         "ID": ep_id,
-                        "IndexInStage": ep_index,
                         "Description": f"Episode: {ep_title}<br>{ep_time_text}<br>Descriptions:<br>{ep_desc_str}",
                         "Title": ep_title,
                         "Participants": parsed_parts,
@@ -397,42 +349,18 @@ class EventCascadeGanttVisualizer:
                     }
                 )
 
-        if not rows:
-            print("No data found to plot.")
-            return None
-
-        # --- 2. Re-organize for custom layout ---
         fig = go.Figure()
+        dated_by_stage = {stage["stage_id"]: [] for stage, _ in groups}
+        undated_by_stage = {stage["stage_id"]: [] for stage, _ in groups}
+        for row in episode_rows:
+            group = dated_by_stage if row["Start"] is not None or row["Finish"] is not None else undated_by_stage
+            group[row["Group"]].append(row)
+        dated_rows = [row for items in dated_by_stage.values() for row in items]
 
-        def get_colors(n):
-            return px.colors.qualitative.Plotly * (n // 10 + 1)
-
-        unique_stages = sorted(
-            list(set(row["Group"] for row in rows if row["Type"] == "Stage"))
-        )
-        colors = get_colors(len(unique_stages))
-        color_map = {sid: colors[i] for i, sid in enumerate(unique_stages)}
-
-        stage_rows = [r for r in rows if r["Type"] == "Stage"]
-        episode_rows = [r for r in rows if r["Type"] == "Episode"]
-
-        # Sort Episodes globally
-        episode_rows.sort(key=lambda x: x["Start"] or datetime.min)
-
-        # --- Adaptive Sizing Calculation ---
-        # This section calculates visual parameters (height, marker size) based on data density.
-        # It ensures the chart remains readable regardless of the number of episodes.
-
-        max_eps_in_stage = 0
-        for sid in unique_stages:
-            count = len([r for r in episode_rows if r["Group"] == sid])
-            if count > max_eps_in_stage:
-                max_eps_in_stage = count
-
+        max_eps_in_stage = max(map(len, dated_by_stage.values()))
         # Define vertical spacing constants
-        y_stage = 2.0
         episode_y_step = 1.8
-        episode_y_base = y_stage + y_stage
+        episode_y_base = 3.0
 
         # Estimate total Y range required
         est_max_y = episode_y_base
@@ -441,9 +369,11 @@ class EventCascadeGanttVisualizer:
 
         total_y_span = est_max_y + 2.0  # Add some margin
 
-        # Calculate Plot Height dynamically
-        # Ensure a minimum height of 600px, or scale up for many episodes.
-        plot_height = max(600, 150 + len(episode_rows) * 25)
+        # Size the calendar independently of the fixed stage row above it.
+        plot_height = max(530, 150 + len(dated_rows) * 25)
+        fig.update_layout(margin=dict(l=50, r=50, t=80, b=80), yaxis_anchor="x")
+        calendar_height = plot_height - 160 if dated_rows else 0
+        undated_anchors = add_stage_order(fig, groups, calendar_height=calendar_height, networks=True)
 
         # Pixels per Y unit conversion factor
         px_per_unit = plot_height / total_y_span
@@ -461,12 +391,9 @@ class EventCascadeGanttVisualizer:
         episode_y_positions_global = []
 
         # Calculate global time range for the x-axis
-        valid_starts = [r["Start"] for r in rows if r["Start"] is not None]
-        valid_ends = [r["Finish"] for r in rows if r["Finish"] is not None]
+        valid_starts = [r["Start"] for r in dated_rows if r["Start"] is not None]
+        valid_ends = [r["Finish"] for r in dated_rows if r["Finish"] is not None]
         all_unknown_time = len(valid_starts) == 0 and len(valid_ends) == 0
-
-        default_start = datetime.now()
-        default_end = default_start + pd.Timedelta(days=1)
 
         if valid_starts or valid_ends:
             if valid_starts:
@@ -502,30 +429,17 @@ class EventCascadeGanttVisualizer:
 
             max_time = max(potential_ends)
 
-            duration = max_time - min_time
-            if duration.total_seconds() == 0:
-                duration = pd.Timedelta(hours=1)
-            buffer = min(duration * 0.05, pd.Timedelta(hours=1))
-            range_x = [min_time - buffer, max_time + buffer]
         else:
-            min_time = default_start
-            max_time = default_end
-            range_x = [min_time, max_time]
-
-        use_real_time = len(valid_starts) > 0
+            # Plotly requires a valid range even when the empty calendar is hidden.
+            min_time = datetime(1970, 1, 1)
+            max_time = min_time + timedelta(hours=1)
         span_total = max_time - min_time
         if span_total.total_seconds() <= 0:
             span_total = pd.Timedelta(hours=1)
         default_dur_sec = max(span_total.total_seconds(), 3600) / 20.0
-        has_unknown = any(r.get("StartUnknown") or r.get("FinishUnknown") for r in rows)
-        # Buffer used for both ends
         end_buffer = min(span_total * 0.05, pd.Timedelta(hours=1))
-        # Limit unknown left extension: keep within the same buffer as right side
-        unknown_anchor = min_time - end_buffer
-        if has_unknown:
-            range_x[0] = min(range_x[0], unknown_anchor)
         ep_durations_sec = []
-        for r in episode_rows:
+        for r in dated_rows:
             s = r["Start"]
             f = r["Finish"]
             if s is not None and f is not None:
@@ -539,7 +453,7 @@ class EventCascadeGanttVisualizer:
             else default_dur_sec
         )
         ep_starts_sorted = sorted(
-            [s for s in (r["Start"] for r in episode_rows) if s is not None]
+            [s for s in (r["Start"] for r in dated_rows) if s is not None]
         )
         gap_secs = []
         for i in range(len(ep_starts_sorted) - 1):
@@ -556,7 +470,6 @@ class EventCascadeGanttVisualizer:
         if window_sec > max_sec:
             window_sec = max_sec
         slider_min_sec = max(span_total.total_seconds() * 0.01, base_sec * 0.5)
-        slider_max_sec = window_sec
         initial_start = ep_starts_sorted[0] if ep_starts_sorted else min_time
         initial_end_candidate = initial_start + pd.Timedelta(seconds=window_sec)
         max_end_allowed = max_time + end_buffer
@@ -570,421 +483,25 @@ class EventCascadeGanttVisualizer:
             if initial_start < min_time:
                 initial_start = min_time
         range_x_initial = [initial_start, initial_end]
-        if has_unknown and unknown_anchor < range_x_initial[0]:
-            range_x_initial[0] = unknown_anchor
 
-        # Coordinate Helper
-        def get_viz_coords(row, ref_min_time):
-            start = row["Start"]
-            finish = row["Finish"]
-            start_unknown = row.get("StartUnknown")
-            finish_unknown = row.get("FinishUnknown")
-            rtype = row.get("Type")
+        def dated_coords(row):
+            start, end = row["Start"], row["Finish"]
+            if start is None:
+                # Display space for a known end with no recorded start.
+                scale = max(2.0, len(row["Participants"]) * 0.9 + len(row["Relations"]) * 0.5)
+                width = span_total / 20 * scale
+                return end - width, width.total_seconds() * 1000
+            if end is None:
+                fraction = max(0.05, min(0.95, max(10, (len(row["Title"]) + 1) // 2) / 70))
+                width = span_total * fraction
+                return start, width.total_seconds() * 1000
+            if start == end:
+                width = span_total * 0.025
+                return start - width / 2, width.total_seconds() * 1000
+            width = (end - start).total_seconds() * 1000
+            return start, width if width > 0 else default_dur_sec * 1000
 
-            total_span = (max_time - min_time).total_seconds()
-            if total_span <= 0:
-                total_span = 3600  # 1 hour fallback
-            default_dur_sec = total_span / 20.0
-            target_dur_ms = None
-
-            # Special sizing for unknown cases
-            both_unknown = (start is None and finish is None) and (
-                start_unknown or finish_unknown
-            )
-            one_unknown = ((start is None) ^ (finish is None)) and (
-                start_unknown or finish_unknown
-            )
-
-            if rtype == "Stage" and both_unknown:
-                lbl = row.get("StageName", "")
-                L = len(str(lbl))
-                target_chars = max(10, (L + 1) // 2)
-                total_span_ms = max((max_time - min_time).total_seconds() * 1000, 1)
-                bar_frac = max(0.05, min(0.95, target_chars / 70.0))
-                target_dur_ms = int(total_span_ms * bar_frac)
-                start_val = unknown_anchor
-                finish_val = start_val + pd.to_timedelta(target_dur_ms, unit="ms")
-                is_imputed = True
-            elif rtype == "Stage" and one_unknown:
-                lbl = row.get("StageName", "")
-                L = len(str(lbl))
-                target_chars = max(10, (L + 1) // 2)
-                total_span_ms = max((max_time - min_time).total_seconds() * 1000, 1)
-                bar_frac = max(0.05, min(0.95, target_chars / 70.0))
-                target_dur_ms = int(total_span_ms * bar_frac)
-                if start is None and finish is not None:
-                    finish_val = finish
-                    start_val = finish_val - pd.to_timedelta(target_dur_ms, unit="ms")
-                elif start is not None and finish is None:
-                    start_val = start
-                    finish_val = start_val + pd.to_timedelta(target_dur_ms, unit="ms")
-                else:
-                    start_val = start if start is not None else ref_min_time
-                    finish_val = (
-                        finish
-                        if finish is not None
-                        else start_val + pd.to_timedelta(target_dur_ms, unit="ms")
-                    )
-                is_imputed = True
-            elif rtype == "Episode" and (both_unknown or one_unknown):
-                num_parts = len(row.get("Participants", []))
-                rel_count = len(row.get("Relations", []))
-                scale = max(2.0, num_parts * 0.9 + rel_count * 0.5)
-                target_dur_ms = int(default_dur_sec * 1000 * scale)
-                if start is None and finish is None:
-                    start_val = unknown_anchor
-                    finish_val = start_val + pd.to_timedelta(target_dur_ms, unit="ms")
-                elif start is None and finish is not None:
-                    finish_val = finish
-                    start_val = finish_val - pd.to_timedelta(target_dur_ms, unit="ms")
-                elif start is not None and finish is None:
-                    # Adjust duration to fit the Title exactly into two lines
-                    # Estimate desired characters per line based on label length
-                    lbl = str(row.get("Title", ""))
-                    L = len(lbl)
-                    desired_chars_per_line = max(10, (L + 1) // 2)
-                    total_span_ms = max((max_time - min_time).total_seconds() * 1000, 1)
-                    bar_frac = max(0.05, min(0.95, desired_chars_per_line / 70.0))
-                    target_dur_ms = int(total_span_ms * bar_frac)
-                    start_val = start
-                    finish_val = start_val + pd.to_timedelta(target_dur_ms, unit="ms")
-                else:
-                    start_val = start
-                    finish_val = finish
-                is_imputed = True
-            else:
-                if start is None:
-                    start_val = ref_min_time
-                    is_imputed = True
-                else:
-                    start_val = start
-                    is_imputed = False
-                if finish is None:
-                    finish_val = start_val + pd.Timedelta(seconds=default_dur_sec)
-                else:
-                    finish_val = finish
-                # Special case: Episode with start == finish (instant)
-                if (
-                    rtype == "Episode"
-                    and start is not None
-                    and finish is not None
-                    and start == finish
-                ):
-                    span_ms = max((max_time - min_time).total_seconds() * 1000, 1)
-                    inst_ms = int(max(span_ms * 0.005, default_dur_sec * 1000 * 0.5))
-                    half = pd.to_timedelta(inst_ms // 2, unit="ms")
-                    start_val = start - half
-                    finish_val = start + half
-                    target_dur_ms = inst_ms
-
-            duration_ms = (finish_val - start_val).total_seconds() * 1000
-            if duration_ms <= 0:
-                duration_ms = (
-                    target_dur_ms
-                    if target_dur_ms is not None
-                    else default_dur_sec * 1000
-                )
-
-            return start_val, duration_ms, is_imputed
-
-        # --- Pre-calculate Time Label Tiers (Per-Episode Staggering) ---
-        # Strategy: To avoid label overlap, we assign different vertical "tiers" (height offsets)
-        # to the start/end time labels of different episodes.
-        # - Each episode gets ONE tier for both its start and end labels.
-        # - We check for spatial conflicts with already placed labels on each tier.
-        # - "Conflict" means the time points are too close (within 5% of total span).
-
-        # 7 tiers from 0.1 to 1.0 (relative to bar bottom)
-        label_tiers = [0.1 + i * 0.15 for i in range(7)]
-
-        # Track occupied time points per tier: tier_index -> list of timestamps
-        tier_occupancy = {i: [] for i in range(len(label_tiers))}
-
-        total_span_sec = (max_time - min_time).total_seconds()
-        if total_span_sec <= 0:
-            total_span_sec = 3600
-
-        # Buffer: 5% of total span. If a new point is within this distance
-        # of an existing point on the same tier, it's a conflict.
-        gap_thresh = pd.Timedelta(seconds=total_span_sec * 0.05)
-
-        # Sort episodes by start time to process sequentially (greedy allocation)
-        sorted_episodes = sorted(
-            episode_rows, key=lambda x: get_viz_coords(x, min_time)[0]
-        )
-
-        tier_map = {}  # (ep_id, type) -> y_val
-
-        for i, r in enumerate(sorted_episodes):
-            s_val, dur_ms, _ = get_viz_coords(r, min_time)
-            e_val = s_val + pd.to_timedelta(dur_ms, unit="ms")
-
-            # Find best tier
-            best_tier_idx = -1
-
-            # Try to find a tier with no conflict for BOTH start and end
-            for t_idx in range(len(label_tiers)):
-                conflict = False
-                existing_pts = tier_occupancy[t_idx]
-
-                # Check against all existing points on this tier
-                for pt in existing_pts:
-                    # Check distance to Start
-                    if abs(pt - s_val) < gap_thresh:
-                        conflict = True
-                        break
-                    # Check distance to End
-                    if abs(pt - e_val) < gap_thresh:
-                        conflict = True
-                        break
-
-                if not conflict:
-                    best_tier_idx = t_idx
-                    break
-
-            # Fallback if all tiers busy: cycle through tiers based on index
-            if best_tier_idx == -1:
-                best_tier_idx = i % len(label_tiers)
-
-            # Assign and Record
-            y_val = label_tiers[best_tier_idx]
-            ep_id = r["ID"]
-            tier_map[(ep_id, "start")] = y_val
-            tier_map[(ep_id, "end")] = y_val
-
-            tier_occupancy[best_tier_idx].append(s_val)
-            tier_occupancy[best_tier_idx].append(e_val)
-
-        stage_offset_map = {}
-        display_max_end = None
-        cumulative_offset = pd.Timedelta(0)
-        placed_last_end = None
-        gap_td = end_buffer
-        # --- Plot Stages (Y=0) ---
-        for sid in unique_stages:
-            s_group_rows = [r for r in stage_rows if r["Group"] == sid]
-            if not s_group_rows:
-                continue
-
-            x_durs, x_starts, hovers, texts = [], [], [], []
-
-            total_span_ms = max((max_time - min_time).total_seconds() * 1000, 1)
-
-            # Collect raw starts and durations
-            raw_starts = []
-            raw_durs = []
-            local_max_dur_ms = 0
-
-            # Pre-fetch episodes for this stage to check bounds
-            stage_eps = [e for e in episode_rows if e["Group"] == sid]
-
-            for r in s_group_rows:
-                s_val, dur, _ = get_viz_coords(r, min_time)
-
-                # If Stage end is unknown, extend to cover the last episode
-                if r.get("FinishUnknown") and r["Finish"] is None and stage_eps:
-                    ep_ends = []
-                    for ep in stage_eps:
-                        es, ed, _ = get_viz_coords(ep, min_time)
-                        ep_ends.append(es + pd.to_timedelta(ed, unit="ms"))
-
-                    if ep_ends:
-                        max_ep_end = max(ep_ends)
-                        current_end = s_val + pd.to_timedelta(dur, unit="ms")
-                        if max_ep_end > current_end:
-                            new_dur_ms = (max_ep_end - s_val).total_seconds() * 1000
-                            if new_dur_ms > 0:
-                                dur = new_dur_ms
-
-                raw_starts.append(s_val)
-                raw_durs.append(dur)
-                if dur > local_max_dur_ms:
-                    local_max_dur_ms = dur
-                hovers.append(r["Description"])
-            # Compute offset to ensure non-overlap in all-unknown case
-            if all_unknown_time:
-                if placed_last_end is not None:
-                    required_start = placed_last_end + gap_td
-                    min_raw_start = min(raw_starts)
-                    offset_td = (
-                        required_start - min_raw_start
-                        if required_start > min_raw_start
-                        else pd.Timedelta(0)
-                    )
-                else:
-                    offset_td = pd.Timedelta(0)
-            else:
-                offset_td = pd.Timedelta(0)
-            stage_offset_map[sid] = offset_td
-            # Apply offset
-            for s_val, dur in zip(raw_starts, raw_durs):
-                x_starts.append(s_val + offset_td)
-                x_durs.append(dur)
-
-                # Wrap Stage Text
-                lbl = r["StageName"]
-                # For both-unknown times, force exactly two lines split
-                both_unknown = (
-                    r.get("StartUnknown")
-                    and r.get("FinishUnknown")
-                    and r["Start"] is None
-                    and r["Finish"] is None
-                )
-                if both_unknown:
-                    L = len(str(lbl))
-                    max_chars = max(10, (L + 1) // 2)
-                else:
-                    bar_frac = min(max(dur / total_span_ms, 0.0), 1.0)
-                    max_chars = max(10, int(70 * bar_frac))
-
-                words = str(lbl).split(" ")
-                lines = []
-                buf = ""
-                for w in words:
-                    add = (buf + (" " if buf else "") + w).strip()
-                    if len(add) <= max_chars:
-                        buf = add
-                    else:
-                        if buf:
-                            lines.append(buf)
-                            buf = w
-                        else:
-                            lines.append(w[:max_chars])
-                            rem = w[max_chars:]
-                            while rem:
-                                lines.append(rem[:max_chars])
-                                rem = rem[max_chars:]
-                if buf:
-                    lines.append(buf)
-                wrapped = "<br>".join(lines)
-
-                texts.append(wrapped)
-
-            fig.add_trace(
-                go.Bar(
-                    x=x_durs,
-                    y=[y_stage] * len(x_durs),
-                    base=x_starts,
-                    orientation="h",
-                    name=f"Stage: {sid}",
-                    marker=dict(color="#ADD8E6", line=dict(color="black", width=1)),
-                    hovertext=hovers,
-                    hoverinfo="text",
-                    hovertemplate="%{hovertext}<extra></extra>",
-                    text=texts,
-                    textposition="inside",
-                    insidetextanchor="middle",
-                    textfont=dict(color="black", size=12),
-                    legendgroup=sid,
-                    showlegend=False,
-                    width=1.4,
-                )
-            )
-            if all_unknown_time:
-                placed_last_end = max(
-                    (s + pd.to_timedelta(d, unit="ms"))
-                    for s, d in zip(x_starts, x_durs)
-                )
-            # Track rightmost end for display if global ends are unknown
-            if x_starts and x_durs:
-                local_max_end = max(
-                    (s + pd.to_timedelta(d, unit="ms"))
-                    for s, d in zip(x_starts, x_durs)
-                )
-                display_max_end = (
-                    local_max_end
-                    if display_max_end is None or local_max_end > display_max_end
-                    else display_max_end
-                )
-            for i in range(len(x_starts)):
-                start_ts = x_starts[i]
-                dur_ms = x_durs[i]
-                end_ts = start_ts + pd.to_timedelta(dur_ms, unit="ms")
-                fig.add_shape(
-                    type="line",
-                    x0=start_ts,
-                    x1=start_ts,
-                    y0=0,
-                    y1=y_stage,
-                    xref="x",
-                    yref="y",
-                    line=dict(color="#ADD8E6", width=1, dash="dash"),
-                )
-                # If start unknown, annotate at vertical line endpoint
-                if (
-                    s_group_rows[i].get("StartUnknown")
-                    and s_group_rows[i]["Start"] is None
-                ):
-                    fig.add_annotation(
-                        x=start_ts,
-                        y=y_stage,
-                        text="Unknown",
-                        showarrow=False,
-                        align="center",
-                        yanchor="top",
-                        font=dict(size=10, color="#555"),
-                    )
-                fig.add_shape(
-                    type="line",
-                    x0=end_ts,
-                    x1=end_ts,
-                    y0=0,
-                    y1=y_stage,
-                    xref="x",
-                    yref="y",
-                    line=dict(color="#ADD8E6", width=1, dash="dash"),
-                )
-                # If end unknown, annotate at vertical line endpoint
-                if (
-                    s_group_rows[i].get("FinishUnknown")
-                    and s_group_rows[i]["Finish"] is None
-                ):
-                    fig.add_annotation(
-                        x=end_ts,
-                        y=y_stage,
-                        text="Unknown",
-                        showarrow=False,
-                        align="center",
-                        yanchor="top",
-                        font=dict(size=10, color="#555"),
-                    )
-                mid_x = start_ts + pd.to_timedelta(int(round(dur_ms / 2.0)), unit="ms")
-                bottom_y = y_stage - (1.4 / 2.0) - 0.10
-                fig.add_annotation(
-                    x=mid_x,
-                    y=bottom_y,
-                    text=f"Stage: {sid}",
-                    showarrow=False,
-                    align="center",
-                    yanchor="top",
-                    font=dict(size=11, color="black"),
-                )
-            for i in range(len(x_starts)):
-                start_ts = x_starts[i]
-                dur_ms = x_durs[i]
-                end_ts = start_ts + pd.to_timedelta(dur_ms, unit="ms")
-                fig.add_shape(
-                    type="line",
-                    x0=start_ts,
-                    x1=start_ts,
-                    y0=0,
-                    y1=y_stage,
-                    xref="x",
-                    yref="y",
-                    line=dict(color="#ADD8E6", width=1, dash="dash"),
-                )
-                fig.add_shape(
-                    type="line",
-                    x0=end_ts,
-                    x1=end_ts,
-                    y0=0,
-                    y1=y_stage,
-                    xref="x",
-                    yref="y",
-                    line=dict(color="#ADD8E6", width=1, dash="dash"),
-                )
-
-        # Global label positions for overlap avoidance
+        total_span_sec = span_total.total_seconds()
         global_label_positions = []
         global_axis_label_gap = pd.Timedelta(seconds=total_span_sec * 0.02)
 
@@ -1006,26 +523,15 @@ class EventCascadeGanttVisualizer:
                 current_y += step_y_units
             return current_y
 
-        # --- Plot Episodes (Y > 0) ---
-        for sid in unique_stages:
-            local_eps = sorted(
-                [r for r in episode_rows if r["Group"] == sid],
-                key=lambda r: r.get("IndexInStage", 0),
-            )
-            if not local_eps:
-                continue
-
-            x_durs, x_starts, y_pos, hovers, texts = [], [], [], [], []
+        # Dated episodes use the calendar. Undated networks use their parent's
+        # independent ordinal slot; the same participant/edge styles apply to both.
+        batches = [(sid, items, False) for sid, items in dated_by_stage.items() if items]
+        batches.extend((sid, items, True) for sid, items in undated_by_stage.items() if items)
+        for sid, local_eps, undated in batches:
+            axes = dict(xaxis="x2", yaxis="y2") if undated else {}
+            x_durs, x_starts, y_pos, texts = [], [], [], []
             bar_x_durs, bar_x_starts, bar_y_pos, bar_hovers = [], [], [], []
             inst_x_durs, inst_x_starts, inst_y_pos, inst_hovers = [], [], [], []
-            axis_start_points = []
-            axis_end_points = []
-            axis_inc = 0.03
-            dot_base = 0.04
-            text_base = 0.06
-            axis_label_gap = pd.Timedelta(seconds=total_span_sec * 0.02)
-            label_char_px = 5.0
-            label_margin_px = 4.0
             axis_margin_px = 2.0
 
             # For participant markers
@@ -1039,35 +545,29 @@ class EventCascadeGanttVisualizer:
             relation_segments = {}
 
             for j, r in enumerate(local_eps):
-                s_val, dur, is_imp = get_viz_coords(r, min_time)
-                s_val = s_val + stage_offset_map.get(sid, pd.Timedelta(0))
-                x_starts.append(s_val)
-                x_durs.append(dur)
-                y_val = episode_y_base + j * episode_y_step
-                y_pos.append(y_val)
-                episode_y_positions_global.append(y_val)
-                hovers.append(r["Description"])
-                lbl = r["Title"]
-                # if is_imp:
-                #     lbl += " (?)"
-                texts.append(lbl)
-                is_inst = (
-                    r["Start"] is not None
-                    and r["Finish"] is not None
-                    and r["Start"] == r["Finish"]
-                )
-                if not is_inst:
-                    bar_x_starts.append(s_val)
-                    bar_x_durs.append(dur)
-                    bar_y_pos.append(y_val)
-                    bar_hovers.append(r["Description"])
+                if undated:
+                    s_val, span, y_val = undated_anchors[sid, r["ID"]]
                 else:
-                    margin_ms = int(max(1, round(dur * 0.08)))
-                    margin_td = pd.to_timedelta(margin_ms, unit="ms")
-                    inst_x_starts.append(s_val - margin_td)
-                    inst_x_durs.append(dur + 2 * margin_ms)
-                    inst_y_pos.append(y_val)
-                    inst_hovers.append(r["Description"])
+                    s_val, dur = dated_coords(r)
+                    span = timedelta(milliseconds=dur)
+                    x_starts.append(s_val)
+                    x_durs.append(dur)
+                    y_val = episode_y_base + j * episode_y_step
+                    y_pos.append(y_val)
+                    episode_y_positions_global.append(y_val)
+                    texts.append(r["Title"])
+                    is_inst = r["Start"] is not None and r["Start"] == r["Finish"]
+                    if is_inst:
+                        margin_ms = max(1, round(dur * 0.08))
+                        inst_x_starts.append(s_val - timedelta(milliseconds=margin_ms))
+                        inst_x_durs.append(dur + 2 * margin_ms)
+                        inst_y_pos.append(y_val)
+                        inst_hovers.append(r["Description"])
+                    else:
+                        bar_x_starts.append(s_val)
+                        bar_x_durs.append(dur)
+                        bar_y_pos.append(y_val)
+                        bar_hovers.append(r["Description"])
 
                 # --- Participants ---
                 parts = r.get("Participants", [])
@@ -1076,8 +576,6 @@ class EventCascadeGanttVisualizer:
 
                 if parts:
                     num_parts = len(parts)
-                    start_ts = s_val
-                    dur_ms = dur
 
                     # 1. Build Adjacency Graph for Reordering
                     # ---------------------------------------
@@ -1142,9 +640,7 @@ class EventCascadeGanttVisualizer:
                     for p_idx, p in enumerate(ordered_parts):
                         # Horizontal: Even distribution across the episode duration
                         fraction = (p_idx + 1) / (num_parts + 1)
-                        p_x = start_ts + pd.to_timedelta(
-                            int(round(dur_ms * fraction)), unit="ms"
-                        )
+                        p_x = s_val + span * fraction
 
                         # Vertical: Sine wave based on index
                         # Formula: y = Amplitude * sin(index * frequency)
@@ -1215,12 +711,7 @@ class EventCascadeGanttVisualizer:
                                 x[0] for x in horizontal_edges_by_y[y_key]
                             ]
                             if pair_key not in existing_pairs:
-                                span = abs(
-                                    (
-                                        pd.Timestamp(dx) - pd.Timestamp(sx)
-                                    ).total_seconds()
-                                )
-                                horizontal_edges_by_y[y_key].append((pair_key, span))
+                                horizontal_edges_by_y[y_key].append((pair_key, abs(dx - sx)))
 
                 # Assign base curvature ranks for horizontal edges
                 # Logic:
@@ -1233,7 +724,7 @@ class EventCascadeGanttVisualizer:
                     # Use pair_key as secondary sort key for determinism
                     edge_list.sort(key=lambda x: (x[1], x[0]))
 
-                    for rank, (p_key, span) in enumerate(edge_list):
+                    for rank, (p_key, _) in enumerate(edge_list):
                         # Base curve starts at 0.2 and increases
                         # Rank 0 (shortest): 0.2
                         # Rank 1: 0.35, etc.
@@ -1312,7 +803,7 @@ class EventCascadeGanttVisualizer:
 
                         for k in range(num_points + 1):
                             t = k / num_points
-                            cur_x = pd.Timestamp(sx + delta_t * t).round("ms")
+                            cur_x = sx + delta_t * t
                             linear_y = sy + delta_y * t
                             # Parabolic offset
                             arc_y = curvature * 4 * t * (1 - t)
@@ -1381,6 +872,7 @@ class EventCascadeGanttVisualizer:
             for (r_color, r_dash, r_name), segs in relation_segments.items():
                 fig.add_trace(
                     go.Scatter(
+                        **axes,
                         x=segs["x"],
                         y=segs["y"],
                         mode="lines",
@@ -1400,6 +892,7 @@ class EventCascadeGanttVisualizer:
             if part_xs:
                 fig.add_trace(
                     go.Scatter(
+                        **axes,
                         x=part_xs,
                         y=part_ys,
                         mode="markers",
@@ -1456,11 +949,6 @@ class EventCascadeGanttVisualizer:
                 safe_gap = 0.06
                 min_h = 0.10
                 next_bottom = None
-
-                # Retrieve pre-assigned tiers and ID
-                ep_id = local_eps[j]["ID"]
-                start_label_y = tier_map.get((ep_id, "start"), 0.1)
-                end_label_y = tier_map.get((ep_id, "end"), 0.1)
 
                 start_label = local_eps[j]["StartLabel"]
                 end_label = local_eps[j]["FinishLabel"]
@@ -1737,7 +1225,7 @@ class EventCascadeGanttVisualizer:
                 fig.add_annotation(
                     x=mid_x,
                     y=bottom_y,
-                    text=f"Episode: {local_eps[j]['ID']}",
+                    text=f"{escape(sid)} · Episode {escape(local_eps[j]['ID'])}",
                     showarrow=False,
                     align="center",
                     yanchor="top",
@@ -1745,9 +1233,6 @@ class EventCascadeGanttVisualizer:
                 )
 
         # --- 3. Configure Layout ---
-        # If no concrete end times exist, extend right bound to cover imputed stage ends
-        if not valid_ends and display_max_end is not None:
-            range_x_initial[1] = display_max_end
         chart_title = cascade_data["title"]["value"]
         tick_formats = {
             "year": "%Y", "quarter": "%Y Q%q", "month": "%Y-%m",
@@ -1853,7 +1338,7 @@ class EventCascadeGanttVisualizer:
                 type="date",
                 range=range_x_initial,
                 rangeslider=dict(visible=False),
-                title="Time",
+                title="Episode time",
                 tickformat=tickformat_str,
                 dtick="M3" if tick_precision == "quarter" else None,
                 hoverformat=tickformat_str,
@@ -1862,8 +1347,7 @@ class EventCascadeGanttVisualizer:
             yaxis=dict(
                 title="Episodes (Staggered)",
                 tickmode="array",
-                tickvals=[y_stage],
-                ticktext=["STAGES"],
+                showticklabels=False,
                 showgrid=True,
                 zeroline=False,
                 fixedrange=False,
@@ -1872,16 +1356,14 @@ class EventCascadeGanttVisualizer:
                     (
                         max(episode_y_positions_global)
                         if episode_y_positions_global
-                        else y_stage
+                        else episode_y_base
                     )
                     + 0.8,
                 ],
             ),
-            height=plot_height,
             barmode="overlay",
             hovermode="closest",
             plot_bgcolor="white",
-            margin=dict(l=50, r=50, t=80, b=90),
             showlegend=True,
             legend=dict(
                 title="Participants",
@@ -1921,14 +1403,13 @@ class EventCascadeGanttVisualizer:
                         ],
                     },
                 )
+                if not dated_rows:
+                    with open(output_path, "w", encoding="utf-8") as f:
+                        f.write(html)
+                    return fig
                 epoch = datetime(1970, 1, 1)
-                left = unknown_anchor if all_unknown_time else min_time
-                dataset_min_ms = (left - epoch) // timedelta(milliseconds=1)
-                effective_max_right = (
-                    display_max_end
-                    if (not valid_ends and display_max_end is not None)
-                    else (max_time + end_buffer)
-                )
+                dataset_min_ms = (min_time - epoch) // timedelta(milliseconds=1)
+                effective_max_right = max_time + end_buffer
                 dataset_max_ms = (effective_max_right - epoch) // timedelta(milliseconds=1)
                 window_ms = int(window_sec * 1000)
                 min_window_ms = int(slider_min_sec * 1000)
