@@ -10,9 +10,10 @@ from finmy.search.summary import directory_lock
 from .prompts import system_prompt
 from .proposals import Receiver, exact_deduplicate, graph_from_facts, reference, validate_envelope
 from .records import IdMap, action_content_hash, fingerprint, index_records, seed_facts, validate_input, prompt_json
-from .runtime import EventBuildConfig, Execution, InvalidResponse, LimitReached, PauseRequested, now, write_json
+from .runtime import (EventBuildConfig, Execution, InvalidResponse, LimitReached, PauseRequested,
+                      ProtocolAttemptsExhausted, now, write_json)
 from .schema import COLLECTION_IDS
-from .feedback import (correction_scope, correction_issues, validate_correction,
+from .feedback import (correction_scope, correction_issues, merge_correction_issues, validate_correction,
                        unresolved_report, reserved_records, clear_resolved_pending)
 from .context import context_lead_shortfall, navigation, sized_request
 from .grouping import ambiguity_groups
@@ -82,7 +83,9 @@ class Construction:
                 validator = hierarchy.expand
             try:
                 raw = self.run.infer(step_id, system, request, result, validator, attempt_group=group)
-            except InvalidResponse:
+            except InvalidResponse as exc:
+                if not records and role == 'consolidation' and isinstance(exc, ProtocolAttemptsExhausted):
+                    return self.defer_consolidation(step_id, group, result, scope['assigned'])
                 if not records:
                     raise
                 break  # Preserve adopted facts and the outstanding rejection evidence.
@@ -130,11 +133,17 @@ class Construction:
             self.run.reject_proposals(group, fingerprint(dict(task_id=step_id, response=raw)), combined['rejected'])
             fields = {k: deepcopy(v) for k, v in request.items() if k not in (
                 'role', 'identity', 'query_text', 'facts_index', 'read_limits', 'related_records', 'context_selection', 'role_evidence')}
-            fields['correction'] = dict(issues=correction_issues(combined['rejected'], allowed), allowed_records=allowed)
+            issues = combined['rejected']
+            if role == 'consolidation':
+                indexes = index_records(result)
+                projected = merge_correction_issues(issues, allowed, indexes)
+            else:
+                projected = correction_issues(issues, allowed)
+            fields['correction'] = dict(issues=projected, allowed_records=allowed)
             if role == 'consolidation':
                 scope = dict(assigned={(c, oid) for c, ids in allowed.items() for oid in ids})
                 fields['assigned'] = [reference(c, oid) for c, oid in sorted(scope['assigned'])]
-                fields['candidates'] = [dict(collection=c, record=index_records(result)[c][oid])
+                fields['candidates'] = [dict(collection=c, record=indexes[c][oid])
                                          for c, oid in sorted(scope['assigned'])]
             elif role == 'relations':
                 scope = dict(action_ids=allowed.get('actions', []), phase_ids=allowed.get('phases', []),
@@ -220,6 +229,20 @@ class Construction:
         self.run.save(task_id + '-adoption.json', dict(**record, package_fingerprint=fingerprint(result)))
         return result, record
 
+    def defer_consolidation(self, step_id, group, package, assigned):
+        """Retain all candidates and source bindings when this group has no usable response."""
+        refs = [reference(c, oid) for c, oid in sorted(assigned)]
+        receiver = Receiver(package, self.run.payload, self.ids, step_id)
+        reason = f'{step_id}: no valid consolidation response within the retry limit. Review these original candidates together.'
+        receiver.reject('consolidation_protocol', reason, refs)
+        result, report = receiver.finish()
+        attempts = self.run.state['validation_attempts'][group]
+        record = dict(task_id=step_id, role='consolidation', report=report,
+                      protocol_call_ids=[k.removeprefix('format:') for k in attempts if k.startswith('format:')])
+        self.reports.append(record)
+        self.run.save(step_id + '-adoption.json', dict(record, package_fingerprint=fingerprint(result)))
+        return result, report
+
     def save_facts(self):
         self.sync_coverage()
         path, digest = self.run.save('facts.json', self.facts)
@@ -242,12 +265,13 @@ class Construction:
 
     def extract(self, start_at=0):
         ranges = list(body_ranges(self.run.payload, self.run.config))
+        sources = {s['source_id']: s for s in self.facts['sources']}
         self.coverage = self.coverage[:start_at] + [
             {k: v for k, v in block.items() if k != 'text'} | {'status': 'not_processed'} for block in ranges[start_at:]]
         self.save_facts()
         for number, block in enumerate(ranges[start_at:], start_at):
             task_id = 'extract.' + str(number)
-            request = self.request('extraction', self.facts, body=block, sources=self.facts['sources'],
+            request = self.request('extraction', self.facts, body=block, sources=[sources[block['source_id']]],
                 **({'review_questions':self.supplement_questions} if getattr(self, 'revised', False) else {}))
             try:
                 self.facts, report = self.receive(task_id, 'extraction', self.facts, request)

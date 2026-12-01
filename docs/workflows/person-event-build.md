@@ -77,12 +77,22 @@ including the provider default for historical tasks with a missing or null
 effort. Choose a new task to change the policy. The output mode and call limits
 are configured separately.
 
-Defaults live in `EventBuildConfig`: 40 model calls, 12,288 output tokens, 160,000
-context characters, 12,000-character body batches with 400-character overlap,
-24 local reads and 48,000 cumulative read characters. A local read returns at most
-4,000 text characters; local search returns at most four snippets. Metadata also
-counts toward the cumulative read-character budget. JSON attempts are capped at
-three per semantic task, transport I/O timeout at 900 seconds, and final repair at one round.
+The regular Ark Kimi workbench preset is also available to Python callers as
+`kimi_workbench_config()`. The lower-level `EventBuildConfig()` has smaller
+limits. Both use staged Kimi reasoning, a single full-handoff pass when it
+fits, review by Phase, and external gap search off.
+
+| New task, external gap search off | Model calls | Output tokens per call | Context characters per call | Local reads / total characters |
+|---|---:|---:|---:|---:|
+| Ark Kimi workbench or `kimi_workbench_config()` | 60 | 65,536 | 240,000 | 60 / 160,000 |
+| Python `EventBuildConfig()` | 40 | 12,288 | 160,000 | 24 / 48,000 |
+
+Both presets use 12,000-character body ranges with 400-character overlap, up
+to four local search results and 4,000 characters per local read. Returned
+metadata counts toward the cumulative read budget. Each semantic task has up
+to three JSON attempts, transport I/O has a 900-second timeout, and final
+targeted repair has one round. Experiment-specific overrides are saved in
+the run configuration.
 
 These are limits, not quality targets. Character counts are not token counts.
 The context cap includes instructions, task metadata and serialized records, not just
@@ -153,6 +163,16 @@ staged effort it runs at high. Its receipt records the character count, accepted
 or rejected proposals, or the reason it was skipped. New person Event builds enable this pass by default. Clear the checkbox in the
 workbench or set `full_corpus_supplement=False` in Python to skip it. Saved tasks
 use their recorded setting. Tasks predating the option keep it disabled.
+
+Each first-pass read receives its complete body range, source metadata, and earlier
+facts selected for that passage. Independent quotations and disagreements from a new
+source remain eligible even when another document already established the fact.
+Consolidation puts the assigned accounts and their citations together. A correction
+receives the outstanding candidates, the rejection reason, and the proposed changes.
+Complete prior decisions, source passages, and field-level support remain available
+in the run records. If a group exhausts its JSON attempts, the Builder keeps the
+original candidates and their citations for review and can continue with later
+groups. The outstanding decision is recorded in the checks and yields a partial result.
 
 The full-handoff pass rereads existing material. The separate `automatic_search`
 option can append new passages. When that happens, the run retains the parent input

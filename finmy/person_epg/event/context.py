@@ -4,6 +4,7 @@ from copy import deepcopy
 from itertools import zip_longest
 
 from .context_links import review_candidates
+from .event_memory import extraction_leads, memory_directory
 from .proposals import ID_FIELDS, LIST_REFS
 from .records import index_records, prompt_json
 from .role_evidence import add_role_evidence
@@ -104,22 +105,24 @@ def task_records(role, package, fields, *, indexes=None):
         indexes = index_records(package)
     roots, supplied = [], set()
     if role == 'extraction':
-        body = fields.get('body', {})
-        evidence_ids = {e['evidence_id'] for e in package['evidence']
-            if e['sample_id'] == body.get('sample_id') and e['start'] is not None and e['end'] is not None
-            and max(e['start'], body.get('start', 0)) < min(e['end'], body.get('end', 0))}
-        text = body.get('text', '').casefold()
-        mentioned = {e['entity_id'] for e in package['entities'] if e['entity_id'] != package['person']['person_id']
-            and any(len(n.strip()) >= 3 and n.casefold() in text for n in [e['name'], *e.get('aliases', [])])}
-        for collection in ('actions', 'contexts', 'relation_candidates'):
-            for record in package[collection]:
-                refs = set(references(record))
-                if refs & ({('evidence', eid) for eid in evidence_ids} | {('entities', oid) for oid in mentioned}):
-                    roots.append((collection, record[COLLECTION_IDS[collection]]))
-        roots += [('evidence', eid) for eid in sorted(evidence_ids)]
+        leads, overlap = extraction_leads(indexes, fields.get('body', {}),
+                                          fields.get('read_limits', {}).get('retrieval_top_k', 4))
+        roots = [('evidence', eid) for eid in overlap]
+        for collection, oid in leads:
+            roots.append((collection, oid))
+            roots.extend(ref for ref in references(indexes[collection][oid]) if ref[0] == 'evidence')
     elif role == 'consolidation':
         roots = [(r['collection'], r['object_id']) for r in fields.get('assigned', [])]
         supplied = set(roots)  # Full candidate records are already in the task.
+        source_groups = []
+        for c, oid in roots:
+            by_source = {}
+            for kind, eid in references(indexes.get(c, {}).get(oid, {})):
+                if kind == 'evidence' and eid in indexes['evidence']:
+                    by_source.setdefault(indexes['evidence'][eid]['source_id'], {})[eid] = None
+            source_groups.extend(by_source.values())
+        roots = [('evidence', eid) for turn in zip_longest(*source_groups) for eid in turn if eid] + roots
+        roots.extend(ref for ref in references(fields.get('correction', {})) if ref[0] == 'evidence')
     elif role == 'organization':
         repair = fields.get('correction', {}).get('hierarchy_support')
         if repair:
@@ -143,8 +146,10 @@ def task_records(role, package, fields, *, indexes=None):
         record = indexes.get(collection, {}).get(oid)
         if not record:
             continue
-        queue.extend(references(record))
-        if collection == 'entities' or ref in supplied:
+        if role != 'extraction':
+            queue.extend(references(record))
+        if collection == 'entities' or ref in supplied or (
+                role in ('extraction', 'consolidation') and collection == 'sources'):
             continue
         view = deepcopy(record)
         if collection == 'evidence':
@@ -156,6 +161,8 @@ def task_records(role, package, fields, *, indexes=None):
     if role in ('organization', 'relations'):
         records.sort(key=lambda item: {'actions': 0, 'evidence': 1, 'stages': 2,
                                       'phases': 2, 'contexts': 3}.get(item['collection'], 2))
+    elif role == 'consolidation':
+        records.sort(key=lambda item: item['collection'] != 'evidence')
     return records
 
 
@@ -168,17 +175,34 @@ def sized_request(base, package, max_chars, reserve, *, payload=None):
     indexes = index_records(package)
     records = task_records(base['role'], package, base, indexes=indexes)
     allowance = max_chars // 4
+    local_memory = base['role'] in ('extraction', 'consolidation')
+    if local_memory:
+        refs = set(references([base.get('assigned', []), base.get('candidates', []), base.get('correction', {}), records]))
+        refs.update(references(base.get('body', {})))
+    if base['role'] == 'extraction':
+        allowance = min(allowance, 2 * base.get('read_limits', {}).get('read_chars', 8000))
+    quote_room = (min(allowance, sum(len(prompt_json(r)) + 1 for r in records if r['collection'] == 'evidence'))
+                  if base['role'] == 'consolidation' else 0)
     relation_actions = set(base.get('assigned_action_ids', []))
     leads = []
     if base['role'] == 'relations' and relation_actions and base.get('relation_discovery') and not base.get('correction'):
         top_k = base.get('read_limits', {}).get('retrieval_top_k', 4)
         leads = list(review_candidates(indexes, base['assigned_action_ids'], top_k))
     best = None
-    for preview in (160, 80, 40, 0):
-        request['facts_index'] = navigation(package, preview, base['role'], supplied, relation_actions)
+    widths = (80, 40, 0) if local_memory else (160, 80, 40, 0)
+    for preview in widths:
+        if local_memory:
+            request['facts_index'] = memory_directory(package, refs, role=base['role'], correction=bool(base.get('correction')),
+                                                      preview=preview)
+        else:
+            request['facts_index'] = navigation(package, preview, base['role'], supplied, relation_actions)
         request['related_records'] = []
         request['context_selection'] = dict(navigation_preview_chars=preview, related_available=len(records),
             related_included=0, complete_records='read_records; exact source ranges through read_sample')
+        if local_memory and not base.get('correction') and len(prompt_json(dict(task=request, read_results=[]))) + quote_room > limit:
+            local = memory_directory(package, refs, role=base['role'], correction=True, preview=preview)
+            if quote_room or len(prompt_json(dict(task={**request, 'facts_index':local}, read_results=[]))) <= limit:
+                request['facts_index'] = local
         if base['role'] == 'relations':
             request.pop('role_evidence', None)
             result = balanced_relation_request(request, indexes, records, limit, allowance, payload, leads)
@@ -192,7 +216,7 @@ def sized_request(base, package, max_chars, reserve, *, payload=None):
                     best = (omitted, deepcopy(result))
             if preview == 0:
                 return best[1] if best is not None else result
-        elif len(prompt_json(dict(task=request, read_results=[]))) <= limit:
+        elif len(prompt_json(dict(task=request, read_results=[]))) + quote_room <= limit:
             break
     used = 0
     for record in records:

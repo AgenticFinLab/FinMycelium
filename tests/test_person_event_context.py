@@ -106,3 +106,27 @@ def test_repair_identifies_already_adopted_links_at_either_end(graph):
     fields = ('relation_id', 'from_action_id', 'to_action_id', 'type', 'basis')
     assert request['facts_index']['relations'] == [{k: existing[k] for k in fields}]
     assert 'relations' not in navigation(graph, role='organization')
+
+
+def test_source_history_requires_a_matter_and_preserves_independent_passages(graph, payload):
+    facts = facts_from_graph(graph, payload)
+    original = facts['contexts'][0]
+    office = next(e for e in facts['entities'] if e['entity_id'] == 'ENTITY-OFFICE')
+    relevant = dict(original, context_id='relevant', description='The delegates requested open registration.')
+    unrelated = dict(original, context_id='unrelated', description='The archivist catalogued portraits.')
+    facts['contexts'] = [relevant, unrelated]
+    text = f"{office['name']} received the delegates' request for open registration."
+    body = dict(sample_id='new-sample', source_id='new-source', start=0, end=len(text), text=text)
+    before = deepcopy(facts)
+    req = sized_request(dict(role='extraction', body=body), facts, 90000, 4000)
+    assert req['body'] == body and facts == before
+    assert [x['record']['context_id'] for x in req['related_records'] if x['collection'] == 'contexts'] == ['relevant']
+    assert {x['context_id'] for x in req['facts_index']['contexts']} == {'relevant'}
+    assert any(x['collection']=='evidence' for x in req['related_records'])
+    assert office['entity_id'] in {e['entity_id'] for e in req['facts_index']['entities']}
+    # Overlap still finds existing records even when the current wording offers no match.
+    quote = next(e for e in facts['evidence'] if e['evidence_id'] in original['support'][0]['evidence_ids'])
+    span = dict(sample_id=quote['sample_id'], source_id=quote['source_id'], start=quote['start'],
+                end=quote['end'], text=quote['quote'])
+    same = sized_request(dict(role='extraction', body=span), facts, 90000, 4000)
+    assert {r['context_id'] for r in same['facts_index']['contexts']} == {'relevant', 'unrelated'}

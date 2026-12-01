@@ -2,6 +2,7 @@
 from copy import deepcopy
 
 from jsonschema import Draft202012Validator
+from .merge_evidence import check_reworded_fields, preserve_bindings, unchanged_survivor
 
 from .records import evidence_samples, fingerprint, ground_quote, index_records, pointer
 from .schema import COLLECTION_IDS, FACTS_SCHEMA, FACTS_VERSION, GRAPH_VERSION, schema_for
@@ -383,13 +384,13 @@ class Receiver:
             self.reject('empty_extraction', 'Explain why this body range contains no in-scope facts, or record pending work')
         return self.finish()
 
-    def decision(self, package, decision, assigned, consumed):
+    def decision(self, package, decision, assigned, consumed, *, retained=None):
         required = {'operation', 'input_refs', 'outputs', 'reason', 'evidence_ids'}
         # Some corrections echo the issue label. It is audit metadata, not a
         # fact ID or authority to widen the assigned scope; retain it in the raw
         # response while all semantic fields still pass the normal checks.
         if (not isinstance(decision, dict) or not required <= decision.keys()
-                or decision.keys() - required - {'decision_id'}):
+                or decision.keys() - required - {'decision_id', 'inherit_unchanged'}):
             raise ValueError('Decision fields differ from the contract')
         if 'decision_id' in decision and (not isinstance(decision['decision_id'], str)
                 or not decision['decision_id'].strip()):
@@ -416,6 +417,18 @@ class Receiver:
                or not isinstance(o['record'].get(COLLECTION_IDS[o['collection']]), str) for o in outputs):
             raise ValueError('Each output needs collection and record')
         output_ids = [(o['collection'], o['record'][COLLECTION_IDS[o['collection']]]) for o in outputs]
+        if 'inherit_unchanged' in decision:
+            if (decision['inherit_unchanged'] is not True or operation not in ('merge', 'keep')
+                    or len(outputs) != 1 or output_ids[0] not in inputs
+                    or any(c != output_ids[0][0] for c, _ in inputs)):
+                raise ValueError('inherit_unchanged needs one surviving keep/merge output')
+            collection, _ = output_ids[0]
+            outputs = [dict(collection=collection, record=unchanged_survivor(
+                originals, outputs[0]['record'], COLLECTION_IDS[collection], set(decision['evidence_ids'])))]
+            if retained is not None:
+                retained.append(dict(unchanged_survivor=output_ids[0][1]))
+        else:
+            outputs = deepcopy(outputs)
         names = {'entities': 'Entity', 'actions': 'Action', 'contexts': 'Context', 'relation_candidates': 'Candidate'}
         for output in outputs:
             schema = {'$defs': FACTS_SCHEMA['$defs'], '$ref': '#/$defs/' + names[output['collection']]}
@@ -457,10 +470,14 @@ class Receiver:
                 if perspectives and perspectives != {target['perspective']}:
                     raise ValueError('A Context merge must preserve the perspective of each known account')
             preserve_known_fields(originals, target, decision, package)
-            for old in originals:
-                for field in ('support', 'conflicts'):
-                    if any(item not in target.get(field, []) for item in old.get(field, [])):
-                        raise ValueError('keep/merge must preserve prior support and conflicts')
+            stated_support = decision['outputs'][0]['record'].get('support', [])
+            for ref, old in zip(refs, originals):
+                bindings = preserve_bindings(old, target)
+                if bindings:
+                    check_reworded_fields(old, target, COLLECTION_IDS[ref['collection']],
+                                          stated_support, set(decision['evidence_ids']))
+                    if retained is not None:
+                        retained.append(dict(input_ref=ref, support=bindings))
         if any(c == 'entities' and oid == package['person']['person_id'] for c, oid in inputs):
             if operation != 'keep' or (outputs and outputs[0]['record'] != originals[0]):
                 raise ValueError('Confirmed person identity is immutable')
@@ -498,13 +515,16 @@ class Receiver:
         for number, decision in enumerate(response['decisions']):
             handled = set()
             normalized, changes = normalize_conflict_targets(decision)
+            retained = []
 
             def change(package):
-                handled.update(self.decision(package, normalized, assigned, consumed))
+                handled.update(self.decision(package, normalized, assigned, consumed, retained=retained))
             refs = decision.get('input_refs', []) if isinstance(decision, dict) else []
             label = 'decision:' + str(number)
             if self.apply(label, change, refs if isinstance(refs, list) else [], proposal=decision):
                 consumed.update(handled)
+                if retained:
+                    self.report.setdefault('retained_bindings', []).append(dict(item=label, records=retained))
                 if changes:
                     self.report.setdefault('normalizations', []).append(dict(item=label, changes=changes))
         for collection, oid in sorted(assigned - consumed):

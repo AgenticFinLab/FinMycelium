@@ -2,7 +2,7 @@
 
 本目录规定 FinMycelium 如何将一个已确认的人物 Event 和冻结的资料，构建为可追溯、可检查、可恢复的单 Event 草稿。结构语义以 [person-event-structures](../person-event-structures/0-overview.md) 为依据，规范约束见其 [设计规范](../person-event-structures/7-specification.md) 与 [形式化模型](../person-event-structures/8-formal-model.md)。
 
-这里定义的是目标工程协议与实现要求。文档落盘不表示这些能力已经全部实现；当前可运行入口与操作方式见 [人物 Event 工作流](../workflows/person-event-build.md)。
+当前采用的原生构建器使用 Ark Kimi K3.1 Pro，在一次 Event 内共用一份事实记录。模型以普通模式返回约定的 JSON。逐来源抽取用 low，一次完整交接补读、归并、阶段组织、关系与背景审查及定向修正用 high。关系与背景默认按 Phase 审查，构建期联网补搜默认关闭。[构建工作流与配置](../workflows/person-event-build.md)
 
 ## 0.1 文档分工
 
@@ -22,15 +22,18 @@
 
 一次任务固定 `person_id / storyline_id / event_id`、名称与纳入/排除范围，生成一份独立的 Event 图。`storyline` 是上层目录分组，不是 Event 内的 Stage，也不作为动作图节点。
 
-上层研究计划负责人物研究与 Event 选择。公共搜索负责外部资料发现、获取、筛选、常规补搜和交接。构建器从确认的资料出发，在已选 Event 的范围内查证。任务启用证据缺口补搜时，初稿完成后统一检查冻结正文、同次检索缓存，并在仍有关键缺口时调用公共搜索。具体顺序与独立追加额度见[构建流程](3-construction-flow.md)。
+上层研究计划负责人物研究与 Event 选择。公共搜索负责外部资料发现、获取、筛选、常规补搜和交接。检索版本可独立更新，人物构建器读取已确认的身份、范围、正文及来源映射。输入字段见[任务输入与统一事实](1-input-and-facts.md)。构建器从确认的资料出发，在已选 Event 的范围内查证。任务启用证据缺口补搜时，初稿完成后统一检查冻结正文、同次检索缓存，并在仍有关键缺口时调用公共搜索。具体顺序与独立追加额度见[构建流程](3-construction-flow.md)。
 
 ```mermaid
 flowchart LR
     P["已确认 person / storyline / event"] --> I["冻结任务输入与资料"]
     S["公共搜索交接"] --> I
-    I --> F["提取与归并事实"]
-    F --> H["组织 Stage / Phase"]
-    H --> R["完善关系与上下文"]
+    I --> E["逐来源抽取 · low"]
+    E --> W["全文补读 · high，最多一次"]
+    W --> F["按来源核对候选，归并事实 · high"]
+    E -->|补读关闭或完整请求超限| F
+    F --> H["联合组织 Stage / Phase · high"]
+    H --> R["按 Phase 审查行动关系与背景 · high"]
     R --> G["组装图并检查"]
     R -.-> Q["可选：核对关键缺口，按需调用公共搜索一次"]
     Q -->|沿用首轮图| G

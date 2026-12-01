@@ -1,11 +1,12 @@
 """Consolidation protocol compatibility and provenance-based pending cleanup."""
 from copy import deepcopy
+import json
 import socket
 
 import pytest
 
 from test_person_event_contract import graph, payload, facts_from_graph
-from finmy.person_epg.event.build import Construction
+from finmy.person_epg.event.build import Construction, run_event
 from finmy.person_epg.event.feedback import clear_resolved_pending
 from finmy.person_epg.event.proposals import Receiver, reference, replace_references
 from finmy.person_epg.event.records import IdMap, fingerprint
@@ -43,6 +44,8 @@ def test_corrected_merge_clears_only_the_resolved_pending_after_id_remap(tmp_pat
         if len(calls) == 1:
             d['outputs'][0]['record']['support'] = deepcopy(facts['actions'][0]['support'])
         else:
+            assert json.loads(user)['required_field_support'] == [dict(collection='actions',
+                object_id='ACT-second-account', required_support=facts['actions'][-1]['support'][-1])]
             d['decision_id'] = 'decision:0'
         return dict(decisions=[d], evidence=[], pending=[])
     construction = Construction(Execution(tmp_path, payload, EventBuildConfig(), model))
@@ -57,6 +60,38 @@ def test_corrected_merge_clears_only_the_resolved_pending_after_id_remap(tmp_pat
     assert construction.reports[0]['report']['rejected'][0]['refs'] == original['input_refs']
     assert construction.reports[0]['resolutions']
     assert result['lineage'][-1]['input_refs'] == original['input_refs']
+
+
+def test_exhausted_merge_group_continues_to_phase_review_and_replays(tmp_path, payload, monkeypatch):
+    from finmy.person_epg.event import build
+    from test_person_event_pipeline import SyntheticEventModel
+
+    monkeypatch.setattr(build, 'ambiguity_groups', lambda facts: [
+        [('actions', row['action_id']) for row in facts['actions'][:2]]])
+    fixture = SyntheticEventModel()
+    requests = []
+    def model(system, user, name):
+        if name == 'consolidate.0':
+            requests.append(json.loads(user))
+            return '{"decisions":[]],"evidence":[],"pending":[]}'
+        return fixture(system, user, name)
+
+    state = run_event(payload, tmp_path, {'max_json_attempts': 2}, model=model)
+    assert state['execution_status'] == 'finished' and state['result_status'] == 'partial'
+    assert len(requests) == 2 and 'Previous JSON near the error' in requests[1]['validation_error']
+    assert '"decisions":[]]' in requests[1]['validation_error']
+    refs = requests[0]['task']['assigned']
+    facts = json.loads((tmp_path / state['facts']).read_text())
+    assert {r['object_id'] for r in refs} <= {a['action_id'] for a in facts['actions']}
+    assert [p['refs'] for p in facts['pending']] == [refs]
+    checks = json.loads((tmp_path / state['checks']).read_text())
+    group = next(r for r in checks['unresolved_tasks'] if r['task_id'] == 'consolidate.0')
+    assert group['report']['rejected'][0]['item'] == 'consolidation_protocol'
+    assert group['protocol_call_ids'] == [c['call_id'] for c in state['calls'] if c['task_id'] == 'consolidate.0']
+    assert any(c['task_id'].startswith('relate.') for c in state['calls'])
+    resumed = run_event(payload, tmp_path, model=lambda *args: pytest.fail('Unexpected new call'), resume=True)
+    assert resumed['facts_sha256'] == state['facts_sha256']
+    assert resumed['graph_sha256'] == state['graph_sha256'] and resumed['calls'] == state['calls']
 
 
 @pytest.mark.parametrize('extra', [dict(decision_id=''), dict(decision_id=1), dict(decision_id={'override': True}),
@@ -144,3 +179,103 @@ def test_normalization_does_not_guess_other_targets_or_accept_missing_evidence(g
     _, report = Receiver(facts, payload, IdMap(), 'invalid-conflict').consolidate(
         dict(decisions=[decision], evidence=[], pending=[]), assigned)
     assert report['rejected'] and not report.get('normalizations')
+
+
+def test_compact_merge_inherits_the_unchanged_claim_and_keeps_its_provenance(graph, payload):
+    facts, decision = duplicate(graph, payload)
+    expected = decision['outputs'][0]['record']
+    key = expected['action_id']
+    decision.update(inherit_unchanged=True, outputs=[dict(collection='actions', record={'action_id':key})])
+    assigned = {('actions', r['object_id']) for r in decision['input_refs']}
+    response = dict(decisions=[decision], evidence=[], pending=[])
+    before = deepcopy(response)
+    result, report = Receiver(facts, payload, IdMap(), 'compact').consolidate(response, assigned)
+    assert not report['rejected'] and response == before
+    assert next(a for a in result['actions'] if a['action_id'] == key) == expected
+    assert report['retained_bindings'][0]['records'][0] == {'unchanged_survivor':key}
+    # A changed assertion needs an explicit binding even when both accounts cite the same passage.
+    facts['actions'][-1]['description'] = 'An institution expected to carry out the proposal.'
+    _, report = Receiver(facts, payload, IdMap(), 'changed').consolidate(response, assigned)
+    assert report['rejected']
+    decision['outputs'][0]['record']['description'] = 'A new unsupported claim.'
+    _, report = Receiver(facts, payload, IdMap(), 'edit').consolidate(response, assigned)
+    assert any('original surviving assertion' in r['reason'] for r in report['rejected'])
+
+
+def test_rebound_description_only_inherits_identical_fields_in_the_same_frame(graph, payload):
+    facts, decision = duplicate(graph, payload)
+    other = facts['actions'][-1]
+    other['description'] = 'Another account of the same action.'
+    actor_support = dict(target='/actor', mode='A', evidence_ids=['EV-1'], reason='Independent identification.')
+    other['support'].append(actor_support)
+    gap = dict(target='/time', reason='The other account leaves the exact hour open.')
+    other['gaps'] = [gap]
+    key = facts['actions'][0]['action_id']
+    decision.update(inherit_unchanged=True, evidence_ids=['EV-1'], outputs=[dict(collection='actions',
+        record=dict(action_id=key, support=[s for s in other['support'] if s['target']=='/description']))])
+    assigned = {('actions', r['object_id']) for r in decision['input_refs']}
+    response = dict(decisions=[decision], evidence=[], pending=[])
+    result, report = Receiver(facts, payload, IdMap(), 'fields').consolidate(response, assigned)
+    assert not report['rejected']
+    saved = next(a for a in result['actions'] if a['action_id'] == key)
+    assert actor_support in saved['support'] and gap in saved['gaps']
+    other['actor'] = dict(other['actor'], capacity='delegated')
+    _, report = Receiver(facts, payload, IdMap(), 'other-actor').consolidate(response, assigned)
+    assert report['rejected']
+
+
+def test_grouped_direct_citations_keep_field_mode_and_original_reason(graph, payload):
+    facts, decision = duplicate(graph, payload)
+    extra = facts['actions'][-1]['support'][-1]
+    extra['reason'] = 'This speaker independently described the same action.'
+    original = deepcopy(extra)
+    target = decision['outputs'][0]['record']
+    prior = next(s for s in target['support'] if s['target']=='/description' and s['evidence_ids']!=extra['evidence_ids'])
+    target['support'] = [s for s in target['support'] if s['target']!='/description']
+    combined = dict(target='/description', mode='A', evidence_ids=prior['evidence_ids']+extra['evidence_ids'])
+    target['support'].append(combined)
+    assigned = {('actions', r['object_id']) for r in decision['input_refs']}
+    response = dict(decisions=[decision], evidence=[], pending=[])
+    result, report = Receiver(facts, payload, IdMap(), 'grouped').consolidate(response, assigned)
+    assert not report['rejected'] and report['retained_bindings']
+    result_action = next(a for a in result['actions'] if a['action_id']==target['action_id'])
+    assert original in result_action['support'] and prior in result_action['support']
+    old_description = target['description']
+    target['description'] = 'The speaker actually completed the transaction.'
+    _, report = Receiver(facts, payload, IdMap(), 'reworded').consolidate(response, assigned)
+    assert any('explicit decision citation' in r['reason'] for r in report['rejected'])
+    target['description'] = old_description
+    combined['mode'] = 'I'
+    combined['reason'] = 'A materially different inference.'
+    _, report = Receiver(facts, payload, IdMap(), 'mode').consolidate(response, assigned)
+    assert report['rejected']
+
+
+def test_local_merge_correction_keeps_only_open_group_and_its_source_material(tmp_path, graph, payload):
+    facts, decision = duplicate(graph, payload)
+    first = facts['actions'][0]
+    neighbor = reference('actions', facts['actions'][1]['action_id'])
+    refs = decision['input_refs']
+    requests = []
+    def model(system, user, name):
+        import json
+        requests.append(json.loads(user)['task'])
+        current = deepcopy(decision)
+        if len(requests) == 1:
+            current['outputs'][0]['record']['support'] = deepcopy(first['support'])
+            return dict(decisions=[current, dict(operation='keep', input_refs=[neighbor], outputs=[],
+                        reason='Separate action.', evidence_ids=[])], evidence=[], pending=[])
+        return dict(decisions=[current], evidence=[], pending=[])
+    construction = Construction(Execution(tmp_path, payload, EventBuildConfig(), model))
+    construction.facts = facts
+    assigned = {('actions', r['object_id']) for r in [*refs, neighbor]}
+    _, report = construction.receive('consolidate.0', 'consolidation', facts,
+        construction.request('consolidation', facts, assigned=[*refs, neighbor]), assigned=assigned)
+    assert len(requests)==2 and not report['pending']
+    retry = requests[-1]
+    assert retry['assigned'] == sorted(refs, key=lambda r:r['object_id'])
+    assert neighbor['object_id'] not in {r['action_id'] for r in retry['facts_index']['actions']}
+    [issue] = retry['correction']['issues']
+    assert issue['previous_decision']['operation']=='merge' and 'EV-1' in issue['reason']
+    assert {'EV-1', 'EV-3'} <= {r['record']['evidence_id'] for r in retry['related_records'] if r['collection']=='evidence'}
+    assert construction.reports[0]['report']['rejected'][0]['proposal']['outputs']

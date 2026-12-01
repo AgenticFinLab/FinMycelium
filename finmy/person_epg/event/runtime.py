@@ -96,6 +96,10 @@ class InvalidResponse(ValueError):
     pass
 
 
+class ProtocolAttemptsExhausted(InvalidResponse):
+    """The responses for this task have spent its persisted validation allowance."""
+
+
 def now():
     return datetime.now(timezone.utc).isoformat()
 
@@ -390,12 +394,21 @@ class Execution:
         task = self.state['tasks'].setdefault(key, dict(invalid_attempts=0, read_results=[], read_requests=[]))
         corpus = Corpus(self.payload, package, self.config)
         effort = person_build_request_effort(self.config.reasoning_effort, request.get('role') or task_id)
+        exhaustion_error = ProtocolAttemptsExhausted if request.get('role') == 'consolidation' else InvalidResponse
         while len(budget) < self.config.max_json_attempts:
             self.check_pause()
             user = dict(task=request, read_results=task['read_results'])
             if task.get('validation_error'):
                 user['validation_error'] = task['validation_error']
             user_text = prompt_json(user)
+            if request.get('role') == 'consolidation' and request.get('correction'):
+                from .feedback import missing_merge_support
+                bindings = missing_merge_support(request)
+                if bindings:
+                    annotated = dict(user, required_field_support=bindings)
+                    text = prompt_json(annotated)
+                    if len(system) + len(text) <= self.config.max_context_chars:
+                        user, user_text = annotated, text
             if len(system) + len(user_text) > self.config.max_context_chars:
                 raise LimitReached('model_context_chars')
             if len(self.state['calls']) >= self.config.max_calls:
@@ -476,8 +489,15 @@ class Execution:
                 call['status'] = 'invalid_output'
                 task['invalid_attempts'] += 1
                 task['validation_error'] = str(exc)[:1600]
+                if isinstance(exc, json.JSONDecodeError):
+                    start = max(0, exc.pos - 72)
+                    excerpt = exc.doc[start:exc.pos + 72]
+                    task['validation_error'] += (f' Previous JSON near the error (offset {exc.pos - start} '
+                                                 f'in this excerpt): {excerpt!r}. Return the complete corrected object.')
                 budget['format:' + call_id] = dict(kind='protocol', message=task['validation_error'])
-                if single_response or len(budget) >= self.config.max_json_attempts:
+                if len(budget) >= self.config.max_json_attempts:
+                    raise exhaustion_error(task['validation_error']) from exc
+                if single_response:
                     raise InvalidResponse(task['validation_error']) from exc
             except BaseException as exc:
                 call.update(status='interrupted' if isinstance(exc, (KeyboardInterrupt, SystemExit)) else 'transport_error',
@@ -491,4 +511,4 @@ class Execution:
                 call.update(duration_seconds=round(time.monotonic() - started, 3), usage=usage,
                             usage_status='reported' if usage is not None else 'unknown')
                 self.persist()
-        raise InvalidResponse('JSON attempts exhausted for this semantic task; inspect the saved responses')
+        raise exhaustion_error('JSON attempts exhausted for this semantic task; inspect the saved responses')

@@ -194,8 +194,11 @@ claims. Quote only this body range or explicit read results; first extraction mu
 not skip provided text in favor of retrieved snippets. Preserve distinct
 supported acts instead of compressing a process into a single summary. Existing entity
 IDs are canonical; reuse them and add evidenced aliases without changing name/type.
-If this batch adds a new passage for a previously indexed Context, preserve the claim and its
-new field-specific support as a candidate with a fresh temporary ID for consolidation.
+Read this source independently even when an earlier record describes a similar matter.
+The directory and related records are selected history for this Event. When this source adds
+an independent quotation, attribution, time bound or disagreement for an existing Action,
+Context or relation candidate, keep the new field-specific evidence in a candidate with a
+fresh temporary ID for consolidation. A missing history entry carries no implication about the passage.
 
 First retain every distinct, supported focal-person act in this passage, including decisions, authorizations
 and communication. Before returning the same response, reread the passage for what would be lost from
@@ -225,6 +228,17 @@ individual support; exclude 1->0 (or Action->supported Context); pending 1->0 ke
 the unresolved candidate. Preserve all previous support and competing claims in
 keep/merge. No source or scope changes. Do not copy every old quote indiscriminately
 to each split child. Report ambiguous remappings instead of inventing multiple edges.
+For an unchanged keep, return outputs:[].
+When a merge retains one input statement verbatim, you may set inherit_unchanged:true and
+return its surviving ID with only additional support, gaps or conflicts in the output record.
+The receiver retains the unchanged assertion and its annotations. For a differently worded
+account, explicitly cite its /description support in the output and its original evidence in
+decision.evidence_ids. The receiver can then retain identical fields in the same actor, matter,
+perspective and time frame. Otherwise bind each source to its fields or keep separate accounts.
+Preserve conflicts and qualifications. Direct citations with the same target and mode may list several
+evidence IDs. Changed assertions need a full output and explicit field evidence.
+When correcting a rejected decision use correction.issues and the assigned originals;
+previous_decision.changes describes the rejected output relative to its surviving input.
 The assigned group is a review shortlist, not a claim that its members are identical.
 For Context, compare the actual claim, applicable time, perspective and quoted passages. Merge accounts
 of the same fact and keep the evidence for each field. A single direct source can suffice. Reprints of

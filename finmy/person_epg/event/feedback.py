@@ -1,6 +1,7 @@
 """Small, deterministic scopes for repairing rejected fact operations."""
 from copy import deepcopy
 
+from .merge_evidence import missing_support_message
 from .proposals import FIELDS, replace_references, validate_envelope
 from .records import fingerprint
 from .schema import COLLECTION_IDS
@@ -43,7 +44,7 @@ def correction_scope(role, report, package, handled=frozenset()):
             for ref in issue['refs']:
                 if isinstance(ref, dict) and ref.get('collection') in FIELDS['extraction']:
                     collection, oid = ref['collection'], ref.get('object_id')
-                    if (collection, oid) not in handled and any(r[COLLECTION_IDS[collection]] == oid for r in package[collection]):
+                    if isinstance(oid, str) and (collection, oid) not in handled and any(r[COLLECTION_IDS[collection]] == oid for r in package[collection]):
                         allowed.setdefault(collection, set()).add(oid)
     elif role == 'relations':
         for issue in report['rejected']:
@@ -69,6 +70,62 @@ def correction_issues(issues, allowed):
                 and isinstance(item.get('record'), dict) and item['record'].get(COLLECTION_IDS.get(item.get('collection')))
                 in allowed.get(item.get('collection'), [])]
     return projected
+
+
+def merge_correction_issues(issues, allowed, indexes):
+    """Give the remaining group its latest failures and proposed differences; the receipt keeps complete proposals."""
+    permitted = {(c, oid) for c, ids in allowed.items() for oid in ids}
+    result, seen, explained = [], set(), set()
+    for issue in reversed(issues):
+        scoped = [r for r in issue.get('refs', []) if isinstance(r, dict)
+                  and isinstance(r.get('collection'), str) and isinstance(r.get('object_id'), str)
+                  and (r['collection'], r['object_id']) in permitted]
+        refs = {(r['collection'], r['object_id']) for r in scoped}
+        if not refs or issue['item'] == 'unhandled_candidate':
+            continue
+        key = (frozenset(refs), issue['reason'])
+        if key in seen:
+            continue
+        seen.add(key)
+        explained.update(refs)
+        entry = {k: deepcopy(v) for k, v in issue.items() if k not in ('proposal', 'refs')}
+        entry['refs'] = scoped
+        proposal = issue.get('proposal')
+        if isinstance(proposal, dict):
+            changes = []
+            for out in proposal.get('outputs', []) if isinstance(proposal.get('outputs'), list) else []:
+                if not isinstance(out, dict) or not isinstance(out.get('record'), dict):
+                    continue
+                c, record = out.get('collection'), out['record']
+                if not isinstance(c, str) or c not in COLLECTION_IDS:
+                    continue
+                oid = record.get(COLLECTION_IDS[c])
+                previous = indexes[c].get(oid, {}) if isinstance(oid, str) else {}
+                changes.append(dict(collection=c, object_id=oid, fields={
+                    k: v for k, v in record.items() if k not in previous or previous[k] != v}))
+            entry['previous_decision'] = dict(operation=proposal.get('operation'), reason=proposal.get('reason'),
+                                              evidence_ids=proposal.get('evidence_ids', []), changes=changes)
+        result.append(entry)
+    result.reverse()
+    for c, oid in sorted(permitted - explained):
+        result.append(dict(item='unhandled_candidate', refs=[dict(collection=c, object_id=oid, field='')],
+                           reason='This candidate still needs a decision.'))
+    return result
+
+
+def missing_merge_support(request):
+    """Identify the original field citations named by a rejected merge."""
+    issues = request.get('correction', {}).get('issues', [])
+    missing = {(ref['collection'], ref['object_id'], issue['reason'])
+               for issue in issues for ref in issue['refs']}
+    result = []
+    for candidate in request.get('candidates', []):
+        collection, record = candidate['collection'], candidate['record']
+        oid = record[COLLECTION_IDS[collection]]
+        for support in record.get('support', []):
+            if (collection, oid, missing_support_message(support)) in missing:
+                result.append(dict(collection=collection, object_id=oid, required_support=support))
+    return result
 
 
 def validate_correction(role, value, allowed):
