@@ -48,4 +48,6 @@
 
 两组完整构建均已生成图和 Gantt，结构检查均为 0 个错误。Phase 组的 9 条未决任务记录来自 3 个归并批次及修正尝试。容量组的 13 条涉及 4 个归并批次和 1 个逐来源批次。归并时未完整保留已有依据或分歧是共同问题，容量组另有试图覆盖已有 Evidence 的提案。两组的交付状态均为 `partial`。基线图采用其离线收尾后的 `draft` 版本，计时止于模型构建结束。本实验只涉及一条人物事件线。
 
+12 月 1 日使用同一交接输入和按 Phase 配置，另行实测事件内记忆与归并修正。完整对照、恢复记录和本期采用的版本见[人物构建实验时间线](person-build-timeline.md)。
+
 本地实验索引为 `goldman-context-discovery-full-build-20261130`（完整构建）及 `goldman-action-context-phase-comparison-20261130`（联合审查回放）。完整构建的 Builder 代码指纹为 `f842a03fbdb7eb03197e042f23578bb8cf72f0237499031e50c0951936f419a9`。持有运行记录时，可按组别 `by-phase`、`capacity` 查看 `state.json` 指向的最终图、检查及逐次调用。 [本次完整构建使用的实现](https://github.com/AgenticFinLab/FinMycelium/commit/c9bc57d97d8bf9ab1ead2724e82379689828db55)
