@@ -3,7 +3,7 @@
 import copy
 import os
 import sys
-from datetime import datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -14,9 +14,10 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from finmy.builder.event_time import parse_event_time
 from finmy.workbench.domain import (
     FIELDS, LANGUAGES, RELATIONS, TABLE_LABELS,
-    date_bounds, digest, display_name, editable_fields, encoded, export_table,
+    digest, display_name, editable_fields, encoded, export_table,
     extract_text, graph_from_bytes, read_matrix, read_table, unwrap,
 )
 from finmy.workbench.ui import heading, apply_style, status as show_status, table_status, stats, step_strip, empty, keep_ui_state, local_timestamp
@@ -307,40 +308,43 @@ def review_form(store, eid, kind):
 
 
 def timeline(graph):
-    rows, missing = [], 0
+    rows, missing = [], []
     for stage in graph["stages"]:
         for node, category in [(stage, "阶段")] + [(ep, "情节") for ep in stage["episodes"]]:
-            start, end = str(unwrap(node.get("start_time"))), str(unwrap(node.get("end_time")))
-            try:
-                a = date_bounds(start[:10] if "T" in start or " " in start else start)
-                b = date_bounds(end[:10] if "T" in end or " " in end else end)
-            except (ValueError, TypeError):
-                a = b = None
-            if not a or not b or a[0] > b[1]:
-                missing += 1
-                continue
-            try:
-                lo, hi = datetime.combine(a[0], datetime.min.time()), datetime.combine(b[1] + timedelta(days=1), datetime.min.time())
-            except OverflowError:
-                missing += 1
-                continue
+            start = parse_event_time(node.get("start_time"))
+            end = parse_event_time(node.get("end_time"))
             identity = node.get("stage_id", node.get("episode_id", ""))
-            rows.append({"name": f"{identity} · {unwrap(node.get('name'))}", "start": lo, "end": hi, "kind": category, "date": f"{start} → {end}"})
+            name = f"{identity} · {unwrap(node.get('name'))}"
+            if (not start and not end) or (start and end and start.first > end.last):
+                missing.append(name)
+                continue
+            label = f"{start.label if start else 'Unknown'} → {end.label if end else 'Unknown'}"
+            rows.append({"name": name, "start": start, "end": end, "kind": category, "date": label})
+    if missing:
+        st.caption("时间待核对 · " + "、".join(missing))
     if not rows:
         st.info("暂无可绘制的时间区间")
         return
     fig = go.Figure()
     for kind, color in [("阶段", "#198376"), ("情节", "#5d86ad")]:
-        selected = [r for r in rows if r["kind"] == kind]
-        fig.add_trace(go.Bar(name=kind, y=[r["name"] for r in selected], base=[r["start"].isoformat() for r in selected],
-                             x=[(r["end"] - r["start"]).total_seconds() * 1000 for r in selected], orientation="h", marker_color=color,
-                             customdata=[r["date"] for r in selected], hovertemplate="%{y}<br>%{customdata}<extra></extra>"))
+        selected = [r for r in rows if r["kind"] == kind and r["start"] and r["end"]]
+        fig.add_trace(go.Bar(name=kind, y=[r["name"] for r in selected], base=[r["start"].first.isoformat() for r in selected],
+                             x=[max(1, (r["end"].last - r["start"].first) // timedelta(milliseconds=1)) for r in selected],
+                             orientation="h", marker_color=color, customdata=[r["date"] for r in selected],
+                             hovertemplate="%{y}<br>%{customdata}<extra></extra>"))
+        single = [r for r in rows if r["kind"] == kind and (not r["start"] or not r["end"])]
+        if single:
+            fig.add_trace(go.Scatter(mode="markers", showlegend=False, marker_color=color,
+                                     y=[r["name"] for r in single],
+                                     x=[r["start"].first if r["start"] else r["end"].gantt_end for r in single],
+                                     customdata=[r["date"] for r in single],
+                                     hovertemplate="%{y}<br>%{customdata}<extra></extra>"))
     fig.update_layout(height=max(260, min(900, 90 + len(rows) * 38)), margin=dict(l=0, r=10, t=25, b=15),
                       paper_bgcolor="white", plot_bgcolor="white", font=dict(family="Arial", size=12), barmode="overlay",
                       legend=dict(orientation="h", y=1.12), xaxis=dict(type="date", gridcolor="#edf0f2"),
                       yaxis=dict(autorange="reversed", categoryorder="array", categoryarray=[r["name"] for r in rows]))
     st.plotly_chart(fig, width="stretch", config={"displaylogo": False})
-    st.caption(f"按原始时间精度显示区间 · {missing} 项时间缺失或不可解析")
+    st.caption("标签保留原始时间精度；只有一个已知端点时显示为点。")
 
 
 def graph_panel(store, eid):

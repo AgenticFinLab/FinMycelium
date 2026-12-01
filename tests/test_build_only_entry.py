@@ -64,6 +64,28 @@ class BuildOnlyEntryTest(unittest.TestCase):
             self.assertFalse((self.root / kind).exists())
         self.openai.assert_not_called()
 
+    def test_both_builders_save_normalized_times_and_original_quotes(self):
+        expression = "first quarter of 2001"
+        quote = "The process began in the first quarter of 2001."
+        start = {"value": expression, "evidence_source_contents": [quote], "reasons": []}
+        for kind in ("agent", "sparse"):
+            with self.subTest(kind=kind):
+                values = responses()
+                for skeleton in values[:2]:
+                    stage = skeleton["stages"][0]
+                    stage["start_time"] = copy.deepcopy(start)
+                    stage["episodes"][0]["start_time"] = copy.deepcopy(start)
+                values[4]["start_time"] = copy.deepcopy(start)
+                self.set_responses(values)
+                main(["--config", self.config_path(kind), "--input", str(INPUT), "--execute"])
+                directory = next((self.root / kind).iterdir())
+                stage = json.loads((directory / "FinalEventCascade.json").read_text())["stages"][0]
+                for node in (stage, stage["episodes"][0]):
+                    self.assertEqual(node["start_time"]["value"], "2001-Q1")
+                    self.assertEqual(node["start_time"]["evidence_source_contents"], [quote])
+                self.assertEqual(self.create.call_count, 11)
+                self.assertEqual(replay(directory)["status"], "replay_pass")
+
     def test_both_builders_execute_and_replay(self):
         for kind in ("agent", "sparse"):
             self.set_responses()
