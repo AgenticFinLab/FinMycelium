@@ -77,24 +77,20 @@ fill, border and position.
 
 | Scope on this page | How to recognize it | What the graph records |
 | --- | --- | --- |
-| Phase-wide | Blue card with a solid top rule. On a single-Action page, an inherited condition or constraint sits above the Action and carries the label **Phase-wide**. | The Phase records the reference. Its typed branches show which Actions inherit that condition or constraint. |
-| Action-linked | Cream card beside its Action or Actions | An Action explicitly cites this Context, for example as a condition, trigger, constraint or result. Conditions usually sit above the Action and results below. |
-| Reference only | Gray card with a dashed outline in **Additional context** | The page includes this background for reference, for example through a matching date or shared passage. It has no recorded Phase or Action link on this page. |
+| Action-linked | Cream card with a solid outline | At least one Action on this page explicitly cites the Context or inherits a Phase condition or constraint. |
+| Reference only | Gray card with a dashed outline | No Action on this page has such a link. A recorded Phase result still has a Phase → Context arrow. Background placed by date or shared passage appears in **Additional context**. |
 
-A Context cited by several Actions appears once with its recorded connections.
-If the Phase also cites it, its card uses the Phase-wide styling and its details show
-**Phase-wide and action-linked**. Scope is local to each page. Background
-without a Phase can be read on the event background page.
+A Phase with two or more Actions and at least one baseline Context has a
+**Shared phase context** section, even if it contains a single Context card.
+With one Action, read its conditions and constraints above the Action and its
+results below. A Context appears once per page and keeps all its recorded uses.
 
-Select a shared card to highlight all Actions that inherit at least one of its
-Phase references. The inspector lists the highlighted Actions, confirmed
-exceptions and unresolved cases. A multi-Action Phase has a **Shared phase context**
-band. Follow the ochre dashed branches marked **condition · Phase-wide** or
-**constraint · Phase-wide** to see the effective scope of each use. Open a branch
-or its label to inspect the original qualification, evidence and any matching
-explicit Action reference. A shared card lists the people or organizations it mentions
-under **Entities mentioned**. Focus one of those entities to see its mention
-line. Closing the details or changing Phase clears the scope highlight.
+Select a Context to highlight Actions that cite it directly or inherit it.
+Follow a **condition** or **constraint** branch to inspect the original Phase
+reference, its evidence and any matching explicit Action reference. The
+inspector lists inherited uses, exclusions and unresolved cases separately.
+For a baseline Context, focus an entity under **Entities mentioned** to see
+its mention line. Closing the details or switching Phase clears the highlight.
 
 The **Context category (left stripe)** key appears beside **Context scope** on
 pages with a categorized Context. Its three labeled stripes stay at a fixed size
@@ -106,8 +102,8 @@ category beside its ID. **Retrospective** identifies a
 For `condition`, `trigger` and `constraint`, follow the arrow from the Context
 to the Action. For `result`, follow it from the Action to the Context.
 A `participation` arrow runs from the recorded participant to the Action
-and displays the recorded role when available. A Phase-wide participation
-uses a Phase card in the shared section. A trigger or result recorded for the
+and displays the recorded role when available. Participation recorded for a
+Phase points to the Phase card. A trigger or result recorded for the
 whole Phase also uses the Phase endpoint. A `knowledge-source` arrow runs from
 the information to its recorded recipient. Each reference retains its scope,
 qualifications and evidence. Open **Recorded uses** on the Context to inspect

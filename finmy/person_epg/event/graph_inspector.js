@@ -41,7 +41,7 @@ for (const [items, key, field] of [[graph.phases, 'phase_id', 'baseline_context_
     contextUses.get(ref.context_id).push({owner: item[key], path: '/' + field + '/' + i, ref});
   }
 }
-const scopeNames = {shared: 'Phase-wide', action: 'Action-linked', reference: 'Reference only'};
+const scopeNames = {action: 'Action-linked', reference: 'Reference only'};
 let contextScopes = new Map();
 function contextScopesOn(page) {
   const actions = new Set(page.cards.filter(card => card.kind === 'action').map(card => card.id));
@@ -50,10 +50,10 @@ function contextScopesOn(page) {
     if (card.kind !== 'context') continue;
     const uses = contextUses.get(card.id) || [];
     const coverage = card.baseline_coverage;
-    const linked = uses.some(use => actions.has(use.owner));
-    const kind = coverage ? 'shared' : linked ? 'action' : 'reference';
-    scopes.set(card.id, {kind, coverage, label: coverage && linked ? 'Phase-wide and action-linked' : scopeNames[kind],
-      members: coverage ? new Set(coverage.applies) : null});
+    const members = new Set(coverage?.applies);
+    for (const {owner} of uses) if (actions.has(owner)) members.add(owner);
+    const kind = members.size ? 'action' : 'reference';
+    scopes.set(card.id, {kind, coverage, label: scopeNames[kind], members});
   }
   return scopes;
 }
@@ -265,12 +265,9 @@ function renderInspection() {
       if (scope) panel.append(el('p', 'Scope on this page · ' + scope.label, 'inspection-meta'));
       const coverage = scope?.coverage;
       if (coverage) {
-        const {applies, excluded, unresolved} = coverage, total = applies.length + excluded.length + unresolved.length;
-        const summary = total ? 'Applies by default to ' + applies.length + ' of ' + total +
-          (total === 1 ? ' Action in ' : ' Actions in ') + phaseLabel(view.pages[current]) + '.' :
-          'No Actions are recorded in this phase.';
-        panel.append(el('p', summary, 'field-note scope-summary'));
-        for (const [label, ids] of [['Highlighted', applies], ['Excluded', excluded], ['Scope unresolved', unresolved]]) {
+        const {applies, excluded, unresolved} = coverage;
+        panel.append(el('p', 'Recorded on ' + phaseLabel(view.pages[current]) + '.', 'field-note scope-summary'));
+        for (const [label, ids] of [['Inherited by', applies], ['Excluded', excluded], ['Scope unresolved', unresolved]]) {
           if (ids.length) panel.append(el('p', label + ' · ' + ids.map(alias).join(', '), 'inspection-meta'));
         }
         const mentioned = (record.entity_refs || []).filter(eid => objects.has(eid));

@@ -478,6 +478,10 @@ def test_shared_context_coverage_applies_exclusions_per_reference(graph):
                           ('/baseline_context_refs/1', 'ACTION-2')}
     ref['gaps'] = [dict(target='/relation_type', reason='The use is disputed.')]
     assert branches() == {('/baseline_context_refs/1', 'ACTION-1'), ('/baseline_context_refs/1', 'ACTION-2')}
+    # A separate Phase result cannot make the disputed condition apply to an Action.
+    graph['phases'][0]['baseline_context_refs'][1].update(relation_type='result')
+    assert coverage() == dict(applies=[], excluded=[], unresolved=['ACTION-1', 'ACTION-2'])
+    assert not branches()
 
 
 @pytest.mark.skipif(not os.getenv('FINMY_TEST_CHROMIUM'), reason='Set FINMY_TEST_CHROMIUM for the offline viewport check')
@@ -490,6 +494,8 @@ def test_inherited_condition_branches_and_single_action_inspection(tmp_path):
     for phase, cid in zip(graph['phases'], ['terms', 'briefing']):
         phase.setdefault('baseline_context_refs', []).append(dict(
             context_id=cid, context_ref_id=phase['phase_id'] + '-condition', relation_type='condition'))
+    graph['phases'][1]['baseline_context_refs'].append(
+        dict(context_id='report', context_ref_id='phase-result', relation_type='result'))
     path = tmp_path / 'scoped.html'
     path.write_text(render_graph_html(graph))
     with sync_playwright() as engine:
@@ -498,19 +504,31 @@ def test_inherited_condition_branches_and_single_action_inspection(tmp_path):
         page.goto(path.as_uri())
         label = page.locator('#links .edge-label[data-phase-ref]')
         branches = page.locator('#links .edge-layer .edge-line[data-phase-ref]')
-        assert label.all_text_contents() == ['condition · Phase-wide'] and branches.count() == 2
+        assert label.all_text_contents() == ['condition'] and branches.count() == 2
         assert page.locator('.section.shared-context').count() == 1
         page.locator('#picker').select_option('2')
-        assert label.all_text_contents() == ['condition · Phase-wide'] and branches.count() == 1
+        assert label.all_text_contents() == ['condition'] and branches.count() == 1
         assert page.locator('.section.shared-context').count() == 0
-        assert page.locator('.context[data-id="briefing"]').get_by_text('Phase-wide', exact=True).is_visible()
+        assert 'Phase-wide' not in page.locator('body').inner_text()
+        assert page.locator('.context[data-id="briefing"]').get_attribute('data-scope') == 'action'
+        report = page.locator('.context[data-id="report"]')
+        assert report.get_attribute('data-scope') == 'reference'
+        report.click()
+        assert page.locator('.action.scope-member').count() == 0
+        assert page.locator('.scope-summary').inner_text() == 'Recorded on Phase 2.'
+        page.keyboard.press('Escape')
+        result = page.get_by_role('button', name='P02 · result · C04', exact=True)
+        result.focus()
+        result.press('Enter')
+        assert page.evaluate('() => [selection.id, selection.field]') == ['P2', '/baseline_context_refs/1']
+        page.keyboard.press('Escape')
         page.locator('#plus').click()
         assert page.evaluate("""() => {
             const branch = drawnEdges.find(item => item.edge.inherited);
             const [x,y,w] = linkBox(cards.get(branch.edge.to_key)), [endX,endY] = branch.points.at(-1);
             return endY === y && endX > x && endX < x + w && endX !== x + w / 2;
         }""")
-        hit = page.get_by_role('button', name='C02 · condition · Phase-wide · A03', exact=True)
+        hit = page.get_by_role('button', name='C02 · condition · A03', exact=True)
         hit.focus()
         page.keyboard.press('Enter')
         assert page.locator('#inspection').get_by_text('Context reference', exact=True).is_visible()
@@ -550,7 +568,7 @@ def test_context_categories_and_reference_details_in_browser(tmp_path):
             colors.add(color)
         assert len(colors) == 3
         key = page.locator('.scope-key')
-        assert key.locator('.scope-item').all_text_contents() == ['Phase-wide', 'Action-linked', 'Reference only']
+        assert key.locator('.scope-item').all_text_contents() == ['Action-linked', 'Reference only']
         key_height = key.locator('.scope-swatch').first.bounding_box()['height']
         stripe_height = categories.locator('.category-swatch').first.bounding_box()['height']
         page.locator('#plus').click()
@@ -560,7 +578,7 @@ def test_context_categories_and_reference_details_in_browser(tmp_path):
         assert 'highlight' in page.locator('.section.shared-context .context-note').inner_text()
         assert page.locator('.section.additional-context h3').inner_text().startswith('Additional context')
         colored_cards = []
-        for cid, kind, border in [('roles', 'shared', 'solid'), ('terms', 'action', 'solid'), ('report', 'reference', 'dashed')]:
+        for cid, kind, border in [('roles', 'action', 'solid'), ('terms', 'action', 'solid'), ('report', 'reference', 'dashed')]:
             card = page.locator(f'.context[data-id="{cid}"]')
             assert card.get_attribute('data-scope') == kind
             swatch = key.locator(f'.scope-swatch[data-scope="{kind}"]')
@@ -568,7 +586,7 @@ def test_context_categories_and_reference_details_in_browser(tmp_path):
             fill, stroke = card.evaluate(style)
             assert [fill, stroke] == swatch.evaluate(style) and stroke == border
             colored_cards.append(fill)
-        assert len(set(colored_cards)) == 3
+        assert len(set(colored_cards)) == 2
         report = page.locator('.context[data-id="report"]')
         assert report.locator('.retrospective').inner_text() == 'Retrospective'
         report.click()
@@ -576,9 +594,9 @@ def test_context_categories_and_reference_details_in_browser(tmp_path):
         assert 'Scope on this page · Reference only' in page.locator('#inspection').inner_text()
         page.keyboard.press('Escape')
         page.locator('.context[data-id="roles"]').click()
-        assert 'Scope on this page · Phase-wide and action-linked' in page.locator('#inspection').inner_text()
-        assert page.locator('.action.scope-member').evaluate_all('els => els.map(el => el.dataset.id)') == ['A2']
-        assert page.locator('.scope-summary').inner_text() == 'Applies by default to 1 of 2 Actions in Phase 1.'
+        assert 'Scope on this page · Action-linked' in page.locator('#inspection').inner_text()
+        assert page.locator('.action.scope-member').evaluate_all('els => els.map(el => el.dataset.id)') == ['A1']
+        assert page.locator('.scope-summary').inner_text() == 'Recorded on Phase 1.'
         assert 'Scope unresolved · A01' in page.locator('#inspection').inner_text()
         mention_opacity = """() => drawnEdges.find(x => x.edge.type === 'about' && x.edge.from === 'roles'
             && x.edge.to === 'org').line.getAttribute('opacity')"""

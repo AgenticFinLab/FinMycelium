@@ -18,7 +18,7 @@
 
 未归属 Action 列在 `Event background`，只有归属已确定的行动才会显示 `Phase only`。在各自页面，单侧日历界限、相对锚点或纯 Phase 归属直接显示在行动区。`Relative order` 标示只有内部先后的行动链。带另一端未归属的关系可从 Action 详情查到，跨页页签线要求两端均有实际所属 Phase。
 
-仅含一项 Action 的 Phase 将有效继承的条件或约束放入 `Actions and their context`。点击 `condition · Phase-wide` 或 `constraint · Phase-wide` 可直接查看该 Phase 引用的限定、字段支持与原文。其他阶段级用途照常显示实际端点。图中已经记录、但没有 Action 的 Phase 保留导航和原有说明或缺口。
+两项及以上 Action 的 Phase 只要有基准背景，就在 `Shared phase context` 区集中呈现。仅含一项 Action 时，直接在行动区显示背景，有效继承的条件或约束放在该行动上方。点击 `condition` 或 `constraint` 可查看原 Phase 引用、限定和引文。仅由 Phase 记录的结果仍从 Phase 连向结果背景。没有 Action 的 Phase 保留阶段端点、说明和缺口。
 
 ## 3.2 从一个字段追到原始来源
 

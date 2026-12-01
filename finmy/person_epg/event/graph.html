@@ -12,7 +12,6 @@
   --border: #d5e0e7;
   --green: #2c745e;
   --purple: #80589f;
-  --shared-fill: #e0edfc;
   --shared-edge: #346994;
   --action-context-fill: #fff0c9;
   --action-context-edge: #ba944a;
@@ -141,9 +140,6 @@ select:focus-visible {
 .context-key > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap }
 .scope-swatch { display: inline-block; width: 18px; height: 12px; border-radius: 2px }
 .category-swatch { flex: none; height: 13px }
-.scope-swatch[data-scope="shared"], .card.context[data-scope="shared"] {
-  background: var(--shared-fill); border: 1px solid var(--shared-edge); border-top-width: 4px
-}
 .scope-swatch[data-scope="action"], .card.context[data-scope="action"] {
   background: var(--action-context-fill); border: 1px solid var(--action-context-edge)
 }
@@ -697,7 +693,7 @@ function involvesCard(edge, key) {
 }
 
 function showMention(edge, active) {
-  return edge.type !== 'about' || contextScopes.get(edge.from)?.kind !== 'shared' || cards.get(active)?.card.id === edge.to;
+  return edge.type !== 'about' || !contextScopes.get(edge.from)?.coverage || cards.get(active)?.card.id === edge.to;
 }
 
 function highlight(key) {
@@ -705,7 +701,7 @@ function highlight(key) {
   const active = hovered || focused || expanded;
   const moving = Boolean(hovered || (focused && !expanded));
   const neighbors = new Set(active ? [active] : []);
-  const inherited = contextScopes.get(selection?.id)?.members;
+  const linkedActions = contextScopes.get(selection?.id)?.members;
   for (const item of drawnEdges) {
     const {edge, line, halo, flow, origin, emphasis} = item;
     const visible = showMention(edge, active);
@@ -726,7 +722,7 @@ function highlight(key) {
     origin.setAttribute('opacity', selected && !symmetricRelation(edge.type) ? .9 : 0);
   }
   for (const [nodeKey, item] of cards) {
-    const member = Boolean(inherited?.has(item.card.id));
+    const member = Boolean(linkedActions?.has(item.card.id));
     item.button.classList.toggle('scope-member', member);
     item.button.classList.toggle('relation-focus', nodeKey === active);
     item.button.classList.toggle('relation-neighbor', nodeKey !== active && neighbors.has(nodeKey));
@@ -757,7 +753,6 @@ function drawRelationshipLabels(active) {
     }
     if ((relation || edge.inherited) && item.label) { obstacles.push(item.labelBox); continue; }
     const text = relation ? relationName(edge.record) :
-      edge.inherited ? pretty(edge.type) + ' · Phase-wide' :
       edge.type === 'participation' ? short(contextUseName(edge.record), 42) : pretty(edge.type);
     let location;
     if (edge.jump) {
@@ -869,7 +864,6 @@ function paintCard(card, container) {
       if (category) button.dataset.category = record.category;
       meta.classList.add('context-meta');
       meta.append(el('span', card.alias, 'context-id'), el('span', category || 'Context', 'context-kind'));
-      if (card.phase_inline) meta.append(el('span', 'Phase-wide', 'context-kind'));
       if (retrospective) meta.append(el('span', 'Retrospective', 'retrospective'));
       if (card.date) meta.append(el('span', card.date, 'context-date'));
       const caption = [card.alias, scope.label, category, retrospective && 'Retrospective', card.date, card.title];
@@ -1124,7 +1118,7 @@ function showPage(index, trail = []) {
       const shared = region.title === 'Shared phase context';
       section.classList.add(shared ? 'shared-context' : 'additional-context');
       heading.append(el('span', region.title, 'scope-heading'), ' ', el('small', shared
-        ? 'Select a card to highlight its scope and inspect exceptions' : 'No recorded action or phase link on this page', 'context-note'));
+        ? 'Select a card to highlight linked Actions and inspect exceptions' : 'No recorded action or phase link on this page', 'context-note'));
     } else heading.textContent = region.title;
     section.append(heading);
     $('regions').append(section);
@@ -1484,7 +1478,7 @@ function drawEdges() {
       return scopePort(boxes.get(key), side, uses.indexOf(edge.ref_path), uses.length);
     };
     const from = getPort(edge.from_key, 3), to = getPort(edge.to_key, 2);
-    const base = cards.get(edge.from_key).card.phase_inline ? a[1] + a[3] : sharedBand.box[1] + sharedBand.box[3];
+    const base = sharedBand ? sharedBand.box[1] + sharedBand.box[3] : a[1] + a[3];
     const junction = [from[0], base + 16 + 28 * edge.scope_lane];
     scopeRoutes.set(edge, {from, to, junction});
     portXs.push(from[0], to[0]);
@@ -1544,8 +1538,7 @@ function drawEdges() {
     };
     const line = svg('polyline', {...attributes, 'class': 'edge-line'});
     const tooltip = svg('title', {});
-    tooltip.textContent = edge.inherited ? pretty(edge.type) + ' · Phase-wide' :
-      edge.type === 'participation' ? contextUseName(edge.record) : pretty(edge.type);
+    tooltip.textContent = edge.type === 'participation' ? contextUseName(edge.record) : pretty(edge.type);
     if (edge.inherited) line.dataset.phaseRef = edge.ref_path;
     line.append(tooltip);
     baseLayer.append(line);

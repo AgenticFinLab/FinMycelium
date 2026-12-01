@@ -78,7 +78,7 @@ def _context_homes(ordered, records, context_ids, placement, chronology, inline,
 
 
 def _baseline_coverage(graph, phase, actions):
-    """Track each Phase use separately; a card summarizes all uses of its Context."""
+    """Find Action-level inheritance and recorded exceptions for each Phase reference."""
     refs = phase.get('baseline_context_refs', [])
     coverage = {ref['context_id']: {'applies': [], 'excluded': [], 'unresolved': []}
                 for ref in refs if ref.get('context_id')}
@@ -116,6 +116,8 @@ def _baseline_coverage(graph, phase, actions):
                 state = 'unresolved'
             elif rid in excluded:
                 state = 'excluded'
+            elif ref.get('relation_type') not in ('condition', 'constraint'):
+                continue  # A Phase result, trigger or party role keeps its own endpoint.
             elif path in ambiguous:
                 state = 'unresolved'
             else:
@@ -123,8 +125,9 @@ def _baseline_coverage(graph, phase, actions):
                 members[path].append(aid)
             states[ref['context_id']].add(state)
         for cid, outcomes in states.items():
-            state = next(s for s in ('applies', 'unresolved', 'excluded') if s in outcomes)
-            coverage[cid][state].append(aid)
+            if outcomes:
+                state = next(s for s in ('applies', 'unresolved', 'excluded') if s in outcomes)
+                coverage[cid][state].append(aid)
     return coverage, members
 
 
@@ -146,7 +149,7 @@ def _phase_context_edges(edges, pid, members):
         if edge['owner'] != pid:
             continue
         recipients = members[edge['ref_path']]
-        if edge['type'] not in ('condition', 'constraint') or not recipients:
+        if not recipients:
             result.append(edge)
             continue
         for aid in recipients:
@@ -458,7 +461,9 @@ def arrange_graph(graph, view, issues=None, payload=None):
                 slots[rid] = [(i + 0.5) / len(row), 32 + offset // columns_for_labels * 32]
         relation_slots[pid] = slots
         y = 18 + (12 + math.ceil(len(ids) / columns_for_labels) * 32 if ids else 0)
-        inline, lane_counts = set(), {}
+        inline, lane_counts, coverage = set(), {}, {}
+        phase_cards = []
+        shared_band = bool(baseline) and len(ordered) > 1
         if baseline:
             coverage, members = _baseline_coverage(graph, phase, [records[aid] for aid in ordered])
             scoped = _phase_context_edges(context_edges[pid], pid, members)
@@ -474,23 +479,27 @@ def arrange_graph(graph, view, issues=None, payload=None):
                 lanes = groups.setdefault(group, {})
                 edge['scope_lane'] = lanes.setdefault(edge['ref_path'], len(lanes))
             lane_counts = {group: len(lanes) for group, lanes in groups.items()}
-            shared_cards = [cid for cid in baseline if cid not in inline]
+            # On a single-Action page its own references use the normal Action layout.
+            beside_action = set(inline)
+            if len(ordered) == 1:
+                refs = records[ordered[0]].get('delta_context_refs', [])
+                beside_action.update(ref.get('context_id') for ref in refs)
+            phase_cards = [cid for cid in baseline if cid not in beside_action]
             if any(pid in (edge['from'], edge['to']) for edge in scoped):
-                shared_cards.insert(0, pid)
-        else:
-            shared_cards = []
-        if shared_cards:
-            for i, nid in enumerate(shared_cards):
-                card = make_card(nid, [42 + i % columns * 360, y + 44 + i // columns * 96, 330, 72])
-                if nid in coverage:
-                    card['baseline_coverage'] = coverage[nid]
-                cards.append(card)
-            shown.update(shared_cards)
-            end = y + 48 + math.ceil(len(shared_cards) / columns) * 96
-            sections.append({'title': 'Shared phase context', 'box': [22, y, canvas_width - 44, end - y]})
-            y = end + 20 + 28 * lane_counts.get(pid, 0)
-        body_top, shared_count, body_section_index = y, len(cards), len(sections)
-        y += 54
+                phase_cards.insert(0, pid)
+        body_top = y
+        y += 44 if shared_band else 54
+        for i, nid in enumerate(phase_cards):
+            cards.append(make_card(nid, [42 + i % columns * 360, y + i // columns * 96, 330, 72]))
+        shown.update(phase_cards)
+        y += math.ceil(len(phase_cards) / columns) * 96
+        if shared_band:
+            end = y + 4
+            sections.append({'title': 'Shared phase context', 'box': [22, body_top, canvas_width - 44, end - body_top]})
+            body_top = end + 20 + 28 * lane_counts.get(pid, 0)
+            y = body_top + 54
+        shared_count = len(phase_cards) if shared_band else 0
+        body_section_index = len(sections)
         before, after, between = _context_homes(ordered, records, set(context), placement, chronology,
                                                [c for c in baseline if c in inline], shown)
 
@@ -509,10 +518,7 @@ def arrange_graph(graph, view, issues=None, payload=None):
                     width = 272 * len(chunk) - 12
                     x = max(cell_left, min(centers[i] - width / 2, cell_right - width))
                     for j, cid in enumerate(chunk):
-                        card = make_card(cid, [x + j * 272, row_top, 260, 72])
-                        if cid in inline:
-                            card.update(phase_inline=True, baseline_coverage=coverage[cid])
-                        cards.append(card)
+                        cards.append(make_card(cid, [x + j * 272, row_top, 260, 72]))
                     row_top += 96 + max(28 * lane_counts.get(cid, 0) for cid in chunk)
                 bottom = max(bottom, row_top)
             return bottom
@@ -559,6 +565,9 @@ def arrange_graph(graph, view, issues=None, payload=None):
                 cards.append(make_card(cid, [42 + i % columns * 360, top + 44 + i // columns * 96, 330, 80]))
             y = top + 44 + math.ceil(len(remaining) / columns) * 96
             sections.append({'title': 'Additional context', 'box': [22, top, canvas_width - 44, y - top]})
+        for card in cards:
+            if card['id'] in coverage:
+                card['baseline_coverage'] = coverage[card['id']]
         # Keep a source-free plan so uncited evidence can be merged into the
         # existing overview, instead of creating extra views for the same scope.
         plans.append((pid, title, cards, sections, y, canvas_width))

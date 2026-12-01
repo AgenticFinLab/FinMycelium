@@ -28,9 +28,10 @@ Context 描述影响行动理解的背景事实。图中同时编码两个不同
 
 | 本页范围 | 位置和外观 | 如何读出关联 |
 | --- | --- | --- |
-| Phase 基准 | 浅蓝底、粗顶边。多行动页放在 `Shared phase context`。单行动页把可继承的条件或约束放到该 Action 上方，注明 `Phase-wide`。 | 条件或约束用带谓词的赭色虚线连接到每项有效继承的 Action。选择标签或分支可查 Phase 原引用及其证据。 |
-| Action 显式关联 | 暖色卡，靠近引用它的一项或多项 Action | 前提、触发、约束优先靠近目标行动上方，结果靠近下方。无论最终放在哪一行，都由带类型的连接说明作用。 |
-| 本页附加参考 | `Additional context` 区，灰底、虚线边框 | 例如因日期或共用引文而可供参照。没有明确适用记录时，不连向任何 Phase 或 Action。 |
+| `Action-linked` | 奶油黄色卡、实线边框 | 本页至少一项 Action 显式引用这段背景，或有效继承了 Phase 记录的条件或约束。连线按实际谓词和端点绘制。 |
+| `Reference only` | 灰色卡、虚线边框 | 本页没有 Action 与该背景建立上述关联。只为 Phase 记录的结果仍从 Phase 连到背景。仅凭日期或共用引文定位到本页的背景放入 `Additional context`。 |
+
+同一 Phase 有两项及以上 Action，且记录了至少一项基准背景时，设立 `Shared phase context` 区。即使区内只有一张背景卡，也保留这个区。背景由多个 Action 分别引用、Phase 未将其列为基准时，卡片放在行动区。只有一项 Action 时，直接在 `Actions and their context` 中读它的条件、约束和结果。只有阶段级端点的用途仍连到原来记录的对象。
 
 背景类别由左侧色条及文字表示。底色、左侧条、线上谓词和视角可以独立组合，具体颜色及页面英文见[范围与类别图例](4-visual-legend.md)。`world` 表示来源描述的世界状况，`belief` 表示人物当时已知或相信，`post_hoc` 标记事后回顾，`unknown` 表示视角未明。颜色和卡片位置均不能把事后结果变成人物当时已知的信息。
 
@@ -46,16 +47,16 @@ Context 描述影响行动理解的背景事实。图中同时编码两个不同
 | --- | --- |
 | `condition` | Context → Action。说明使行动可行或可理解的条件，通常画在行动上方。 |
 | `trigger` | Context → 记录的 Action 或 Phase。只记录整个阶段的触发时，箭头止于 Phase。 |
-| `constraint` | Context → Action。说明哪些选项受到限制或被排除。与 `condition` 一样，继承线标签附 `Phase-wide`，详情指向原 Phase 引用。 |
+| `constraint` | Context → Action。说明哪些选项受到限制或被排除。线标为 `constraint`。点击继承线或谓词可查看原 Phase 引用及其依据。 |
 | `result` | Action 或 Phase → 结果 Context。端点取自实际记录结果的层级。结果在另一处又作为条件时，应另有相应关联。 |
-| `participation` | 已记录的参与实体 → Action，保留角色。Phase 级参与指向共享区内的 Phase 卡。详情保留关联的背景描述、限定与引文。 |
+| `participation` | 已记录的参与实体 → Action，保留角色。Phase 级参与指向 Phase 卡。详情保留关联的背景描述、限定与引文。 |
 | `knowledge-source` | 信息 Context → 记录的获知者。该背景引用于哪一个 Phase 或 Action，另由适用范围说明。 |
 | Action 的 `actor / object` | 执行者实体 → Action，Action → 对象实体。二者来自 Action 自身字段。参与、被提及或是某组织负责人，都不足以自动补成 `actor`。 |
 | `about` 及代表身份 | `Context.entity_refs` 可产生 Context → 实体的提及线。`actor.on_behalf_of` 在主体详情列为 `Represented party`，可与执行者的身份、职务分别追溯。 |
 
 参与者节点用圆形。焦点人物与其他人物或组织使用记录的身份。Context 的 `Recorded uses` 逐条列出原图中的用途。即使同一机构既任顾问又任资助方，也保留两个角色、限定及各自支持的位置。缺少收信人或参与方时，详情保留 `Recipient not recorded` 或 `Participant not recorded`，不猜箭头端点。
 
-共享 Context 可列出 `Entities mentioned`。平时其提及线收起，聚焦对应实体才显示。选中共享卡时，只有仍继承至少一条有效基准引用的 Action 获得范围高亮。若所有相关引用均有效排除，则列为 `Excluded`。若没有可确认继承的引用且仍有未决例外，则列为 `Scope unresolved`。点击 Action 可回查相应例外。只对几个行动适用的背景，由这些行动分别显式引用同一 Context，无需扩展成 Phase 基准。
+共享 Context 可列出 `Entities mentioned`。平时其提及线收起，聚焦对应实体才显示。选中背景时，本页显式引用它的行动及有效继承它的行动均会高亮。详情按基准引用列出继承、排除和适用性未决的行动。排除一条继承用途后，同一行动的独立显式引用仍可查。点击 Action 可回查相应例外。只对几个行动适用的背景，由这些行动分别显式引用同一 Context，无需扩展成 Phase 基准。
 
 同一 Phase 先排 Action，再放 Context。单个行动有专属条件或触发时，背景放在行动组上缘、靠近该行动所在列。结果放在下缘。同列有多个行动需要上下比较时，它们之间保留给行动和时间标记。多个行动复用同一背景时，卡片靠近相应用途的列，所有显式引用各按原谓词回连。Phase 基准沿用上面的继承规则。
 

@@ -88,6 +88,9 @@ class PersonEventGraphHtmlTests(unittest.TestCase):
         html = render_graph_html(graph)
         self.assertEqual(embedded_data(html, 'epg-data'), graph)
         _, first, second = embedded_data(html, 'epg-view')['pages']
+        shared = next(s['box'] for s in first['sections'] if s['title'] == 'Shared phase context')
+        self.assertCountEqual([c['id'] for c in first['cards'] if shared[1] <= c['box'][1] < shared[1] + shared[3]],
+                              ['P1', 'roles'])
         roles = [(e['from'], e['to'], e['record']['role']) for e in first['edges'] if e['type'] == 'participation']
         self.assertCountEqual(roles, [('org', 'P1', 'Host'), ('org', 'A1', 'Adviser'), ('org', 'A1', 'Sponsor')])
         edges = [(e['from'], e['to'], e['type']) for e in first['edges'] if e['kind'] == 'context']
@@ -107,7 +110,7 @@ class PersonEventGraphHtmlTests(unittest.TestCase):
         phase['baseline_context_refs'] = [base]
         page = embedded_data(render_graph_html(graph), 'epg-view')['pages'][2]
         cards = {c['id']: c for c in page['cards']}
-        self.assertTrue(cards['briefing']['phase_inline'])
+        self.assertEqual(cards['briefing']['baseline_coverage']['applies'], ['A3'])
         self.assertLess(cards['briefing']['box'][1], cards['A3']['box'][1])
         self.assertNotIn('Shared phase context', [s['title'] for s in page['sections']])
         wire, = [e for e in page['edges'] if e['kind'] == 'context']
@@ -121,11 +124,27 @@ class PersonEventGraphHtmlTests(unittest.TestCase):
         graph['actions'][-1]['delta_context_refs'][0]['qualification'] = 'Only after receipt.'
         page = embedded_data(render_graph_html(graph), 'epg-view')['pages'][2]
         wires = [e for e in page['edges'] if e['kind'] == 'context']
+        self.assertNotIn('Shared phase context', [s['title'] for s in page['sections']])
+        self.assertEqual(next(c for c in page['cards'] if c['id'] == 'roles')['baseline_coverage']['applies'], [])
         self.assertCountEqual([(e['from'], e['type'], e['to']) for e in wires], [
             ('briefing', 'condition', 'A3'), ('briefing', 'condition', 'A3'),
             ('roles', 'trigger', 'P2'), ('P2', 'result', 'roles'), ('org', 'participation', 'P2'),
             ('roles', 'knowledge-source', 'pat')])
         self.assertEqual([e['owner'] for e in wires if e['type'] == 'condition'], ['P2', 'A3'])
+
+    def test_single_action_result_keeps_its_owner_and_position(self):
+        graph = context_graph()
+        graph['phases'][1]['baseline_context_refs'] = [
+            dict(context_id=cid, relation_type='result', context_ref_id=cid) for cid in ('terms', 'report')]
+        graph['actions'][-1]['delta_context_refs'] = [dict(context_id='terms', relation_type='result')]
+        page = embedded_data(render_graph_html(graph), 'epg-view')['pages'][2]
+        self.assertNotIn('Shared phase context', [s['title'] for s in page['sections']])
+        cards = {c['id']: c for c in page['cards']}
+        self.assertEqual(len(cards), len(page['cards']))
+        self.assertGreater(cards['terms']['box'][1], cards['A3']['box'][1])
+        self.assertEqual(cards['report']['baseline_coverage']['applies'], [])
+        self.assertCountEqual([(e['from'], e['to']) for e in page['edges'] if e['type'] == 'result'],
+                              [('P2', 'report'), ('P2', 'terms'), ('A3', 'terms')])
 
     def test_empty_phase_preserves_the_original_context_endpoint(self):
         graph = context_graph()
@@ -135,7 +154,8 @@ class PersonEventGraphHtmlTests(unittest.TestCase):
         page = embedded_data(render_graph_html(graph), 'epg-view')['pages'][2]
         wires = [(e['from'], e['to']) for e in page['edges'] if e['kind'] == 'context']
         self.assertEqual(wires, [('briefing', 'P2')])
-        self.assertFalse(any(c.get('phase_inline') for c in page['cards']))
+        self.assertNotIn('Shared phase context', [s['title'] for s in page['sections']])
+        self.assertFalse(any(e.get('inherited') for e in page['edges']))
 
     def test_whole_phase_uses_one_wide_canvas_with_deduplicated_nodes(self):
         graph = sample_graph()
