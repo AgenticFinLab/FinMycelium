@@ -79,7 +79,7 @@ class SparseRuntimeEntryTest(unittest.TestCase):
         self.assertEqual(builder.integrate_from_files(strict=True), result.event_cascades)
         manifest = json.loads(Path(builder.save_dir, "RunManifest.json").read_text())
         self.assertEqual(manifest["status"], "completed")
-        self.assertEqual(manifest["construction_contract_version"], 2)
+        self.assertEqual(manifest["construction_contract_version"], 3)
         checks = json.loads(Path(builder.save_dir, "ConstructionCheck.json").read_text())
         self.assertEqual(len(checks["identity_map"]), 2)
         self.assertEqual(checks["identity_map"], json.loads(Path(builder.save_dir, "ParticipantIdentityMap.json").read_text()))
