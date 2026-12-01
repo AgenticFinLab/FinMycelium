@@ -30,6 +30,7 @@ research_direction:
   source_family: true
   hybrid_memory: true
   substantive_gain: true
+  question_driven: true  # separate durable gaps from tool intents; credit material task gain
   embedding:
     enabled: true
     model_path: models/Qwen3-Embedding-8B

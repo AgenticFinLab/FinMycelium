@@ -1,6 +1,6 @@
 """Decision-time admissibility and one model-proposed fallback. No extra LLM call."""
 from . import research_path
-from .research_direction import source_id
+from .research_direction import source_id, question_driven
 from .structural_memory import links
 
 REVIEW_FIELDS = {'priority_passages','fact_checks','passage_exclusions'}
@@ -31,6 +31,128 @@ def resolve_question(state,action):
                 raise ValueError('question_id and question disagree')
             action['question']=c['question'];return action
     raise ValueError('question_id must name a current or replaced fact memory ID')
+
+
+def _check(state, name):
+    from .memory import fact_memory_id
+    if not isinstance(name, str):
+        return None
+    for c in state.data.get('fact_checks', []):
+        names = [c['question'], *c.get('replaces', [])]
+        if name in names or name in {fact_memory_id(q) for q in names}:
+            return c
+    return None
+
+
+def _deferral(state, check):
+    rows = state.data.get('question_deferrals', {})
+    matches = [rows[q] for q in [check['question'], *check.get('replaces', [])] if q in rows]
+    return max(matches, key=lambda row: row['call']) if matches else None
+
+
+def record_deferrals(state, requested):
+    """Optional planning decisions; never mutate the factual status or evidence."""
+    if not question_driven(state) or requested is None:
+        return
+    if not isinstance(requested, dict):
+        state.trace(dict(action='question_deferral_ignored', reason='Expected question/ID to reason mapping'))
+        return
+    saved = state.data.setdefault('question_deferrals', {})
+    accepted, ignored = [], []
+    for key, reason in requested.items():
+        c = _check(state, key)
+        if c is None or c['status'] == 'supported' or not isinstance(reason, str) or not reason.strip():
+            ignored.append(str(key)[:180]); continue
+        q = c['question']
+        saved[q] = dict(reason=reason.strip()[:300], call=state.data['usage']['model'])
+        accepted.append(q)
+    state.trace(dict(action='question_deferrals', accepted=accepted, ignored=ignored))
+    state.save()
+
+
+def reopen_question(state, action):
+    """A genuinely executed alternative is allowed to revisit a deferred gap."""
+    if not question_driven(state):
+        return
+    c = _check(state, action.get('question'))
+    if c is None or not _deferral(state, c):
+        return
+    saved = state.data['question_deferrals']
+    for q in [c['question'], *c.get('replaces', [])]:
+        saved.pop(q, None)
+    state.trace(dict(action='question_reopened', question=c['question']))
+    state.save()
+
+
+def _question_activity(state, check):
+    names = {check['question'], *check.get('replaces', [])}
+    history = [a for _, a in research_path.attempts(state) if a.get('question') in names]
+    last_gain = max((a['call'] for a in history if a.get('outcome') == 'gain'), default=-1)
+    failures = {a['call'] for a in history if a['call'] > last_gain and a.get('outcome') == 'no_gain'}
+    failures.update(a['call'] for row in state.data.get('research_path_rejections', {}).values()
+                    for a in row.get('attempts', []) if a.get('question') in names and a['call'] > last_gain)
+    return len(history), len(failures)
+
+
+def _question_workspace(state, *, finalizing=False):
+    from .memory import fact_memory_id
+    data = state.data
+    rid = data.get('active_research_direction')
+    row = data.get('research_directions', {}).get(rid, {})
+    attempts = research_path.attempts(state)
+    last = attempts[-1][1] if attempts else {}
+    intent = last.get('question') or (row.get('questions') or [None])[-1]
+    active = _check(state, intent)
+    active_q = active['question'] if active else None
+    opened, deferred = [], []
+    for c in data.get('fact_checks', []):
+        if c['status'] == 'supported':
+            continue
+        n, failures = _question_activity(state, c)
+        annotation = _deferral(state, c)
+        ref = dict(question_id=fact_memory_id(c['question']), question=c['question'][:180],
+                   status=c['status'], attempts=n, no_gain_attempts=failures)
+        if annotation:
+            deferred.append(dict(ref, reason=annotation['reason']))
+        else:
+            # An exhausted route is NOT an exhausted question. Demote the
+            # stalled question in navigation only; allow a new admissible route.
+            ref['needs_alternative'] = failures >= research_path.STALL
+            opened.append(ref)
+    opened.sort(key=lambda c: (c['needs_alternative'], c['attempts'],
+                               c['question_id'] != (fact_memory_id(active_q) if active_q else None)))
+    frontier = dict(open_questions=opened, deferred_questions=deferred,
+                    deferred_count=len(deferred))
+    if not finalizing:
+        paths = research_path.workspace(state, limit=None)['paths']
+        frontier['paths'] = [dict(path_id=p['path_id'], source_ids=p['source_ids'], query=p['query'],
+            status=p['status'], consecutive_no_gain=p['consecutive_no_gain'],
+            cumulative_rejections=p.get('cumulative_rejections', 0)) for p in paths
+            if rid in p['direction_ids'] or p['status']=='exhausted']
+        frontier['instruction'] = (
+            'Choose the next action for its expected material contribution to the ORIGINAL task. '
+            'question is a research intent; only explicit fact_checks create durable factual gaps. '
+            'Keep durable questions source-independent unless the task genuinely requires a particular speaker/document. '
+            'For an exhausted path, change the evidentiary route, not just the wording. '
+            'If a question is low-value or has no promising route, optionally send defer_questions: '
+            '{"exact existing question or Q-ID":"why further work is not worthwhile"} with the next action. '
+            'Deferral does not assert absence or resolution. A genuinely new admissible action can reopen it. '
+            'Consider other important gaps; finish with honest gaps when further material gain is unlikely. '
+            'Directions are navigation metadata, not required action fields.')
+    from . import research_gain
+    linked = set(links(data, rid)['fact']) if rid else set()
+    supported = [dict(question_id=fact_memory_id(c['question']), question=c['question'][:180], status=c['status'])
+                 for c in data.get('fact_checks', []) if c['status'] == 'supported'
+                 and fact_memory_id(c['question']) in linked]
+    goal = dict(question=active_q, direction_id=rid, objective=row.get('label'))
+    if intent and not active:
+        goal['temporary_intent'] = intent[:180]
+    if active:
+        goal['question_status'] = active['status']
+    if active and _deferral(state, active):
+        goal['question_deferred'] = True
+    return dict(goal=goal, progress=dict(substantive_gain=research_gain.summary(state),
+        operational_progress=data.get('research_progress', {}), supported_questions=supported), frontier=frontier)
 
 
 def _validate(state,a):
@@ -117,6 +239,10 @@ def choose(state,action):
     feedback=dict(kind='research_actions_rejected',operation_deferred=True,rejected=rejected,
         consecutive_rejections=count,hint='Do not resubmit the exhausted path. Choose a new admissible action, '
         'or supply a valid alternative in fallback_action. Unresolved questions remain open.')
+    if question_driven(state):
+        feedback['hint'] = ('Return to the factual gap, not the document-specific query. Choose an independent '
+            'evidentiary route or another worthwhile gap; defer an existing low-yield question if appropriate. '
+            'A repeated path rejection is not a new lead. Do not invent a fallback or a new fact check.')
     state.trace(dict(action='research_actions_rejected',**{k:v for k,v in feedback.items() if k!='kind'}))
     state.save()
     return None,feedback
@@ -179,6 +305,8 @@ def view(state):
 
 def workspace_view(state, *, finalizing=False):
     """Three-part working view; the complete state remains in the registries."""
+    if question_driven(state):
+        return _question_workspace(state, finalizing=finalizing)
     from . import research_gain
     from .memory import fact_memory_id
     data = state.data

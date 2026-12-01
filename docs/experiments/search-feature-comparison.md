@@ -1,6 +1,6 @@
 # 搜索功能演进与效果对比
 
-最新追加结果见[证据判定与调用恢复优化版](#latest-20261128)。
+最新追加结果见[分层记忆、语义收益与问题驱动研究](#latest-20261201-search-memory)，包含筛选后的主要版本、实测机制与五张对比图。以下较早章节保留历史口径。
 
 截至 2026-11-26，检索采用任务范围复核版，以精简＋BM25 作为固定对照。工作台新任务默认使用 Ark DeepSeek V4.1 Flash。11 月 24 日的 Kimi 对照使用 Ark，11 月 25 日和 26 日追加的两轮使用 DeepSeek 官方 API。各轮的服务估价和统一单价折算在相应表格中标明。[任务范围复核结果](#latest-20261126) · [仓库搜索配置](../../configs/search.yml)
 
@@ -336,3 +336,73 @@ F20 依据[伯克希尔 2013 年第三季度报告](https://www.berkshirehathawa
 - 压缩前：`eval-516cf52e985bef7c.zip`；搜索源码指纹 `20f125482765d984412801165b4268fc8859c973c23de79bd647b63fb87123ca`。
 - 状态压缩：`eval-f904c823640dc16d.zip`；基于 `878f9625e7ef61332111899d2029d600fbcc4ce8` 加状态压缩补丁，源码指纹 `ae5b5d08ea8f46ddee2cc3fc4cb23e5e788250743d72f4d3809b287b9a65be54`。
 - 用量和实际交付见各归档的 `output.json`、`runs/initial/builder_input.json`；结束触发及压缩记录见 `runs/initial/trace.jsonl`。人物行动与 Context 的关键原文定位见[人物事件对比](person-search-three-event-comparison.md#latest-20261129-state-compaction)。
+
+<a id="latest-20261201-search-memory"></a>
+
+## 2026-12-01 追加：分层记忆、语义收益与问题驱动研究
+
+### 版本边界与评测口径
+
+远程 `person-epg-muhan` 为 `0482be38d3f3cbca4cfe15b50c547f9ebaf32562`，`person-epg-yuntao-consolidation` 为 `f7e503468b06f8c64ab37ac9ace7057514112aba`；共同祖先为 `a706913c385e13693fd47dc5588b4867b7823029`。两分支已分叉，不是简单的先后版本关系。本节只讨论 consolidation 的 Search 增量；最新 Question-driven 为基于 `f7e5034` 的本地候选补丁，尚未包含在该远程 Commit 中。
+
+仍以高盛危机投资的固定 **20 项事实、8 项人物行动、51 组 HTML Context** 为独立指标。Context 完整、部分和缺失的判定延续上节；完整或部分覆盖不等于完整覆盖。各运行使用 Ark DeepSeek V4.1 Flash，high、JSON mode、8,192 输出 token，80 模型调用、24 搜索请求、40 阅读来源等硬上限不变。以下人工覆盖分数沿用已完成的固定清单评测，调用、用量及机制记录来自保存归档。本次仅整理报告和图表，未新增线上实验或对全部原文重新评分。
+
+### 主要版本：质量与效率
+
+| 版本 | 固定事实 /20 | 人物行动 /8 | Context 完整 / 部分 / 缺失 | 有覆盖 /51 | 模型调用 | 总 token | 耗时 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 开放探索（压缩前） | 19 | 6 | 18 / 23 / 10 | 41 | 28 | 1,138,354 | 34分52秒 |
+| 状态压缩 | 20 | 7 | 30 / 16 / 5 | 46 | 50 | 2,115,422 | 69分09秒 |
+| Embedding 0.65（持久复核前） | 20 | 7 | 32 / 13 / 6 | 45 | 54 | 1,259,408 | 41分25秒 |
+| Semantic Review（远程基线对应实验） | 19 | 6 | 29 / 17 / 5 | 46 | 51 | 1,235,143 | 55分10秒 |
+| **Question-driven（本地候选）** | **20** | **7** | **35 / 11 / 5** | **46** | **56** | **1,329,393** | **41分27秒** |
+
+![Evidence coverage across selected milestones](../../images/07_context_coverage.svg)
+
+![Evidence quality vs. research cost](../../images/08_quality_efficiency.svg)
+
+状态压缩解除上下文压力造成的过早收尾，完整 Context 从 18 增至 30。相较状态压缩，Semantic Review 对应实验的综合覆盖仍为 46/51，总 token 减少 41.6%，但完整 Context 少 1 组，事实及人物行动各少 1 项；不能称为所有指标均有改善。Question-driven 在 56 次调用获得 35 组完整覆盖，相比 Semantic Review 增加 6 组完整覆盖、恢复一项固定事实和一项人物行动；总 token 增加 7.6%，本轮耗时减少约 24.9%。与状态压缩相比，完整覆盖增加 5 组，总 token 减少 37.2%，但多 6 次调用。所有比较均为独立单次运行，时间还受服务端延迟影响。
+
+主表保留代表性节点，不将每个中间试验列为独立成果。呈现修复、Memory V1、Direction V1/V2、早期实质收益、Embedding 0.78、词法回退及已废除的 Hierarchical Planning 不作为主质量对照：有些主要验证单项机制，有些耗尽预算、覆盖退化或配置不符。特别地，已废除方案也达到 35/11/5，但用了 80 次调用并依靠应急交付；本地候选为 56 次正常交付。该历史结果只作为失败模式参考，而不是保留方案。不存在同一固定 51 组口径下对 Muhan 最新 Commit 的直接端到端评测；不能把本表任一历史配置冒充 Muhan 的匹配对照。
+
+### 机制一：原文呈现与分层记忆
+
+呈现调度将工具读取、实际呈现和显式证据提交分开：未呈现尾部保留原文坐标，等待后续展示。固定合成输入的重放中，40 个候选来源竞争时最新 832 字符原文从 0/832 可见变为 832/832；这是直接的调度验证，不是端到端质量增益。详细机制与重放见[呈现调度实验](search-presentation-scheduling.md)。
+
+Hot 为受控工作视图，Warm 为事实、来源、证据、路径与收益的结构化记录，Cold 为版本化原文及轨迹。原始记录仍是权威数据；按需恢复记录不等于原文已被呈现。实际 `context_size.total_chars` 峰值在呈现修复版、Tiered Memory、Semantic Review 三次运行分别为 164,218、61,643、64,680 字符。Tiered Memory 尽管耗尽 80 次调用，仍能控制上下文增长；相对呈现修复版峰值减少 62.5%。这验证了工作视图的规模控制能力，不代表 Memory V1 的覆盖或调用效率占优。
+
+![Bounded working memory](../../images/02_memory_context_growth.svg)
+
+来源族、路径约束与 Adaptive Reading 也进入 consolidation。它们允许新来源、版本、未读位置及有区分度的匹配，但历史 V2 仍会把重复研究转移到其他来源，尚不宜宣称消除了重复搜索。参见[研究策略 V2](../workflows/search-research-v2.md)。
+
+### 机制二：语义记忆与持久复核
+
+Qwen3-Embedding-8B 作用于结构化记忆召回、方向关联与收益比较；BM25 仍负责缓存原文的词项检索，不对全部原文做 Dense RAG。0.65 是语义比较触发阈值，不是事实等价阈值。持久化 Semantic Review 让待比较候选通过 ID 留在 Warm 记录中，在后续正常决策中完成复核。
+
+持久复核前的 Embedding 0.65 运行，13 次比较触发中仅 1 项产生已接受的 `compared_to`；持久复核后，远程基线对应实验的 16 个注册 ID 全部解决，本地候选的 17 个注册 ID 亦全部解决。前者是历史代理指标，后两者是持久状态机的已解决/注册比例，不是完全相同的统计机制。完成率也不等于事实正确率；计划交割与实际收股必须独立核对原文。
+
+![Semantic review completion](../../images/04_semantic_review_completion.svg)
+
+### 机制三：实质收益与可靠停止
+
+原有操作进展以新增来源、字符、标记等为信号；实质收益则以通过原文坐标、呈现及保留检查的认知变化为信号。连续 6 次复核决策没有实质收益触发 Finalization，尚有待审原文时沿用最多 2 次宽限；硬上限仍为 80。Emergency Handoff 在正常收尾失败时交付已验证的保留原文，不声称研究完整。
+
+本地 Question-driven 候选进一步区分持久研究问题与临时工具意图，并允许暂缓问题。新增 `context` 类别：有用但不值得延长研究的证据仍可交付，不重置实质停滞计数。本轮接受 18 项 `new`、12 项 `strengthening`，另有 19 项 `context`；第 49 次获得最后一项实质收益，第 55 次达到停滞阈值，第 56 次正常 Finish。远程基线对应实验在第 50 次达到阈值、第 51 次结束。候选运行没有主动使用 `defer_questions`，因此不能把改善归因于暂缓接口。两轮均未采用软预算。
+
+![Substantive gain and stopping](../../images/05_substantive_stop.svg)
+
+### 归档与复现
+
+| 版本 / 机制诊断 | 归档 | 结束触发 |
+|---|---|---|
+| 开放探索 | `eval-516cf52e985bef7c.zip` | `context_limit` |
+| 状态压缩 | `eval-f904c823640dc16d.zip` | `model_decision` |
+| 呈现修复（上下文对照） | `eval-57940fa1d12a006f.zip` | `context_limit` |
+| Tiered Memory（上下文对照） | `eval-2884a4e0b826eec9.zip` | `model_call_budget` |
+| Embedding 0.65 | `eval-f9078844abfa857f.zip` | `substantive_stall` |
+| Semantic Review | `eval-65c30080a7e7780c(1).zip`（完整运行） | `substantive_stall` |
+| Question-driven | `eval-409444aefee35828.zip` | `substantive_stall` |
+
+Semantic Review 的 `output.json.git_commit` 记录 `656edd4`，为当时应用语义补丁的基线；实际搜索源码指纹为 `21d3981e0dac9f943ab03a44b1f2759867e3f1a344b1dd754e547bff73471fb0`。Question-driven 的基础 Commit 为 `f7e5034`，实际指纹为 `5a44d1808575c0471fa1438baa780a8ec333f188f983ec70805d92947d137ee4`，归档配置包含 `question_driven: true`。模型调用、Token 及原文规模见 `output.json`；上下文与语义比较见 `trace.jsonl`；收益及复核状态见 `runs/initial/run.json`。完整运行与同名失败归档应分开，不使用 5 次调用的失败归档代表 Semantic Review。
+
+复现入口沿用 `python -m finmy.search.eval --task examples/search_eval/buffett_goldman.json --eval_mode manual --fresh`。对候选的后续验证应在相同任务与配置下独立复跑，不把单次运行当成模块消融。人物行动、原文定位和剩余缺口见[人物事件对比](person-search-three-event-comparison.md#latest-20261201-question-driven)。

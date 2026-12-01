@@ -276,7 +276,7 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
         # Keep the decision essentials in Hot Memory. Optional registry rows
         # compete with other memory in the same projection, not a second cap.
         core = deepcopy(workspace)
-        for key in ('open_questions','paths','other_directions'):
+        for key in ('open_questions','deferred_questions','paths','other_directions'):
             core['frontier'].pop(key,None)
         core['progress'].pop('supported_questions',None)
         mandatory['research_workspace'] = core
@@ -335,6 +335,30 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
         active_facts = [records[mid] for mid in matches[:FACT_DETAILS]]
         records = _records(state.data,'source')
         related_sources = structural_memory.rank(state,'source',records,query)[:SOURCE_DETAILS]
+    from .research_direction import question_driven
+    if workspace is not None and question_driven(state) and not compact_finish:
+        frontier = workspace['frontier']
+        current_q = workspace['goal'].get('question')
+        open_ids = [q['question_id'] for q in frontier.get('open_questions', [])
+                    if not q.get('needs_alternative')]
+        records = _records(state.data, 'fact')
+        alternate = next((records[mid] for mid in open_ids if mid in records
+                          and records[mid]['question'] != current_q), None)
+        if alternate:
+            if alternate not in active_facts:
+                active_facts = [*active_facts[:FACT_DETAILS-1], alternate]
+            attempted = {a.get('source_id') for r in state.data.get('research_directions', {}).values()
+                         for a in r.get('attempts', [])}
+            from .research_path import focus
+            words = focus(alternate['question'])
+            candidates = [(len(words & focus(_searchable('source', state.data['sources'][sid]))), sid)
+                          for sid in source_map if sid not in attempted
+                          and state.data['sources'][sid].get('status') != 'fetch_failed']
+            candidates = [(n, sid) for n, sid in candidates if n >= min(2, len(words)) and n]
+            if candidates:
+                sid = max(candidates)[1]
+                if sid not in related_sources:
+                    related_sources = [*related_sources[:SOURCE_DETAILS-1], sid]
     active_ids = list(dict.fromkeys([*queue_ids, current_sid,
                                     *(sid for c in active_facts for sid in c.get('source_ids', [])),
                                     *related_sources]))
@@ -344,6 +368,12 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
                      not s.get('reviewed', False), s['source_id']))
     facts = sorted(checks, key=lambda c: (c['status']=='supported',
                          -_score(query, c['question']), c['question']))
+    if workspace is not None and question_driven(state) and not compact_finish:
+        order_questions = {q['question_id']:i for i,q in enumerate(workspace['frontier'].get('open_questions', []))}
+        deferred_ids = {q['question_id'] for q in workspace['frontier'].get('deferred_questions', [])}
+        # Keep deferred facts in the catalog, but don't prioritize them as work.
+        facts.sort(key=lambda c: (fact_memory_id(c['question']) in deferred_ids,
+            c['status']=='supported', order_questions.get(fact_memory_id(c['question']), len(order_questions))))
     view['memory_view'] = dict(strategy='tiered_v1', base_before_chars=before,
         base_limit_chars=cap, base_after_chars=0, reserved_chars=reserve,
         source_total=len(sources), source_visible=0, fact_total=len(state.data.get('fact_checks',[])), fact_visible=0,
@@ -387,9 +417,10 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
         # Full directions, rejections and gain history remain recallable.
         for section,key,limit in (('frontier','paths',SOURCE_DETAILS),
                 ('frontier','open_questions',FACT_DETAILS),
+                ('frontier','deferred_questions',FACT_DETAILS),
                 ('frontier','other_directions',SOURCE_DETAILS),
                 ('progress','supported_questions',FACT_DETAILS)):
-            if key not in workspace[section] or (compact_finish and key != 'open_questions'):
+            if key not in workspace[section] or (compact_finish and key not in ('open_questions','deferred_questions')):
                 continue
             target = view['research_workspace'][section]
             rows = workspace[section][key]

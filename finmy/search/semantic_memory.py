@@ -204,7 +204,16 @@ def enrich_context(state, context, serialize, system_chars):
               'to settle these IDs. Submit reviews together with normal evidence decisions and next action, '
               'including finish. Omitted IDs remain pending and earn no credit. For newly reviewed originals '
               'continue to use information_gain as usual; related neighbors are comparison cues, not new evidence.')
+    from .research_direction import question_driven
+    if question_driven(state):
+        guidance = guidance.replace('new|strengthening|redundant|unsupported',
+            'new|strengthening|redundant|unsupported|context') + (
+            ' A supported, genuinely new detail that does not materially improve the original research task '
+            'is context: retain evidence but do not award substantive gain. For new/strengthening explain '
+            'the actual task-relevant change, not just how wording differs.')
     view=dict(instruction=guidance,pending=[],pending_total=len(pending),related_knowledge=[],neighbors=[])
+    if question_driven(state):
+        view['allowed_verdicts'] = ['new','strengthening','redundant','unsupported','context']
     base_size=system_chars+len(serialize(context))
     context['semantic_gain_review']=view
     # Keep the existing global ceiling; pending records compete for the same
@@ -278,7 +287,7 @@ def _review_obligation(context, serialize, system_chars, cap):
             if isinstance(schema,dict):
                 schema.setdefault('properties',{})['semantic_reviews']={'type':'array','items':{
                     'type':'object','required':['id','verdict','reason'],
-                    'properties':{'id':{'enum':list(ids)}, 'verdict':{'enum':['new','strengthening','redundant','unsupported']}, 'reason':{'type':'string'}}}}
+                    'properties':{'id':{'enum':list(ids)}, 'verdict':{'enum':view.get('allowed_verdicts',['new','strengthening','redundant','unsupported'])}, 'reason':{'type':'string'}}}}
                 if 'semantic_reviews' not in schema.setdefault('required',[]):
                     schema['required'].append('semantic_reviews')
             context['evidence_review']=review

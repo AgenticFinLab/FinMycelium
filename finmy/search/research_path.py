@@ -7,7 +7,7 @@ reset its history. Only reviewed attempts contribute to the stall counter.
 from hashlib import sha256
 import re
 from . import source_family as families
-from .research_direction import terms, source_id
+from .research_direction import terms, source_id, question_driven
 
 STALL = 4
 
@@ -144,8 +144,95 @@ def _novel_query(state, sid, action, rows, doc):
     return False
 
 
+_DOC_TYPES = set('letter report transcript filing interview agreement announcement prospectus presentation statement release 10k 10q 8k 13f'.split())
+_DOC_NOISE = set('archive official website pdf html www com inc ltd download copy read from s'.split())
+
+
+def _doc_terms(text):
+    text = re.sub(r"['’]s\b", '', str(text).casefold())
+    text = re.sub(r'\b(10|8|13)[ -]([kqf])\b', r'\1\2', text)
+    return terms(text) - _DOC_NOISE
+
+
+def _cross_tool_guard(state, action):
+    """A web search for an exhausted saved document is not a new evidence route.
+
+    Only block clear repetition. A different document type, date, novel cue,
+    incomplete body or ambiguous provider variant remains admissible.
+    """
+    if not question_driven(state):
+        return None
+    query = action.get('query', '')
+    history = reading_attempts(state)
+    sids = list(dict.fromkeys(a['source_id'] for _, a in history))
+    for sid in sids:
+        entry = state.data['sources'][sid]
+        if entry.get('status') != 'success':
+            continue
+        doc_terms = _doc_terms(entry.get('title', ''))
+        kinds = doc_terms & _DOC_TYPES
+        years = {t for t in doc_terms if re.fullmatch(r'(?:18|19|20)\d{2}', t)}
+        names = doc_terms - kinds - years
+        if not (kinds and years and names):
+            continue
+        def target(q):
+            words = _doc_terms(q)
+            return doc_terms <= words and not (words & _DOC_TYPES) - kinds
+        if not target(query):
+            continue
+        siblings = families.members(state, sid, sids) if state.config.research_direction.get('source_family', True) else [sid]
+        def content(q):
+            return focus(' '.join(_doc_terms(q) - doc_terms))
+        wanted = content(query)
+        def same(q):
+            old = content(q)
+            return bool(old and wanted and len(old & wanted) >= min(3, len(old), len(wanted))
+                        and len(old & wanted) / min(len(old), len(wanted)) >= .5)
+        rows = [a for _, a in history if a['source_id'] in siblings and same(a.get('query',''))]
+        if streak(rows) < STALL:
+            continue
+        known = set().union(*(content(a.get('query','')) for a in rows))
+        numeric = lambda q: set(re.findall(r'\d+(?:[,.]\d+)*', q))
+        known_numbers = set().union(numeric(entry.get('title','')), *(numeric(a.get('query','')) for a in rows))
+        # Failed requests do not establish exhaustion; once exhaustion is
+        # established, their clues cannot be used to bypass the same path.
+        for r in state.data.get('research_path_rejections', {}).values():
+            for a in r.get('attempts', []):
+                if a.get('source_id') in siblings and current(state,a) and same(a.get('query','')):
+                    known.update(content(a['query']))
+                    known_numbers.update(numeric(a['query']))
+        def repeats(q):
+            return target(q) and same(q) and not (content(q)-known) and not (numeric(q)-known_numbers)
+        if not repeats(query):
+            continue
+        # Provider overrides are defined by the tool contract as SAME-question
+        # variants. Recognize a Chinese variant only when it identifies the
+        # same dated document type and no alternative type/version. Ambiguity
+        # is a reason to allow, not to infer a repeated route.
+        def same_variant(provider, q):
+            if repeats(q):
+                return True
+            if provider != 'baidu' or not re.search(r'[\u3400-\u9fff]', q):
+                return False
+            cues = {'letter': r'股东信|致股东|股东书信', 'report': r'年报|年度报告|财报',
+                    'transcript': r'逐字稿|实录', 'interview': r'采访|访谈',
+                    'filing': r'监管申报|申报文件', 'agreement': r'协议|合同',
+                    'announcement': r'公告', '10k': r'10[ -]?k', '10q': r'10[ -]?q',
+                    '8k': r'8[ -]?k', '13f': r'13[ -]?f'}
+            seen_types = {kind for kind, pattern in cues.items() if re.search(pattern, q, re.I)}
+            return bool(seen_types and seen_types <= kinds and all(y in q for y in years)
+                        and not re.search(r'完整版|新版本|修订版|不同版本|附录|附件|首次公开|原始文件', q))
+        if not all(same_variant(p, q) for p, q in action.get('provider_queries', {}).items()):
+            continue
+        return _blocked(rows, siblings, 'Search repeats an exhausted cached-document route; seek an independent source or a concrete new clue')
+    return None
+
+
 def guard(state, action):
     if action['action']=='search':
+        cross = _cross_tool_guard(state, action)
+        if cross:
+            return cross
         # Exact normalized query + provider overrides across all directions.
         rows = [a for _,a in attempts(state) if a['operation']=='search' and
                 terms(a.get('query','')) == terms(action.get('query','')) and
@@ -205,6 +292,11 @@ def record_rejection(state, action, blocked):
     versions = {s:state.data['sources'][s].get('version') for s in blocked.get('source_ids', [])
                 if s in state.data['sources']}
     op = action['action']
+    if question_driven(state) and op == 'search' and versions:
+        # Same exhausted read route, even when the attempted tool is search.
+        op = 'read_source'
+        sid = next(iter(versions))
+        entry = state.data['sources'][sid]
     probe = dict(query=action.get('query',''), location=action.get('location'))
     pid = blocked.get('path_id')
     if not pid:
@@ -230,7 +322,9 @@ def record_rejection(state, action, blocked):
         row['rejected_attempts'] += 1
         row['last_call'] = call
         row['attempts'].append(dict(call=call, source_id=sid, version=entry.get('version'),
-                                    query=probe['query'], location=probe['location']))
+                                    query=probe['query'], location=probe['location'],
+                                    **({'question': action.get('question'), 'operation': action['action']}
+                                       if question_driven(state) else {})))
     row['versions'].update(versions)
     state.trace(dict(action='path_rejection_recorded', path_id=pid, rejected_attempts=row['rejected_attempts']))
     state.save()

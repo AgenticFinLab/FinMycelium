@@ -36,6 +36,12 @@ def source_id(state, action):
     return next((sid for sid, row in state.data['sources'].items() if row.get('url') == key), key)
 
 
+def question_driven(state):
+    opts = getattr(state.config, 'research_direction', {})
+    return (opts.get('enabled', False) and opts.get('version') == 'v2'
+            and opts.get('question_driven', False))
+
+
 def question(action):
     return action.get('question') or action.get('gap') or action.get('query') or ''
 

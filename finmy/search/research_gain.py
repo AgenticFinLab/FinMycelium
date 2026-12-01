@@ -3,7 +3,7 @@ from collections import Counter
 from hashlib import sha256
 import json
 import re
-from .research_direction import loc
+from .research_direction import loc, question_driven
 
 FIELDS = ('source_id', 'version', 'block', 'start', 'end')
 STALL = 6
@@ -165,6 +165,10 @@ def review(state, claims, before, *, semantic_reviews=None, offered_ids=()):
     marks = snapshot(state)
     previous = list(before)
     credited, rejected, redundant = [], [], 0
+    contextual = []
+    materiality = question_driven(state)
+    kinds = ('new', 'strengthening', 'redundant') + (('context',) if materiality else ())
+    verdicts = kinds + ('unsupported',)
     pending = {p['id']: p for p in pending_reviews(state)}
     resolved = ledger.get('semantic_review_records', {}).copy()
     handled = set()
@@ -197,6 +201,8 @@ def review(state, claims, before, *, semantic_reviews=None, offered_ids=()):
                 previous.append(ref)
         if verdict == 'redundant':
             redundant += 1
+        elif verdict == 'context':
+            contextual.append(dict(claim, kind='context', semantic_review_id=rid, reason=reason[:300]))
         result = dict(row, status=verdict, reason=reason[:300], resolved_call=call)
         resolved[rid] = result
         pending.pop(rid, None)
@@ -215,7 +221,7 @@ def review(state, claims, before, *, semantic_reviews=None, offered_ids=()):
             rid, verdict, reason = item['id'], item['verdict'], item['reason']
             if not isinstance(rid,str) or rid not in offered or rid not in pending or rid in reviewed_ids:
                 raise ValueError('Semantic review ID must be a pending item shown in this response context, once')
-            if verdict not in ('new','strengthening','redundant','unsupported') or not isinstance(reason,str) or not reason.strip():
+            if verdict not in verdicts or not isinstance(reason,str) or not reason.strip():
                 raise ValueError('Semantic review requires a valid verdict and concrete reason')
             reviewed_ids.add(rid)
             settle(pending[rid], verdict, reason)
@@ -232,7 +238,7 @@ def review(state, claims, before, *, semantic_reviews=None, offered_ids=()):
                     set(item)-required-{'version'}-({'comparison'} if comparison_configured else set())):
                 raise ValueError('Use kind, detail, source_id, block, start, end; version is optional when unambiguous')
             kind, detail = item['kind'], item['detail']
-            if kind not in ('new','strengthening','redundant') or not isinstance(detail,str) or not detail.strip():
+            if kind not in kinds or not isinstance(detail,str) or not detail.strip():
                 raise ValueError('Provide a gain kind and a concrete knowledge delta')
             ref = _grounded(state, item, marks)
             if ref in handled:
@@ -247,6 +253,11 @@ def review(state, claims, before, *, semantic_reviews=None, offered_ids=()):
                 continue
             if rid in resolved or kind == 'redundant':
                 redundant += 1
+                continue
+            if kind == 'context':
+                # The located original is still retained by independent evidence
+                # commit; useful background must not reset the research stall.
+                contextual.append(claim)
                 continue
             if covered(ref, previous) or _duplicate(state,ref,previous):
                 redundant += 1
@@ -271,6 +282,8 @@ def review(state, claims, before, *, semantic_reviews=None, offered_ids=()):
                new_mark_ranges=sum(not covered(m,before) for m in marks),
                unclassified=not claims and any(not covered(m,before) for m in marks),
                rejected=rejected, consecutive_no_gain=count)
+    if materiality:
+        row['context_only'] = contextual
     if comparison_configured or pending or 'semantic_pending' in ledger or decisions:
         ledger['semantic_pending'] = list(pending.values())
         ledger['semantic_review_records'] = resolved
@@ -305,6 +318,7 @@ def summary(state):
                 latest=[dict(kind=r['kind'],detail=r['detail']) for r in last.get('accepted',[])[:6]],
                 latest_total=len(last.get('accepted',[])),
                 counts=dict(Counter(r['kind'] for r in last.get('accepted',[]))),
+                **({'context_only_count': len(last.get('context_only', []))} if question_driven(state) else {}),
                 semantic_pending_count=len(p.get('semantic_pending', [])),
                 redundant=last.get('redundant',0), unclassified=last.get('unclassified',False),
                 rejected=last.get('rejected',[])[:3])
@@ -321,3 +335,16 @@ GUIDANCE = ('Operational gain (new URLs, read/shown characters, marks, reviewed 
     'If no gain, return information_gain: []. Before choosing the next action ask what it can add beyond known facts. '
     'Prefer a genuinely different gap or finish with honest gaps over repeating a low-yield path. '
     'Six consecutive review decisions without substantive gains trigger finalization, with bounded review grace.')
+
+
+def guidance(state):
+    if not question_driven(state):
+        return GUIDANCE
+    return GUIDANCE.replace('new|strengthening|redundant', 'new|strengthening|redundant|context') + (
+        ' Materiality is relative to the original task, not the current source or question. '
+        'For new/strengthening, describe what materially changes the reconstruction of the requested process '
+        'or the confidence in an important claim. A novel but peripheral detail, routine legal provision, '
+        'or extra confirmation of a sufficiently supported claim may be retained without extending research: '
+        'use context for such supported information. Redundant means the same knowledge. '
+        'Do not manufacture gains from new question wording, incidental details or higher source counts. '
+        'Do not discard useful evidence just because it earns no gain. Continue only for a promising material gap.')

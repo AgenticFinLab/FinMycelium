@@ -57,14 +57,14 @@ class SearchConfig:
         validate_options(self.retrieval)
         if self.memory_mode not in ('legacy', 'tiered'):
             raise ValueError('memory_mode must be legacy or tiered')
-        for name, allowed in (('research_direction', {'enabled','version','decision_policy','source_family','hybrid_memory','substantive_gain','embedding'}),
+        for name, allowed in (('research_direction', {'enabled','version','decision_policy','source_family','hybrid_memory','substantive_gain','embedding','question_driven'}),
                               ('adaptive_reading', {'enabled', 'short_document_max_chars'})):
             value = getattr(self, name)
             if not isinstance(value, dict) or set(value) - allowed or type(value.get('enabled', False)) is not bool:
                 raise ValueError('Invalid ' + name + ' options')
         if self.research_direction.get('version','v1') not in ('v1','v2'):
             raise ValueError('research_direction.version must be v1 or v2')
-        for key in ('decision_policy','source_family','hybrid_memory','substantive_gain'):
+        for key in ('decision_policy','source_family','hybrid_memory','substantive_gain','question_driven'):
             if key in self.research_direction and type(self.research_direction[key]) is not bool:
                 raise ValueError('research_direction.' + key + ' must be boolean')
         from .semantic_memory import validate_options as validate_embedding_options

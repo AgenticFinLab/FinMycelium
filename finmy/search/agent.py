@@ -434,7 +434,7 @@ def context_for(state, *, finalize=False):
                                  for c in state.data['fact_checks']]
     if gain_enabled:
         context['research_workspace'] = decision_policy.workspace_view(state, finalizing=finalizing)
-        context['information_gain_guidance'] = research_gain.GUIDANCE
+        context['information_gain_guidance'] = research_gain.guidance(state)
         if finalizing:
             context['finalization_guidance'] = finalization.FINISH_GUIDANCE
     elif state.config.research_direction.get('enabled', False):
@@ -593,7 +593,9 @@ def execute_action(state, tools, action, *, semantic_review_ids=()):
     before = research_gain.snapshot(state) if gain_enabled else []
     claims = action.pop('information_gain', []) if gain_enabled else []
     semantic_reviews = action.pop('semantic_reviews', []) if gain_enabled else []
+    deferrals = action.pop('defer_questions', None) if directions.question_driven(state) else None
     commit_evidence(state,action)
+    decision_policy.record_deferrals(state, deferrals)
     if gain_enabled:
         research_gain.review(state,claims,before, semantic_reviews=semantic_reviews,
                              offered_ids=semantic_review_ids)
@@ -618,6 +620,8 @@ def execute_action(state, tools, action, *, semantic_review_ids=()):
         else:
             action = decision_policy.resolve_question(state,action)
         feedback = _execute_action(state,tools,action)
+        if not feedback.get('operation_deferred'):
+            decision_policy.reopen_question(state, action)
         if decision_policy.enabled(state) and not feedback.get('operation_deferred'):
             state.data['research_policy_rejections'] = 0
         # The run loop must account for the action actually executed, including
@@ -703,7 +707,7 @@ def _execute_action(state, tools, action):
             return recall_memory(state, action)
         question = action.get('question')
         known = {q for c in state.data.get('fact_checks',[]) for q in [c['question'], *c.get('replaces',[])]}
-        if question and question not in known:
+        if question and question not in known and not directions.question_driven(state):
             # A concrete question named by a tool action must not disappear simply
             # because the model omitted a duplicate missing-check declaration.
             state.data.setdefault('fact_checks',[]).append(dict(question=question,status='missing',source_ids=[],
