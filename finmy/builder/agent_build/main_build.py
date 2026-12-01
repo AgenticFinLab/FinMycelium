@@ -65,6 +65,7 @@ from langgraph.graph.state import CompiledStateGraph
 
 from lmbase.inference.base import InferInput, InferOutput
 from finmy.builder.base import BaseBuilder, BuildInput, BuildOutput
+from finmy.builder.event_time import normalize_build_times
 from finmy.builder.utils import (
     load_python_text,
     filter_dataclass_fields,
@@ -519,6 +520,7 @@ class AgentEventBuilder(BaseBuilder):
         self.save_traces({agent_name: out.to_dict()}, savename, "json")
 
         parsed_result = extract_json_response(result)
+        normalize_build_times(agent_name, parsed_result)
         self.save_traces(parsed_result, f"{savename}-Result", "json")
 
         # Update state

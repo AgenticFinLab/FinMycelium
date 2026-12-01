@@ -1,14 +1,12 @@
 """Versioned construction checks and lossless prompt projections."""
 
-import calendar
 import copy
-from datetime import datetime, timezone
-import re
 
+from finmy.builder.event_time import parse_event_time
 from .validation import scalar
 
 
-CONSTRUCTION_CONTRACT_VERSION = 2
+CONSTRUCTION_CONTRACT_VERSION = 3
 ROLE_RESULTS = {
     "participants": "Results of ParticipantReconstructor",
     "transactions": "Results of TransactionReconstructor",
@@ -75,43 +73,14 @@ def validate_episode_reuse(payload, target):
             raise ValueError(f"Episode scope drift: {key} must match the checked skeleton")
 
 
-def date_interval(value):
-    """Recognize explicit ISO/English dates without inventing finer precision."""
-    value = scalar(value)
-    if not isinstance(value, str):
-        return None
-    value = value.strip()
-    match = re.fullmatch(r"(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?", value)
-    if match:
-        year, month, day = (int(part) if part else None for part in match.groups())
-        try:
-            first = datetime(year, month or 1, day or 1)
-            last_month = month or 12
-            last_day = day or calendar.monthrange(year, last_month)[1]
-            return first, datetime(year, last_month, last_day, 23, 59, 59, 999999)
-        except ValueError:
-            return None
-    if re.fullmatch(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?", value):
-        try:
-            point = datetime.fromisoformat(value.replace("Z", "+00:00"))
-            if point.tzinfo:
-                point = point.astimezone(timezone.utc).replace(tzinfo=None)
-            return point, point
-        except ValueError:
-            return None
-    # These expressions identify a month, not an exact early/mid/late date.
-    month_value = re.sub(r"^(?:early|mid|late|end of|beginning of)\s+", "", value, flags=re.I)
-    for fmt in ("%B %Y", "%b %Y", "%B %d, %Y", "%b %d, %Y", "%d %B %Y", "%d %b %Y"):
-        try:
-            point = datetime.strptime(month_value, fmt)
-        except ValueError:
-            continue
-        return date_interval(point.strftime("%Y-%m-%d" if "%d" in fmt else "%Y-%m"))
-    return None
+def date_interval(value, *, version=CONSTRUCTION_CONTRACT_VERSION):
+    parsed = parse_event_time(value, legacy_v2=version == 2)
+    return (parsed.first, parsed.last) if parsed else None
 
 
-def check_temporal_scope(target, *, participants=(), transactions=()):
-    start, end = date_interval(target.get("start_time")), date_interval(target.get("end_time"))
+def check_temporal_scope(target, *, participants=(), transactions=(), version=CONSTRUCTION_CONTRACT_VERSION):
+    start = date_interval(target.get("start_time"), version=version)
+    end = date_interval(target.get("end_time"), version=version)
     lower, upper = start[0] if start else None, end[1] if end else None
     if lower and upper and lower > upper:
         raise ValueError("Episode scope: start_time is later than end_time")
@@ -122,7 +91,7 @@ def check_temporal_scope(target, *, participants=(), transactions=()):
     items += [(f"transactions[{ti}]", transaction) for ti, transaction in enumerate(transactions)]
     for path, item in items:
         stamp = scalar(item.get("timestamp"))
-        interval = date_interval(stamp)
+        interval = date_interval(stamp, version=version)
         status = "unchecked"
         if interval and (lower or upper):
             if (lower and interval[1] < lower) or (upper and interval[0] > upper):
@@ -133,7 +102,7 @@ def check_temporal_scope(target, *, participants=(), transactions=()):
             "end_checked": upper is not None, "items": checks}
 
 
-def construction_report(cascade):
+def construction_report(cascade, *, version=CONSTRUCTION_CONTRACT_VERSION):
     results, episodes, seen_actions, duplicates = [], [], {}, []
     for si, stage in enumerate(cascade["stages"]):
         for ei, episode in enumerate(stage["episodes"]):
@@ -143,7 +112,7 @@ def construction_report(cascade):
             results.append({"ParticipantReconstructor": {"participants": participants}})
             episodes.append({"locator": locator, "participant_ids": [p["participant_id"] for p in participants],
                              **check_temporal_scope(episode, participants=participants,
-                                                    transactions=episode["transactions"])})
+                                                    transactions=episode["transactions"], version=version)})
             for participant in participants:
                 for action in participant.get("actions", []):
                     key = (participant["participant_id"], scalar(action.get("name")), scalar(action.get("timestamp")))
@@ -151,7 +120,7 @@ def construction_report(cascade):
                         duplicates.append({"participant_id": key[0], "name": key[1], "timestamp": key[2],
                                            "previous": seen_actions[key], "current": locator})
                     seen_actions[key] = locator
-    return {"contract_version": CONSTRUCTION_CONTRACT_VERSION,
+    return {"contract_version": version,
             "identity_map": participant_registry(results), "episodes": episodes,
             "repeated_action_candidates": duplicates, "semantic_support_checked": False,
             "time_policy": "Reject only provably disjoint intervals; unknown/unparsed dates remain unchecked."}

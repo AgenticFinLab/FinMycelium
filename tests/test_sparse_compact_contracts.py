@@ -160,7 +160,7 @@ class CompactContractTest(unittest.TestCase):
     def test_report_includes_identity_scope_and_repetition_candidates(self):
         graph = cascade()
         report = construction_report(graph)
-        self.assertEqual(report["contract_version"], 2)
+        self.assertEqual(report["contract_version"], 3)
         self.assertEqual(len(report["identity_map"]), 1)
         self.assertEqual(len(report["repeated_action_candidates"]), 1)
         self.assertFalse(report["semantic_support_checked"])

@@ -6,6 +6,7 @@ import ast
 from functools import lru_cache
 from pathlib import Path
 
+from finmy.builder.event_time import BOUNDARY_INSTRUCTIONS
 from finmy.builder.utils import load_python_text
 
 
@@ -196,7 +197,7 @@ COMMON_USER_INPUT_BLOCK = """
 """.strip()
 
 
-EventLayoutReconstructorSys = COMMON_SYSTEM_PROMPT
+EventLayoutReconstructorSys = COMMON_SYSTEM_PROMPT + "\n\n" + BOUNDARY_INSTRUCTIONS
 EventLayoutReconstructorUser = (
     "Reconstruct the event skeleton only, then output raw JSON. Choose episode boundaries "
     "that cover the supported process without repeating the same occurrence. Preserve "
@@ -210,7 +211,7 @@ EventLayoutReconstructorUser = (
     + COMMON_USER_INPUT_BLOCK
 )
 
-SkeletonCheckerSys = COMMON_SYSTEM_PROMPT
+SkeletonCheckerSys = COMMON_SYSTEM_PROMPT + "\n\n" + BOUNDARY_INSTRUCTIONS
 SkeletonCheckerUser = (
     "Audit and correct the proposed event skeleton using Content as primary evidence. "
     "Before finalizing, compare all sources against the proposed scopes: retain separate "

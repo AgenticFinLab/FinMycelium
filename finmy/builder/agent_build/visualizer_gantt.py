@@ -37,9 +37,13 @@ Key Features:
 
 import os
 import math
+from datetime import datetime, timedelta
+from html import escape
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
+
+from finmy.builder.event_time import parse_event_time
 
 
 class EventCascadeGanttVisualizer:
@@ -220,103 +224,42 @@ class EventCascadeGanttVisualizer:
             plotly.graph_objects.Figure: The generated Plotly figure object.
         """
 
-        # --- Helpers ---
+        # Only the coordinates expand a coarse boundary to its calendar period.
+        # The endpoint label and the supporting text retain their own precision.
+        granularities = set()
 
-        def parse_date(d_obj):
-            """
-            Parse date from a dictionary with a 'value' key or a direct string.
-            Ensures 'unknown' values are treated as None.
-            """
-            import re
+        def boundaries(node):
+            fields = {}
+            hover = []
+            for key, prefix in (("start_time", "Start"), ("end_time", "Finish")):
+                field = node.get(key)
+                parsed = parse_event_time(field)
+                label = parsed.label if parsed else "Unknown"
+                fields[prefix] = None
+                if parsed:
+                    granularities.add(parsed.precision)
+                    fields[prefix] = parsed.first if prefix == "Start" else parsed.gantt_end
+                fields[prefix + "Label"] = label
+                fields[prefix + "Unknown"] = parsed is None
+                raw = field.get("value") if isinstance(field, dict) else field
+                wording = []
+                if isinstance(raw, str) and raw.lower() != "unknown" and (not parsed or raw != parsed.value):
+                    wording.append(raw)
+                quotes = field.get("evidence_source_contents") if isinstance(field, dict) else None
+                if isinstance(quotes, list):
+                    wording.extend(q for q in quotes if isinstance(q, str) and q)
+                excerpts = " · ".join(escape(item) for item in dict.fromkeys(wording))
+                line = f"{prefix}: {escape(label)}"
+                hover.append(f"{line}<br>{excerpts}" if excerpts else line)
+            return fields, "<br>".join(hover)
 
-            if d_obj is None:
-                return None
-            if isinstance(d_obj, dict):
-                d_str = d_obj["value"]
-            else:
-                d_str = d_obj
-            if isinstance(d_str, str) and d_str.lower() == "unknown":
-                return None
-            try:
-                return pd.to_datetime(d_str)
-            except (ValueError, TypeError, pd.errors.ParserError):
-                # Try to extract date pattern if simple parse fails
-                # e.g. "2025-11-17 (scheduled)" -> "2025-11-17"
-                # e.g. "2025-11-17 23:10 (est)" -> "2025-11-17 23:10"
-                if isinstance(d_str, str):
-                    # Match YYYY-MM-DD, optionally followed by T/space + HH:MM[:SS[.micros]][Z/offset]
-                    # This avoids matching partial times like "2025-11-17 00" (without colon)
-                    match = re.search(
-                        r"(\d{4}-\d{2}-\d{2}(?:[T\s]+\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?)",
-                        d_str,
-                    )
-                    if match:
-                        try:
-                            return pd.to_datetime(match.group(1))
-                        except Exception:
-                            pass
-                return None
-
-        def is_unknown(v):
-            """
-            Check if a raw time value represents an unknown or non-specific time.
-            """
-            if v is None:
-                return False
-            if isinstance(v, dict):
-                v = v.get("value", v)
-            return isinstance(v, str) and v.strip().lower() == "unknown"
-
-        def gran_code_for(v):
-            """
-            Determine the granularity code (e.g., 'YMD', 'YMDHM') for a date string.
-            Used to format time labels appropriately.
-            """
-            if v is None:
-                return None
-            if isinstance(v, dict):
-                v = v.get("value")
-            if not isinstance(v, str):
-                return None
-            s = v.strip()
-            if not s:
-                return None
-            if s.lower() == "unknown":
-                return None
-            col = s.count(":")
-            if col >= 2:
-                return "YMDHMS"
-            if col == 1:
-                return "YMDHM"
-            if " " in s:
-                # Check if the part after space looks like a time component (starts with digit)
-                # This prevents "2025-11-17 (scheduled)" from being treated as YMDH
-                after_space = s.split(" ", 1)[1].strip()
-                if (
-                    after_space
-                    and after_space[0].isdigit()
-                    and after_space.count(":") == 0
-                ):
-                    return "YMDH"
-            dash = s.count("-")
-            if dash >= 2:
-                return "YMD"
-            if dash == 1:
-                return "YM"
-            if dash == 0 and s.isdigit() and len(s) == 4:
-                return "Y"
-            return "YMDHMS"
-
-        # --- 1. Parse Data into DataFrame ---
         rows = []
-        gran_levels = []
         stages = cascade_data["stages"]
 
         for stage in stages:
             stage_id = stage["stage_id"]
             stage_name = stage["name"]["value"]
-            stage_start_raw = stage["start_time"]
-            stage_end_raw = stage["end_time"]
+            stage_times, stage_time_text = boundaries(stage)
             stage_descs = stage.get("descriptions", [])
 
             # Format descriptions
@@ -329,37 +272,23 @@ class EventCascadeGanttVisualizer:
                         desc_lines.append(f"- {d}")
             desc_str = "<br>".join(desc_lines) if desc_lines else "None"
 
-            stage_start = parse_date(stage_start_raw)
-            stage_end = parse_date(stage_end_raw)
-            gran_levels.append(gran_code_for(stage_start_raw))
-            gran_levels.append(gran_code_for(stage_end_raw))
-
             stage_label = f"STAGE: {stage_id}"
             rows.append(
                 {
                     "Task": stage_label,
-                    "Start": stage_start,
-                    "Finish": stage_end,
-                    "StartRaw": stage_start_raw,
-                    "FinishRaw": stage_end_raw,
-                    "StartUnknown": is_unknown(stage_start_raw),
-                    "FinishUnknown": is_unknown(stage_end_raw),
+                    **stage_times,
                     "Type": "Stage",
                     "Group": stage_id,
                     "StageName": stage_name,
                     "ID": stage_id,
-                    "Description": f"Stage: {stage_name}<br>Descriptions:<br>{desc_str}",
+                    "Description": f"Stage: {stage_name}<br>{stage_time_text}<br>Descriptions:<br>{desc_str}",
                 }
             )
 
-            episodes = stage["episodes"]
-            episodes.sort(key=lambda x: parse_date(x["start_time"]) or pd.Timestamp.min)
-
-            for ep_i, ep in enumerate(episodes):
+            for ep_i, ep in enumerate(stage["episodes"]):
                 ep_id = ep["episode_id"]
                 ep_title = ep["name"]["value"]
-                ep_start_raw = ep["start_time"]
-                ep_end_raw = ep["end_time"]
+                ep_times, ep_time_text = boundaries(ep)
                 ep_descs = ep.get("descriptions", [])
 
                 # Format episode descriptions
@@ -373,11 +302,6 @@ class EventCascadeGanttVisualizer:
                 ep_desc_str = "<br>".join(ep_desc_lines) if ep_desc_lines else "None"
 
                 ep_index = ep.get("index_in_stage", ep_i)
-
-                ep_start = parse_date(ep_start_raw)
-                ep_end = parse_date(ep_end_raw)
-                gran_levels.append(gran_code_for(ep_start_raw))
-                gran_levels.append(gran_code_for(ep_end_raw))
 
                 participants = ep["participants"]
                 parsed_parts = []
@@ -461,17 +385,12 @@ class EventCascadeGanttVisualizer:
                 rows.append(
                     {
                         "Task": ep_label,
-                        "Start": ep_start,
-                        "Finish": ep_end,
-                        "StartRaw": ep_start_raw,
-                        "FinishRaw": ep_end_raw,
-                        "StartUnknown": is_unknown(ep_start_raw),
-                        "FinishUnknown": is_unknown(ep_end_raw),
+                        **ep_times,
                         "Type": "Episode",
                         "Group": stage_id,
                         "ID": ep_id,
                         "IndexInStage": ep_index,
-                        "Description": f"Episode: {ep_title}<br>Descriptions:<br>{ep_desc_str}",
+                        "Description": f"Episode: {ep_title}<br>{ep_time_text}<br>Descriptions:<br>{ep_desc_str}",
                         "Title": ep_title,
                         "Participants": parsed_parts,
                         "Relations": parsed_rels,
@@ -498,7 +417,7 @@ class EventCascadeGanttVisualizer:
         episode_rows = [r for r in rows if r["Type"] == "Episode"]
 
         # Sort Episodes globally
-        episode_rows.sort(key=lambda x: x["Start"] or pd.Timestamp.min)
+        episode_rows.sort(key=lambda x: x["Start"] or datetime.min)
 
         # --- Adaptive Sizing Calculation ---
         # This section calculates visual parameters (height, marker size) based on data density.
@@ -546,12 +465,12 @@ class EventCascadeGanttVisualizer:
         valid_ends = [r["Finish"] for r in rows if r["Finish"] is not None]
         all_unknown_time = len(valid_starts) == 0 and len(valid_ends) == 0
 
-        default_start = pd.Timestamp.now()
+        default_start = datetime.now()
         default_end = default_start + pd.Timedelta(days=1)
 
         if valid_starts or valid_ends:
             if valid_starts:
-                min_time = min(valid_starts)
+                min_time = min(valid_starts + valid_ends)
             else:
                 min_time = min(valid_ends) - pd.Timedelta(hours=1)
 
@@ -768,24 +687,6 @@ class EventCascadeGanttVisualizer:
 
             return start_val, duration_ms, is_imputed
 
-        # Time label format aligned with x-axis granularity
-        gran_levels_clean = [g for g in gran_levels if g is not None]
-        order_map = {"Y": 0, "YM": 1, "YMD": 2, "YMDH": 3, "YMDHM": 4, "YMDHMS": 5}
-        fmt_code = (
-            max(gran_levels_clean, key=lambda c: order_map.get(c, 0))
-            if gran_levels_clean
-            else "YMDHM"
-        )
-        fmt_map = {
-            "Y": "%Y",
-            "YM": "%Y-%m",
-            "YMD": "%Y-%m-%d",
-            "YMDH": "%Y-%m-%d %H",
-            "YMDHM": "%Y-%m-%d %H:%M",
-            "YMDHMS": "%Y-%m-%d %H:%M:%S",
-        }
-        time_label_fmt = fmt_map.get(fmt_code, "%Y-%m-%d %H:%M")
-
         # --- Pre-calculate Time Label Tiers (Per-Episode Staggering) ---
         # Strategy: To avoid label overlap, we assign different vertical "tiers" (height offsets)
         # to the start/end time labels of different episodes.
@@ -854,12 +755,6 @@ class EventCascadeGanttVisualizer:
             tier_occupancy[best_tier_idx].append(s_val)
             tier_occupancy[best_tier_idx].append(e_val)
 
-        stage_pairs_nonnull = [
-            (r["Start"], r["Finish"])
-            for r in stage_rows
-            if r["Start"] is not None and r["Finish"] is not None
-        ]
-        same_times = len(stage_pairs_nonnull) > 0 and len(set(stage_pairs_nonnull)) == 1
         stage_offset_map = {}
         display_max_end = None
         cumulative_offset = pd.Timedelta(0)
@@ -908,17 +803,6 @@ class EventCascadeGanttVisualizer:
                 hovers.append(r["Description"])
             # Compute offset to ensure non-overlap in all-unknown case
             if all_unknown_time:
-                if placed_last_end is not None:
-                    required_start = placed_last_end + gap_td
-                    min_raw_start = min(raw_starts)
-                    offset_td = (
-                        required_start - min_raw_start
-                        if required_start > min_raw_start
-                        else pd.Timedelta(0)
-                    )
-                else:
-                    offset_td = pd.Timedelta(0)
-            elif same_times:
                 if placed_last_end is not None:
                     required_start = placed_last_end + gap_td
                     min_raw_start = min(raw_starts)
@@ -996,7 +880,7 @@ class EventCascadeGanttVisualizer:
                     width=1.4,
                 )
             )
-            if all_unknown_time or same_times:
+            if all_unknown_time:
                 placed_last_end = max(
                     (s + pd.to_timedelta(d, unit="ms"))
                     for s, d in zip(x_starts, x_durs)
@@ -1578,18 +1462,9 @@ class EventCascadeGanttVisualizer:
                 start_label_y = tier_map.get((ep_id, "start"), 0.1)
                 end_label_y = tier_map.get((ep_id, "end"), 0.1)
 
-                start_label = (
-                    pd.Timestamp(start_ts).strftime(time_label_fmt)
-                    if isinstance(start_ts, (pd.Timestamp,))
-                    else str(start_ts)
-                )
-                end_label = (
-                    pd.Timestamp(end_ts).strftime(time_label_fmt)
-                    if isinstance(end_ts, (pd.Timestamp,))
-                    else str(end_ts)
-                )
+                start_label = local_eps[j]["StartLabel"]
+                end_label = local_eps[j]["FinishLabel"]
 
-                start_label_len = len(str(start_label))
                 start_unknown = (
                     local_eps[j]["StartUnknown"] and local_eps[j]["Start"] is None
                 )
@@ -1667,15 +1542,10 @@ class EventCascadeGanttVisualizer:
                         fillcolor="rgba(0,0,0,0)",
                         layer="above",
                     )
-                    center_label = (
-                        pd.Timestamp(mid_x).strftime(time_label_fmt)
-                        if isinstance(mid_x, (pd.Timestamp,))
-                        else str(mid_x)
-                    )
                     fig.add_annotation(
                         x=mid_x,
                         y=start_text_y,
-                        text=center_label,
+                        text=start_label if start_label == end_label else f"{start_label} → {end_label}",
                         showarrow=False,
                         align="center",
                         yanchor="top",
@@ -1879,22 +1749,13 @@ class EventCascadeGanttVisualizer:
         if not valid_ends and display_max_end is not None:
             range_x_initial[1] = display_max_end
         chart_title = cascade_data["title"]["value"]
-        gran_levels_clean = [g for g in gran_levels if g is not None]
-        order_map = {"Y": 0, "YM": 1, "YMD": 2, "YMDH": 3, "YMDHM": 4, "YMDHMS": 5}
-        fmt_code = (
-            max(gran_levels_clean, key=lambda c: order_map.get(c, 0))
-            if gran_levels_clean
-            else "YMDHM"
-        )
-        fmt_map = {
-            "Y": "%Y",
-            "YM": "%Y-%m",
-            "YMD": "%Y-%m-%d",
-            "YMDH": "%Y-%m-%d %H",
-            "YMDHM": "%Y-%m-%d %H:%M",
-            "YMDHMS": "%Y-%m-%d %H:%M:%S",
+        tick_formats = {
+            "year": "%Y", "quarter": "%Y Q%q", "month": "%Y-%m",
+            "day": "%Y-%m-%d", "hour": "%Y-%m-%d %H",
+            "minute": "%Y-%m-%d %H:%M", "second": "%Y-%m-%d %H:%M:%S",
         }
-        tickformat_str = fmt_map.get(fmt_code, "%Y-%m-%d %H:%M")
+        tick_precision = next((p for p in reversed(tick_formats) if p in granularities), "minute")
+        tickformat_str = tick_formats[tick_precision]
 
         # --- Add Legend for Participants ---
         unique_participants = {}
@@ -1994,6 +1855,7 @@ class EventCascadeGanttVisualizer:
                 rangeslider=dict(visible=False),
                 title="Time",
                 tickformat=tickformat_str,
+                dtick="M3" if tick_precision == "quarter" else None,
                 hoverformat=tickformat_str,
                 showticklabels=False if all_unknown_time else True,
             ),
@@ -2059,18 +1921,15 @@ class EventCascadeGanttVisualizer:
                         ],
                     },
                 )
-                dataset_min_ms = int(
-                    pd.Timestamp(unknown_anchor if all_unknown_time else min_time).value
-                    // 1_000_000
-                )
+                epoch = datetime(1970, 1, 1)
+                left = unknown_anchor if all_unknown_time else min_time
+                dataset_min_ms = (left - epoch) // timedelta(milliseconds=1)
                 effective_max_right = (
                     display_max_end
                     if (not valid_ends and display_max_end is not None)
                     else (max_time + end_buffer)
                 )
-                dataset_max_ms = int(
-                    pd.Timestamp(effective_max_right).value // 1_000_000
-                )
+                dataset_max_ms = (effective_max_right - epoch) // timedelta(milliseconds=1)
                 window_ms = int(window_sec * 1000)
                 min_window_ms = int(slider_min_sec * 1000)
                 max_window_ms = int((dataset_max_ms - dataset_min_ms) * 1.5)
@@ -2091,7 +1950,7 @@ var maxMs = {dataset_max_ms};
 var winMs = {window_ms};
 var minWindowMs = {min_window_ms};
 var maxWindowMs = {max_window_ms};
-var timeFormatCode = "{fmt_code}";
+var timePrecision = "{tick_precision}";
 var slider = document.getElementById('time-window-slider');
 var label = document.getElementById('time-window-label');
 var compact = document.getElementById('compactness-slider');
@@ -2105,11 +1964,12 @@ function fmt(ms) {{
   var h = z2(d.getUTCHours());
   var m = z2(d.getUTCMinutes());
   var s = z2(d.getUTCSeconds());
-  if (timeFormatCode === 'Y') return String(Y);
-  if (timeFormatCode === 'YM') return Y + '-' + M;
-  if (timeFormatCode === 'YMD') return Y + '-' + M + '-' + D;
-  if (timeFormatCode === 'YMDH') return Y + '-' + M + '-' + D + ' ' + h;
-  if (timeFormatCode === 'YMDHM') return Y + '-' + M + '-' + D + ' ' + h + ':' + m;
+  if (timePrecision === 'year') return String(Y);
+  if (timePrecision === 'quarter') return Y + ' Q' + (1 + Math.floor(d.getUTCMonth() / 3));
+  if (timePrecision === 'month') return Y + '-' + M;
+  if (timePrecision === 'day') return Y + '-' + M + '-' + D;
+  if (timePrecision === 'hour') return Y + '-' + M + '-' + D + ' ' + h;
+  if (timePrecision === 'minute') return Y + '-' + M + '-' + D + ' ' + h + ':' + m;
   return Y + '-' + M + '-' + D + ' ' + h + ':' + m + ':' + s;
 }}
 function fmtDuration(ms) {{

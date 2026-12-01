@@ -17,6 +17,7 @@ from langgraph.graph import END, StateGraph
 from lmbase.inference.base import InferInput
 
 from finmy.builder.base import AgentState, BaseBuilder, BuildInput, BuildOutput
+from finmy.builder.event_time import normalize_build_times
 from finmy.builder.utils import run_single_inference
 
 from .context_assets import (
@@ -824,11 +825,11 @@ class SparseRagBuilder(BaseBuilder):
                 raise ValueError(reason)
         validate_role(agent_name, payload)
         version = state.get("construction_contract_version", CONSTRUCTION_CONTRACT_VERSION)
-        if version == CONSTRUCTION_CONTRACT_VERSION and agent_name in {"SkeletonReconstructor", "SkeletonChecker"}:
+        if version >= 2 and agent_name in {"SkeletonReconstructor", "SkeletonChecker"}:
             for stage in payload["stages"]:
                 for episode in stage["episodes"]:
-                    check_temporal_scope(episode)
-        if version == CONSTRUCTION_CONTRACT_VERSION and agent_name in {
+                    check_temporal_scope(episode, version=version)
+        if version >= 2 and agent_name in {
             "ParticipantReconstructor", "TransactionReconstructor", "EpisodeReconstructor"
         }:
             _, _, _, target, _ = self._get_episode_by_sequence_index(
@@ -836,9 +837,9 @@ class SparseRagBuilder(BaseBuilder):
             )
             if agent_name == "ParticipantReconstructor":
                 validate_participant_identity(payload["participants"], state["agent_results"])
-                check_temporal_scope(target, participants=payload["participants"])
+                check_temporal_scope(target, participants=payload["participants"], version=version)
             elif agent_name == "TransactionReconstructor":
-                check_temporal_scope(target, transactions=payload["transactions"])
+                check_temporal_scope(target, transactions=payload["transactions"], version=version)
             else:
                 validate_episode_reuse(payload, target)
         if agent_name not in {"TransactionReconstructor", "EpisodeReconstructor"}:
@@ -885,13 +886,18 @@ class SparseRagBuilder(BaseBuilder):
         )
         system_msg, user_msg = self._format_agent_messages(agent_name, prompt_kwargs)
         savename = self._agent_save_name(state, agent_name)
+
+        def prepare_role_result(payload):
+            normalize_build_times(agent_name, payload)
+            self._validate_agent_output(state, agent_name, payload)
+
         parsed_result = self._infer_and_parse_json(
             agent_name,
             system_msg,
             user_msg,
             prompt_kwargs,
             savename,
-            validator=lambda payload: self._validate_agent_output(state, agent_name, payload),
+            validator=prepare_role_result,
         )
 
         meta: dict[str, Any] | None = None
@@ -1214,7 +1220,7 @@ class SparseRagBuilder(BaseBuilder):
         manifest_path = Path(self.save_dir) / "RunManifest.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
         contract_version = manifest.get("construction_contract_version", 1)
-        if type(contract_version) is not int or contract_version not in {1, CONSTRUCTION_CONTRACT_VERSION}:
+        if type(contract_version) is not int or contract_version not in {1, 2, CONSTRUCTION_CONTRACT_VERSION}:
             raise ValueError("Unsupported construction contract version")
         if strict:
             if manifest.get("status") != "completed":
@@ -1291,8 +1297,8 @@ class SparseRagBuilder(BaseBuilder):
         cascade = self.integrate_results(dummy_state)
         if strict or os.path.isfile(plan_path):
             validate_cascade(cascade)
-        if contract_version == CONSTRUCTION_CONTRACT_VERSION:
-            report = construction_report(cascade)
+        if contract_version >= 2:
+            report = construction_report(cascade, version=contract_version)
             if strict:
                 recorded = json.loads((Path(self.save_dir) / "ConstructionCheck.json").read_text())
                 if report != recorded:
