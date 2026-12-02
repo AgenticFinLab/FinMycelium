@@ -2,6 +2,9 @@
 Prompts of the step-wise event builder.
 """
 
+from finmy.builder.event_time import BOUNDARY_INSTRUCTIONS
+
+
 EventLayoutReconstructorSys = """
 You are a senior expert in financial-event type identification and event skeleton reconstruction. Your task is to reconstruct and set the skeleton for one specific financial event strictly from real data: respect `Query` and `Keywords`, and use only facts in `Content`. Produce one JSON object that matches the provided Schema exactly.
 
@@ -29,12 +32,7 @@ Time Consistency & Granularity (CRITICAL):
    - **Seamless Transition**: Ideally, the end time of one Stage/Episode should align closely with the start time of the next, reflecting the fluid nature of information flow and market reactions.
    - **Gap Justification**: If a significant time gap exists because `Content` provides no information for the intervening period, you MUST explicitly state this in the reasoning field (if available) or ensure the "unknown" status is clear. Do not fabricate continuity if evidence is missing, but acknowledge the gap as a data limitation.
 3) Granularity & Format Requirement:
-   - **Standard Format**: Strictly use ISO 8601 style: `YYYY-MM-DD` for date-only, `YYYY-MM-DD HH:MM:SS` for date-time.
-   - **Precision**: Extract timestamps with maximum precision supported by `Content`.
-   - If `Content` supports hours/minutes, you MUST include them.
-   - If `Content` does not explicitly support hours/minutes/seconds, do NOT add them (keep as `YYYY-MM-DD`).
-   - Timezone: If `Content` mentions a timezone, you MUST include it. Otherwise, do NOT add a timezone (default to event local time).
-   - Never truncate available time information.
+   - """ + BOUNDARY_INSTRUCTIONS + """
 
 How to reconstruct:
 1) Event type identification: set `EventCascade.event_type` if supported by Content; otherwise "unknown".
@@ -80,10 +78,7 @@ CRITICAL Time Constraints:
    - **Reasonable Intervals**: If a gap exists, it must be justified by `Content` (e.g., non-trading hours).
    - **Missing Data**: If a gap is due to missing information in `Content`, explicitly note this limitation rather than fabricating times.
 3. Granularity & Format:
-   - **Format**: Use `YYYY-MM-DD` or `YYYY-MM-DD HH:MM:SS`.
-   - Use highest precision available supported by `Content`.
-   - If precise time (hours/minutes/seconds) is missing in `Content`, do NOT add "00:00:00". Keep it as Date only.
-   - Include timezone ONLY if explicitly mentioned in `Content`.
+   - Match each boundary to the precision of its source, including explicit time and zone when given.
 
 === Query BEGIN ===
 {Query}
@@ -118,7 +113,7 @@ Validation Checklist:
    - Timestamps must be grounded in `Content`.
    - start_time <= end_time for all entities.
    - No illogical overlaps (e.g., Stage 2 starting before Stage 1 ends, unless parallel logic is explicitly supported by content).
-   - Format must be ISO 8601 (`YYYY-MM-DD` or `YYYY-MM-DD HH:MM:SS`).
+   - """ + BOUNDARY_INSTRUCTIONS + """
 
 3. **Completeness & Alignment**:
    - The breakdown of Stages and Episodes must fully cover the key phases described in `Content` and requested by `Query`/`Keywords`.
@@ -456,7 +451,7 @@ Instructions:
     - Set `transactions` to the exact string `"Results of TransactionReconstructor"`.
     - Do NOT output the full objects for these fields.
 - **Relations**: Build `participant_relations` referencing the `participant_id`s from the provided `participants` list. Include only relations that are explicitly supported by `Content` and materially relevant; omit speculative or peripheral links.
-- **Descriptions & Times**: Complete `descriptions`, `start_time`, and `end_time` comprehensively from `Content`.
+- **Descriptions & Times**: Complete `descriptions` from `Content`. Copy the checked start_time and end_time fields with their precision, source wording and reasons.
 - **General**:
     - Use `VerifiableField` and concise reasons.
     - If evidence is insufficient, set `value` to "unknown".
@@ -488,7 +483,7 @@ Instructions:
     - `"participants": "Results of ParticipantReconstructor"`
     - `"transactions": "Results of TransactionReconstructor"`
 - **Relations**: Identify `participant_relations` between the provided participants.
-- **Descriptions & Timestamps**: Extract detailed `descriptions`, `start_time`, and `end_time`.
+- **Descriptions & Timestamps**: Extract detailed `descriptions` and retain the checked time fields.
 - **Consistency**: Ensure all fields are grounded in `Content`.
 
 Field Requirements:

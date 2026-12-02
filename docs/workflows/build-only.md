@@ -63,6 +63,23 @@ python -m finmy.runner.build_only_runner --config configs/build_only_sparse.yml 
 does not invalidate a completed JSON build. Failed builds exit nonzero. There
 is no implicit resume or automatic restart of a failed run.
 
+## Dates on the ordinary event Gantt
+
+The two builders keep the existing `start_time` and `end_time` fields for
+events, stages and episodes. Each `value` uses the precision supported by the
+source, for example `2001`, `2001-Q1` (calendar quarter), `2001-04`,
+`2001-04-26` or a timestamp with its stated time and offset. Either endpoint
+may be `unknown`. Keep the original wording in `evidence_source_contents`
+and explain approximations or deductions in `reasons`. A report covering the
+quarter ended March 31 supplies a reporting period. Dating its filing requires
+evidence about the filing itself.
+
+The exported Gantt and workbench preview locate coarse bounds at the beginning
+or end of the named period. The label shows the supplied precision, such as
+**2001 Q1**. Existing graphs can be rendered directly. Common older expressions
+such as “first quarter of 2001” and “in and around April 2002” are read without
+editing the graph. Each unsupported boundary is displayed as unknown.
+
 ## Outputs and replay
 
 Through this entry, both builders return `BuildOutput.event_cascades` and save
