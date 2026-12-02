@@ -74,20 +74,8 @@ and explain approximations or deductions in `reasons`. A report covering the
 quarter ended March 31 supplies a reporting period. Dating its filing requires
 evidence about the filing itself.
 
-In the exported Gantt and workbench preview, stages share one row, ordered
-left to right by `index_in_event`. Each stage shows its reported dates and
-the sequence of its episodes. Overlapping stage dates keep their original
-labels. The horizontal position in this row shows the stage's place in
-the graph. Panning the episode calendar leaves the row in place.
-
-An episode with two unknown endpoints appears under its parent stage with
-**Date unknown**, in `index_in_stage` order. The detailed Gantt keeps its
-participants and relationships there. For older groups with no indexes,
-numbered S/E identifiers are sorted numerically. Array order breaks ties
-and supplies missing positions for other records.
-
-Episodes with a known endpoint use the calendar. Coarse bounds are located
-at the beginning or end of the named period. The label shows the supplied precision, such as
+The exported Gantt and workbench preview locate coarse bounds at the beginning
+or end of the named period. The label shows the supplied precision, such as
 **2001 Q1**. Existing graphs can be rendered directly. Common older expressions
 such as “first quarter of 2001” and “in and around April 2002” are read without
 editing the graph. Each unsupported boundary is displayed as unknown.

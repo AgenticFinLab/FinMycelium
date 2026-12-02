@@ -14,7 +14,6 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from finmy.builder.agent_build.gantt_stage_order import add_stage_order, ordered_stage_groups
 from finmy.builder.event_time import parse_event_time
 from finmy.workbench.domain import (
     FIELDS, MODELS, LANGUAGES, RELATIONS, TABLE_LABELS,
@@ -315,45 +314,43 @@ def review_form(store, eid, kind):
 
 
 def timeline(graph):
-    groups = ordered_stage_groups(graph)
-    if not groups:
-        st.info("暂无可绘制的阶段")
+    rows, missing = [], []
+    for stage in graph["stages"]:
+        for node, category in [(stage, "阶段")] + [(ep, "情节") for ep in stage["episodes"]]:
+            start = parse_event_time(node.get("start_time"))
+            end = parse_event_time(node.get("end_time"))
+            identity = node.get("stage_id", node.get("episode_id", ""))
+            name = f"{identity} · {unwrap(node.get('name'))}"
+            if (not start and not end) or (start and end and start.first > end.last):
+                missing.append(name)
+                continue
+            label = f"{start.label if start else 'Unknown'} → {end.label if end else 'Unknown'}"
+            rows.append({"name": name, "start": start, "end": end, "kind": category, "date": label})
+    if missing:
+        st.caption("时间待核对 · " + "、".join(missing))
+    if not rows:
+        st.info("暂无可绘制的时间区间")
         return
-    rows, inverted = [], []
-    for stage, episodes in groups:
-        for ep in episodes:
-            start = parse_event_time(ep.get("start_time"))
-            end = parse_event_time(ep.get("end_time"))
-            name = f"{stage['stage_id']} / {ep['episode_id']} · {unwrap(ep.get('name'))}"
-            if start and end and start.first > end.last:
-                inverted.append(name)
-            elif start or end:
-                label = f"{start.label if start else 'Unknown'} → {end.label if end else 'Unknown'}"
-                rows.append({"name": name, "start": start, "end": end, "date": label})
-    if inverted:
-        st.caption("起止时间待核对 · " + "、".join(inverted))
-
     fig = go.Figure()
-    intervals = [r for r in rows if r["start"] and r["end"]]
-    if intervals:
-        fig.add_trace(go.Bar(
-            name="情节", y=[r["name"] for r in intervals], base=[r["start"].first.isoformat() for r in intervals],
-            x=[max(1, (r["end"].last - r["start"].first) // timedelta(milliseconds=1)) for r in intervals],
-            orientation="h", marker_color="#5d86ad", customdata=[r["date"] for r in intervals],
-            hovertemplate="%{y}<br>%{customdata}<extra></extra>"))
-    single = [r for r in rows if not r["start"] or not r["end"]]
-    if single:
-        fig.add_trace(go.Scatter(
-            name="情节", mode="markers", marker_color="#5d86ad", y=[r["name"] for r in single],
-            x=[r["start"].first if r["start"] else r["end"].gantt_end for r in single],
-            customdata=[r["date"] for r in single], hovertemplate="%{y}<br>%{customdata}<extra></extra>"))
-    fig.update_layout(margin=dict(l=0, r=10, t=12, b=20), paper_bgcolor="white", plot_bgcolor="white",
-                      font=dict(family="Arial", size=12), barmode="overlay", showlegend=False,
-                      xaxis=dict(type="date", title="Episode time", gridcolor="#edf0f2"),
-                      yaxis=dict(anchor="x", autorange="reversed", categoryorder="array",
-                                 categoryarray=[r["name"] for r in rows]))
-    add_stage_order(fig, groups, calendar_height=min(850, 75 + 38 * len(rows)) if rows else 0)
+    for kind, color in [("阶段", "#198376"), ("情节", "#5d86ad")]:
+        selected = [r for r in rows if r["kind"] == kind and r["start"] and r["end"]]
+        fig.add_trace(go.Bar(name=kind, y=[r["name"] for r in selected], base=[r["start"].first.isoformat() for r in selected],
+                             x=[max(1, (r["end"].last - r["start"].first) // timedelta(milliseconds=1)) for r in selected],
+                             orientation="h", marker_color=color, customdata=[r["date"] for r in selected],
+                             hovertemplate="%{y}<br>%{customdata}<extra></extra>"))
+        single = [r for r in rows if r["kind"] == kind and (not r["start"] or not r["end"])]
+        if single:
+            fig.add_trace(go.Scatter(mode="markers", showlegend=False, marker_color=color,
+                                     y=[r["name"] for r in single],
+                                     x=[r["start"].first if r["start"] else r["end"].gantt_end for r in single],
+                                     customdata=[r["date"] for r in single],
+                                     hovertemplate="%{y}<br>%{customdata}<extra></extra>"))
+    fig.update_layout(height=max(260, min(900, 90 + len(rows) * 38)), margin=dict(l=0, r=10, t=25, b=15),
+                      paper_bgcolor="white", plot_bgcolor="white", font=dict(family="Arial", size=12), barmode="overlay",
+                      legend=dict(orientation="h", y=1.12), xaxis=dict(type="date", gridcolor="#edf0f2"),
+                      yaxis=dict(autorange="reversed", categoryorder="array", categoryarray=[r["name"] for r in rows]))
     st.plotly_chart(fig, width="stretch", config={"displaylogo": False})
+    st.caption("标签保留原始时间精度；只有一个已知端点时显示为点。")
 
 
 def graph_panel(store, eid):
