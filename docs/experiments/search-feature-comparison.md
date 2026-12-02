@@ -1,6 +1,6 @@
 # 搜索功能演进与效果对比
 
-最新追加结果见[分层记忆、语义收益与问题驱动研究](#latest-20261201-search-memory)，包含筛选后的主要版本、实测机制与五张对比图。以下较早章节保留历史口径。
+最新追加结果见[语义冗余复核与来源关联](#latest-20261202-semantic-redundancy-provenance)。以下较早章节保留历史口径及图表。
 
 截至 2026-11-26，检索采用任务范围复核版，以精简＋BM25 作为固定对照。工作台新任务默认使用 Ark DeepSeek V4.1 Flash。11 月 24 日的 Kimi 对照使用 Ark，11 月 25 日和 26 日追加的两轮使用 DeepSeek 官方 API。各轮的服务估价和统一单价折算在相应表格中标明。[任务范围复核结果](#latest-20261126) · [仓库搜索配置](../../configs/search.yml)
 
@@ -406,3 +406,56 @@ Qwen3-Embedding-8B 作用于结构化记忆召回、方向关联与收益比较�
 Semantic Review 的 `output.json.git_commit` 记录 `656edd4`，为当时应用语义补丁的基线；实际搜索源码指纹为 `21d3981e0dac9f943ab03a44b1f2759867e3f1a344b1dd754e547bff73471fb0`。Question-driven 的基础 Commit 为 `f7e5034`，实际指纹为 `5a44d1808575c0471fa1438baa780a8ec333f188f983ec70805d92947d137ee4`，归档配置包含 `question_driven: true`。模型调用、Token 及原文规模见 `output.json`；上下文与语义比较见 `trace.jsonl`；收益及复核状态见 `runs/initial/run.json`。完整运行与同名失败归档应分开，不使用 5 次调用的失败归档代表 Semantic Review。
 
 复现入口沿用 `python -m finmy.search.eval --task examples/search_eval/buffett_goldman.json --eval_mode manual --fresh`。对候选的后续验证应在相同任务与配置下独立复跑，不把单次运行当成模块消融。人物行动、原文定位和剩余缺口见[人物事件对比](person-search-three-event-comparison.md#latest-20261201-question-driven)。
+
+<a id="latest-20261202-semantic-redundancy-provenance"></a>
+
+## 2026-12-02 追加：语义冗余复核与来源关联
+
+本轮以 Question-driven 为对照，复用现有 Semantic Review：原文重叠或相同知识描述触发比较，语义冗余需定位既有 Gain ID 并核对双方原文；确认的共同命题保存 `additional_sources`。来源关联与正文选材分离，不替换已有事实引用，不删除正文。四类 Gain、Embedding 比较阈值 0.65、Grep/BM25、Coverage、研究调度和停止阈值保持不变。[实现说明](../workflows/search-semantic-redundancy.md)。
+
+### 质量与效率
+
+| 指标 | Question-driven | 语义冗余复核与来源关联 |
+|---|---:|---:|
+| 固定事实 /20 | 20 | 19 |
+| 人物行动 /8 | 7 | 6 |
+| Context 完整 / 部分 / 缺失 | 35 / 11 / 5 | 34 / 11 / 6 |
+| 有覆盖 /51 | 46 | 45 |
+| 模型调用 | 56 | 44 |
+| 查询轮 / 搜索请求 | 8 / 24 | 8 / 24 |
+| 登记阅读来源 | 31 | 35 |
+| 输入 token | 1,124,947 | 908,980 |
+| 输出 token（含推理） | 204,446 | 175,346 |
+| 总 token | 1,329,393 | 1,084,326 |
+| 峰值上下文字符（含 system） | 64,834 | 64,831 |
+| 交付原文单元 | 113 | 107 |
+| 交付原文字符 | 38,412 | 40,090 |
+| 执行时间 | 41分27秒 | 35分05秒 |
+| 结束触发 | `substantive_stall` | `substantive_stall` |
+| 最终停止理由 | `low_gain` | `insufficient` |
+
+本轮模型调用少12次（−21.4%）、总 token 少18.4%、端到端耗时减少15.4%；交付原文字符增加4.4%，覆盖略降。该对照为独立单次在线运行，不能将开销变化单独归因于语义复核改动。沿用固定20项事实、8项人物行动、51组 Context 的实际交付原文评分，不计算历史共同证据池排名指标。逐项结果见[人物事件对比](person-search-three-event-comparison.md#latest-20261202-semantic-redundancy-provenance)。
+
+本轮交付29个来源、50,283字符（含出处），输入缓存命中181,504 token。按此前统一价格（未缓存输入 ¥1/M、缓存输入 ¥0.02/M、输出 ¥4/M）估算模型费为 ¥1.43，不含搜索服务费。44次均有用量；未触发 idle-timeout 重试。107/107个交付单元与版本化缓存及 Builder 正文一致。`exact_duplicate_text_fraction=0` 不代表语义无重复。
+
+### 机制检验
+
+| 指标 | Question-driven | 本轮 |
+|---|---:|---:|
+| new | 18 | 22 |
+| strengthening | 12 | 6 |
+| context | 19 | 20 |
+| 持久复核已解决 / 注册 | 17/17 | 9/9 |
+| 最后实质增益轮次 | 49 | 35 |
+| 最终模型调用 | 56 | 44 |
+
+本轮9项持久复核全部完成（new 2、strengthening 3、context 3、redundant 1），Gain 审核拒绝为0。第40轮唯一的额外来源关联成功登记（1/1），人工核对共同命题正确（1/1）：两段原文均支持 Buffett 提出10%优先股及权证、9月23日达成交易。代表原文 `G-000024-002` 与附加来源均实际交付，关系保存在 run、完整材料清单及 selection 中。来源关联不意味着全文等价或已确认独立来源性。本轮没有由来源关联触发的正文删除。
+
+第20轮将实际收股相对于预定交付认作 `strengthening`，保留完成证据。此次未观察到计划与实际完成被直接判为重复的语义复核错误；单次冗余复核不足以估计总体误判率。既有 Gain 描述仍有将预定交付表述为实际交付的例子，需区分摘要准确性与冗余判定。
+
+剩余缺口：F11 的2009年股东信已呈现却因跨公司合计数据被排除；CFO 15分钟磋商原文已缓存但未读；既有 Coverage 仍有5项 redundant 选材判定，包括融资股数与发行价格。第35轮最后获得实质增益，第44轮按停滞触发完成交付，但 Search 状态为 `insufficient`；50,283字符已交付且 `delivery_issues=[]`。这些现象发生在既有阅读、证据选择和收尾环节，未发现与本轮来源关联或语义冗余判定的直接因果关系。下游 Builder 是否受该状态影响尚未实测。
+
+### 归档与复现
+
+- 本轮 `eval-5a32024784dcf756.zip`；实验归档 `output.json.git_commit=0d0794cb3e0271f58821c5a0ce9eb312b0a83c4a`，`search_code_sha256=079ca74da922c60cf13aef61e5c43a9946175f44c034625348cb216b42962894`；`run.json.code_sha256=ff671f5d9155d7f410871eb1da943df50d0aa4a42f89dceafbe140ad6607307f`。对应修改已提交远程 `90f01f6ecd90e55b9be7a67eb6145baa10bbe144`，归档不冒充该 commit 的纯净复跑。任务 SHA-256 `5e24ce164273d9f6d17047d174f663e920a38276eda85866933942256e6e5556`。
+- 上一保留版本 `eval-409444aefee35828.zip`，使用前节已保存的 Question-driven 评分与用量。本轮 `output.json` 外层 finished、manual_review_pending、metrics=null；实际 Search 为 insufficient。资源指标来自 usage、material_stats 和 invocation_seconds，语义复核及来源关系来自 run.json、trace.jsonl、complete_material.json 和 selection.json。未重跑 Builder，未修改历史图表。
