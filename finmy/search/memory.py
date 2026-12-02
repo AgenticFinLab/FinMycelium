@@ -66,6 +66,12 @@ def _records(data, kind):
         # Review IDs are addressable through the existing gain registry; there
         # is no second knowledge store. Full records remain in SearchState.
         progress = data.get('substantive_progress', {})
+        for link in progress.get('additional_sources', []):
+            gid = link['gain_id']
+            if gid in rows:
+                row = dict(rows[gid])
+                row['additional_sources'] = row.get('additional_sources', []) + [link['source']]
+                rows[gid] = row
         rows.update(progress.get('semantic_review_records', {}))
         from .research_gain import review_id
         rows.update({p.get('id') or review_id(p['claim']): p for p in progress.get('semantic_pending', [])})

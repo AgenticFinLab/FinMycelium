@@ -585,7 +585,7 @@ def prepare_context(state, tools):
 
 
 
-def execute_action(state, tools, action, *, semantic_review_ids=()):
+def execute_action(state, tools, action, *, semantic_review_ids=(), semantic_review_targets=None):
     if not isinstance(action,dict):
         raise ValueError('Action must be an object')
     action = dict(action)  # Derived checks must not rewrite the recorded model decision.
@@ -598,7 +598,7 @@ def execute_action(state, tools, action, *, semantic_review_ids=()):
     decision_policy.record_deferrals(state, deferrals)
     if gain_enabled:
         research_gain.review(state,claims,before, semantic_reviews=semantic_reviews,
-                             offered_ids=semantic_review_ids)
+                             offered_ids=semantic_review_ids, offered_targets=semantic_review_targets)
         action = finalization.prepare_finish(state,action)
     if state.config.research_direction.get('enabled', False):
         # Evidence is committed before the next tool action. Charge a mark to
@@ -829,7 +829,7 @@ def run_agent(state, tools, model=None, *, max_steps=None):
         context=prepare_context(state,tools)
         # Retrieve comparison candidates over the actual forthcoming excerpts,
         # after all existing presentation and review-budget decisions.
-        from .semantic_memory import enrich_context, offered_review_ids
+        from .semantic_memory import enrich_context, offered_review_ids, offered_duplicate_targets
         context=enrich_context(state,context,model_context,len(SYSTEM_PROMPT))
         if len(SYSTEM_PROMPT) + len(model_context(context)) > state.config.max_model_context_chars:
             context=context_for(state,finalize=True)
@@ -881,7 +881,8 @@ def run_agent(state, tools, model=None, *, max_steps=None):
             marks_before = len(state.data.get('priority_passages', []))
             pending_before = sum(r['end']-r['start'] for r in pending_passages(state))
             feedback=execute_action(state,tools,action,
-                                    semantic_review_ids=offered_review_ids(context))
+                                    semantic_review_ids=offered_review_ids(context),
+                                    semantic_review_targets=offered_duplicate_targets(context))
             action=feedback.pop('executed_action',action)
             progress_feedback = dict(feedback,progress=dict(feedback.get('progress',{}),
                 new_chars=feedback.get('progress',{}).get('new_chars',0)+presented_chars))

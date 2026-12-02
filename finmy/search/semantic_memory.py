@@ -194,26 +194,30 @@ def enrich_context(state, context, serialize, system_chars):
     from .inspection import context_passages
     from .memory import WORKING_TARGET, _active_query
     guidance=('Complete EVERY offered pending review in this same response using '
-              'semantic_reviews: [{"id":"SR-...","verdict":"new|strengthening|redundant|unsupported",'
+              'semantic_reviews: [{"id":"SR-...","verdict":"new|strengthening|redundant|unsupported|unresolved",'
               '"reason":"concrete material difference or reason for rejection"}]. '
               'Use the supplied candidate original to check support; compare with ALL related prior statements. '
               'New or strengthening must add material knowledge or meaningful independent support. '
-              'Same fact in different words or another copy is redundant. If the original does not support '
-              'the candidate, use unsupported. Prior statements are not verified truth. Distinguish plans vs actual, '
-              'dates, actors, quantities, negation and attribution. Do not resubmit coordinates or reread merely '
-              'to settle these IDs. Submit reviews together with normal evidence decisions and next action, '
+              'Redundant requires duplicate_of: the G-... ID of a related gain with its original_text shown. '
+              'Both originals must support the same proposition; describe the shared fact in reason. '
+              'A similar summary, common topic or matching number alone is insufficient. Distinguish plans vs actual, '
+              'dates, actors, quantities, conditions, negation and attribution. If prior original text is missing '
+              'or equivalence is uncertain, use unresolved; if candidate original does not support the claim, use unsupported. '
+              'If a source-only duplicate proposal actually adds new/context evidence, mark that original via the usual '
+              'fact_checks.evidence or priority_passages in this same response. Preserve useful mixed passages. '
+              'Do not reread merely to settle these IDs. Submit reviews with normal evidence decisions and next action, '
               'including finish. Omitted IDs remain pending and earn no credit. For newly reviewed originals '
               'continue to use information_gain as usual; related neighbors are comparison cues, not new evidence.')
     from .research_direction import question_driven
     if question_driven(state):
-        guidance = guidance.replace('new|strengthening|redundant|unsupported',
-            'new|strengthening|redundant|unsupported|context') + (
+        guidance = guidance.replace('new|strengthening|redundant|unsupported|unresolved',
+            'new|strengthening|redundant|unsupported|unresolved|context') + (
             ' A supported, genuinely new detail that does not materially improve the original research task '
             'is context: retain evidence but do not award substantive gain. For new/strengthening explain '
             'the actual task-relevant change, not just how wording differs.')
     view=dict(instruction=guidance,pending=[],pending_total=len(pending),related_knowledge=[],neighbors=[])
     if question_driven(state):
-        view['allowed_verdicts'] = ['new','strengthening','redundant','unsupported','context']
+        view['allowed_verdicts'] = ['new','strengthening','redundant','unsupported','unresolved','context']
     base_size=system_chars+len(serialize(context))
     context['semantic_gain_review']=view
     # Keep the existing global ceiling; pending records compete for the same
@@ -273,6 +277,14 @@ def offered_review_ids(context):
     return tuple(p['id'] for p in context.get('semantic_gain_review',{}).get('pending',[]))
 
 
+def offered_duplicate_targets(context):
+    """Only actual prior originals visible in the final offer qualify."""
+    return {p['id']: tuple(h['gain_id'] for h in p.get('related', [])
+                          if h.get('original_text') and not h.get('original_unavailable'))
+            for p in context.get('semantic_gain_review', {}).get('pending', [])
+            if p.get('original_text')}
+
+
 def _review_obligation(context, serialize, system_chars, cap):
     # Attach to the existing evidence-review schema rather than a new action.
     # Charge its metadata to the same budget and remove optional neighbors first.
@@ -287,7 +299,7 @@ def _review_obligation(context, serialize, system_chars, cap):
             if isinstance(schema,dict):
                 schema.setdefault('properties',{})['semantic_reviews']={'type':'array','items':{
                     'type':'object','required':['id','verdict','reason'],
-                    'properties':{'id':{'enum':list(ids)}, 'verdict':{'enum':view.get('allowed_verdicts',['new','strengthening','redundant','unsupported'])}, 'reason':{'type':'string'}}}}
+                    'properties':{'id':{'enum':list(ids)}, 'verdict':{'enum':view.get('allowed_verdicts',['new','strengthening','redundant','unsupported','unresolved'])}, 'reason':{'type':'string'}, 'duplicate_of':{'type':'string'}}}}
                 if 'semantic_reviews' not in schema.setdefault('required',[]):
                     schema['required'].append('semantic_reviews')
             context['evidence_review']=review

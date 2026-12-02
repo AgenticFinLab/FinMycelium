@@ -87,9 +87,13 @@ def offer(state, phase='research'):
 
 
 def verdict(state, rid, kind, reason='Material difference in the supplied original.'):
-    return gain.review(state, [], gain.snapshot(state),
-                       semantic_reviews=[dict(id=rid, verdict=kind, reason=reason)],
-                       offered_ids=[p['id'] for p in offer(state)])
+    ctx = sm.enrich_context(state, {'phase':'research'}, json.dumps, 0)
+    targets = sm.offered_duplicate_targets(ctx)
+    item = dict(id=rid, verdict=kind, reason=reason)
+    if kind == 'redundant' and targets.get(rid):
+        item['duplicate_of'] = targets[rid][0]
+    return gain.review(state, [], gain.snapshot(state), semantic_reviews=[item],
+                       offered_ids=sm.offered_review_ids(ctx), offered_targets=targets)
 
 
 def test_repeat_requires_comparison_and_does_not_reset(state):
@@ -185,7 +189,8 @@ def test_exact_detail_and_unpresented(state):
     record_first(state,'Shares planned for delivery')
     state.data['priority_passages'].append(mark('d'))
     row=gain.review(state,[claim('b','Shares planned for delivery'),claim('d','Shares actually received')],[gain.loc(mark('a'))])
-    assert row['redundant']==1 and row['rejected'] and not row['accepted']
+    assert row['redundant']==0 and row['rejected'] and not row['accepted']
+    assert row['semantic_pending_count']==1  # Equal detail alone does not prove equivalence.
 
 
 def test_direction_comparison_respects_years(state,monkeypatch):

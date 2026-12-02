@@ -87,6 +87,10 @@ def emergency_handoff(state, reason):
     selection.update(handoff_mode='emergency',research_complete=False,handoff_reason=reason,
                      review_required=True,priority_passages=marks,priority_omissions=omitted,
                      fact_checks=checks,delivery_issues=issues,gaps=check_gaps(checks,gaps))
+    from .redundant_sources import snapshot, source_records
+    provenance = snapshot(state)
+    if provenance:
+        selection['additional_sources'] = source_records(state, provenance, list(groups.values()))
     if selection.get('omitted'):
         selection['gaps'].append('Some kept original ranges exceeded the existing material budget; see omitted.')
     if omitted:
