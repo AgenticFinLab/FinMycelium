@@ -5,9 +5,31 @@ STEPS = ["确认范围", "检索资料", "检查材料", "构建草稿", "审核
 
 
 SEARCH_STATUS = {'ready': '待启动', 'running': '运行中', 'paused': '已暂停',
-                 'finished': '待检查材料', 'insufficient': '资料不足',
+                 'finished': '待检查材料', 'handoff_gaps': '检索已结束 · 有缺口待核对',
+                 'empty_handoff': '检索已结束 · 无可交接正文', 'missing_handoff': '交接记录待核对',
                  'limit': '达到运行上限', 'failed': '运行失败', 'excluded': '不参与构建',
                  'confirmed': '已确认用于构建', 'collected': '材料已收录'}
+
+
+def search_run_status(data):
+    """Display the saved handoff and its assessment independently of the runner's stop code."""
+    raw = data['status']
+    if raw not in {'finished', 'insufficient'}:
+        return raw
+    payload = data.get('builder_input')
+    if not isinstance(payload, dict) or not isinstance(payload.get('samples'), list):
+        return 'missing_handoff'
+    if not any(isinstance(s, dict) and isinstance(s.get('content'), str) and s['content'].strip()
+               for s in payload['samples']):
+        return 'empty_handoff'
+    selection = data.get('selection') or {}
+    checks = selection.get('fact_checks', [])
+    personal = selection.get('person_evidence') or {}
+    if (selection.get('reason', data.get('stop_reason')) == 'insufficient' or selection.get('delivery_issues')
+            or personal.get('status') in {'limited', 'unattempted'}
+            or any(c.get('status') in {'missing', 'planned', 'conflicting'} for c in checks)):
+        return 'handoff_gaps'
+    return 'finished'
 
 
 def search_status_code(data, confirmed_builds=()):
@@ -15,7 +37,7 @@ def search_status_code(data, confirmed_builds=()):
     decision = disposition(data, confirmed_builds)
     if decision == 'excluded' or (decision in {'confirmed', 'collected'} and data['status'] not in {'ready', 'running', 'paused'}):
         return decision
-    return data['status']
+    return search_run_status(data)
 
 
 def search_status_label(data, confirmed_builds=()):

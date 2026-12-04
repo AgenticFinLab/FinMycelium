@@ -58,18 +58,26 @@ def _catalog_identity(record):
 
 
 @st.cache_data(max_entries=2048, show_spinner=False)
-def _search_identity(run_path, modified_ns):
-    """Cache only routing metadata. Atomic run-file updates invalidate the entry."""
+def _search_identity(run_path, modified_ns, handoff_mtimes):
+    """Cache routing and display status; an updated or recovered handoff invalidates it."""
     run = json.loads(run_path.read_text(encoding='utf-8'))
     task = run['task']
     state = 'excluded' if run.get('build_disposition') == 'excluded' else run['status']
+    if state in {'finished', 'insufficient'}:
+        from .workflow import search_run_status
+        for name, mtime in zip(('builder_input', 'selection'), handoff_mtimes):
+            if mtime is not None:
+                run[name] = json.loads(run_path.with_name(name + '.json').read_text(encoding='utf-8'))
+        state = search_run_status(run)
     return _catalog_identity(task.get('catalog', {})), task.get('event_id'), run['created_at'], state
 
 
 def catalog_searches(controller):
     for tid in controller.tasks():
         path = controller.root / tid / 'runs/initial/run.json'
-        yield tid, *_search_identity(path, path.stat().st_mtime_ns)
+        handoffs = (path.with_name(name) for name in ('builder_input.json', 'selection.json'))
+        mtimes = tuple(p.stat().st_mtime_ns if p.is_file() else None for p in handoffs)
+        yield tid, *_search_identity(path, path.stat().st_mtime_ns, mtimes)
 
 
 def event_tasks(store, controller, selection):

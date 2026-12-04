@@ -177,13 +177,69 @@ def test_home_defaults_and_new_task_after_override(setup):
     find(app.button, '保存检索任务').click().run()
     assert not app.exception
     tid, = controller.tasks()
-    assert controller.inspect(tid)['config'] == asdict(SearchConfig())
+    saved = controller.inspect(tid)
+    assert saved['config'] == asdict(SearchConfig.from_profile())
+    assert saved['status'] == 'ready' and saved['usage'] == {'search': 0, 'model': 0}
     find(app.sidebar.button, '数据集').click().run()
     assert find(app.button, '打开检索任务')
     assert not any(b.label == '保存检索任务' for b in app.button)
     find(app.button, '重新检索').click().run()
     assert not find(app.checkbox, '确认本次研究范围与保存目录').value
     assert controller.tasks() == [tid] and not calls
+
+
+def test_embedding_switch_in_settings_and_new_search(setup):
+    from finmy.workbench.search_defaults import load_defaults, save_preferences
+    _, store, controller, calls = setup
+    profile = store.root / 'search/profile.json'
+    save_preferences(profile, {'research_direction': {'embedding': {'model_path': str(store.root / 'missing')}}})
+    original = load_defaults(profile)
+    app = AppTest.from_file(str(APP)).run(timeout=30)
+    find(app.sidebar.button, '设置').click().run()
+    assert find(app.selectbox, '语义向量比较').value == 'local_qwen'
+    find(app.selectbox, '语义向量比较').set_value('off').run()
+    assert not any('严格语义检索暂不可启动' in w.value for w in app.warning)
+    find(app.button, '保存搜索默认配置').click().run()
+    expected = load_defaults(profile)
+    embedding = original['research_direction']['embedding']
+    assert expected == {**original, 'research_direction': {**original['research_direction'],
+                        'embedding': {**embedding, 'enabled': False}}}
+
+    find(app.sidebar.button, '数据集').click().run()
+    assert find(app.selectbox, '语义向量比较').value == 'off'
+    find(app.checkbox, '确认本次研究范围与保存目录').check()
+    find(app.button, '保存检索任务').click().run()
+    first, = controller.tasks()
+    assert controller.inspect(first)['config'] == expected
+
+    find(app.sidebar.button, '数据集').click().run()
+    find(app.radio, '目录类型').set_value('人物事件').run()
+    find(app.button, '准备检索').click().run()
+    find(app.selectbox, '语义向量比较').set_value('local_qwen').run()
+    assert any('严格语义检索暂不可启动' in w.value for w in app.warning)
+    find(app.checkbox, '确认本次研究范围与保存目录').check()
+    find(app.button, '保存检索任务').click().run()
+    second, = set(controller.tasks()) - {first}
+    assert controller.inspect(second)['config'] == original
+    assert load_defaults(profile) == controller.inspect(first)['config'] == expected
+    assert not app.exception and not calls
+
+    find(app.sidebar.button, '设置').click().run()
+    find(app.selectbox, '语义向量比较').set_value('ark').run()
+    find(app.button, '保存搜索默认配置').click().run()
+    find(app.sidebar.button, '数据集').click().run()
+    if any(b.label == '重新检索' for b in app.button):
+        find(app.button, '重新检索').click().run()
+    assert find(app.selectbox, '语义向量比较').value == 'ark'
+    find(app.checkbox, '确认本次研究范围与保存目录').check()
+    find(app.button, '保存检索任务').click().run()
+    third, = set(controller.tasks()) - {first, second}
+    selected = controller.inspect(third)['config']['research_direction']['embedding']
+    assert (selected['provider'], selected['model'], selected['dimensions']) == (
+        'ark', 'doubao-embedding-vision-251215', 2048)
+    assert controller.inspect(first)['config'] == expected
+    assert controller.inspect(second)['config'] == original
+    assert not app.exception and not calls
 
 
 def test_home_matches_build_to_catalog_and_opens_task(setup):

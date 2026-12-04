@@ -350,10 +350,16 @@ def test_record_paths_and_exported_configuration_do_not_leak(workspace, tmp_path
     assert records.sync_search(c.root, tid)['status'] == 'failed'
     assert not list(outside.iterdir()) and not calls
     config = records.search_config({'lm_name': 'provider/model', 'api_key': 'PRIVATE_KEY',
+        'research_direction': {'enabled': True, 'question_driven': True,
+                               'embedding': {'enabled': True, 'comparison_threshold': 0.65,
+                                             'model_path': '/PRIVATE_PATH/model', 'api_key': 'PRIVATE_KEY'}},
+        'adaptive_reading': {'enabled': True}, 'memory_mode': 'tiered', 'retrieval': {'mode': 'bm25'},
         'base_url': 'PRIVATE_URL', 'generation_config': {'max_tokens': 8192,
         'extra_headers': {'Authorization': 'PRIVATE_KEY'},
         'extra_body': {'thinking': {'type': 'enabled'}, 'api_key': 'PRIVATE_KEY'}}})
     assert 'PRIVATE' not in json.dumps(config)
+    assert config['research_direction']['embedding'] == {'enabled': True, 'comparison_threshold': 0.65}
+    assert config['adaptive_reading']['enabled'] and config['memory_mode'] == 'tiered'
     assert config['generation_config']['extra_body'] == {'thinking': {'type': 'enabled'}}
     assert records.public_url('https://example.org/a?token=PRIVATE_KEY&page=2') == 'https://example.org/a?page=2'
     assert records.public_url('file:///PRIVATE_PATH') == ''

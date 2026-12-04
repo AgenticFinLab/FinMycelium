@@ -11,6 +11,7 @@ from finmy.search import summary
 from finmy.workbench.search_bridge import create_catalog_search
 from finmy.workbench.store import Store
 from dataset_fixture import fixture_dataset
+from search_review_fixture import review_sources
 
 
 @pytest.fixture(autouse=True)
@@ -165,7 +166,8 @@ def test_agent_mode_completion_uses_same_summary_path(tmp_path):
         if len(steps) == 1: return {'action':'search','query':'synthetic appointment'}
         sid = context['sources'][0]['source_id']
         if len(steps) == 2: return {'action':'read_source','source':sid}
-        return {'action':'finish','source_ids':[sid],'gaps':['Exact date unverified'],'reason':'supported'}
+        return {'action':'finish','source_ids':[sid],'gaps':['Exact date unverified'],'reason':'supported',
+                **review_sources(context, [sid])}
     c = SearchController(store.root / 'search',model=model,
         transport=lambda *a:{'data':{'webPages':{'value':[{'url':'https://example.org/a'}]}}},
         fetcher=lambda u:(b'An entirely fictional appointment notice.', 'txt','utf-8'))
@@ -175,6 +177,8 @@ def test_agent_mode_completion_uses_same_summary_path(tmp_path):
     data = c.inspect(tid)
     assert data['usage']['model'] == 3
     assert data['summary']['status'] == 'saved'
+    assert data['selection']['budget_policy'] == 'entity_attribute_windows_v2'
+    assert 'fictional appointment notice' in data['builder_input']['samples'][0]['content']
     report = (root / 'output/search' / selection['event_dir'] / 'search-summary.md').read_text()
     assert 'Exact date unverified' in report
     assert 'Complete material characters: Not recorded' not in report

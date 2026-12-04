@@ -17,6 +17,41 @@ def label(store, search, tid, data=None):
     return search_status_label(data, confirmed_builds(tid, data, saved_confirmations(store.root)))
 
 
+def test_stopping_progress_does_not_decide_handoff_or_fact_coverage():
+    from finmy.workbench.search_defaults import finalization_label
+    from finmy.workbench.workflow import search_status_code
+    data = dict(status='insufficient', stop_reason='insufficient', termination_trigger='substantive_stall',
+                builder_input={'samples': [{'content': 'The signed agreement.'}]},
+                selection={'fact_checks': [{'status': 'missing'}]})
+    assert search_status_code(data) == 'handoff_gaps'
+    assert search_status_code(dict(data, status='finished', stop_reason='low_gain')) == 'handoff_gaps'
+    assert '未登记' in finalization_label(data)
+    assert search_status_code(dict(data, builder_input={'samples': [{'content': '  '}]})) == 'empty_handoff'
+    assert search_status_code(dict(data, builder_input=None)) == 'missing_handoff'
+    assert search_status_code(dict(data, status='finished', stop_reason='low_gain', selection={})) == 'finished'
+    assert search_status_code(dict(data, status='finished', stop_reason='low_gain',
+                                   selection={'person_evidence': {'status': 'limited'}})) == 'handoff_gaps'
+    assert search_status_code(dict(data, status='failed')) == 'failed'
+    assert search_status_code(data, ['example-build']) == 'confirmed'
+
+
+def test_catalog_and_task_detail_show_same_terminal_handoff(setup):
+    from finmy.workbench.dataset_page import catalog_searches
+    from finmy.search.state import write_json
+    from finmy.workbench.workflow import search_status_code
+    _, _, search, _ = setup
+    tid, _ = finish(setup)
+    path = search.root / tid / 'runs/initial'
+    data = search.inspect(tid)
+    for reason in ('insufficient', 'supported'):
+        write_json(path / 'selection.json', {**data['selection'], 'reason': reason})
+        expected = 'handoff_gaps' if reason == 'insufficient' else 'finished'
+        assert search_status_code(search.inspect(tid)) == expected
+        assert next(catalog_searches(search))[-1] == expected
+    (path / 'builder_input.json').unlink()
+    assert next(catalog_searches(search))[-1] == 'missing_handoff'
+
+
 def shared(root, tid):
     return next(p.parent for p in (root/'workbench/search').glob('*/task.json')
                 if json.loads(p.read_text())['task_id'] == tid)

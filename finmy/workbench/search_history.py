@@ -7,6 +7,9 @@ LABELS = {'search': '搜索', 'read_source': '阅读来源', 'finish': '整理�
 
 def budget_policy_label(selection):
     """Describe saved policies without changing their recorded identifiers."""
+    context = selection.get('allocation', {}).get('context_expansion', {})
+    if context.get('revision') in ('source_context_v1', 'source_context_v2'):
+        return f"已标记原文 {context['core_chars']:,} 字符，补充上下文 {context['added_chars']:,} 字符"
     # Saved identifiers are stable data, independent of the loaded allocator version.
     # Keep history readable when a running workbench still caches an older module.
     labels = {

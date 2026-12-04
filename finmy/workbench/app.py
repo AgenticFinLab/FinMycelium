@@ -631,8 +631,8 @@ def task_workspace(store):
         code, label = build_status(row)
         records.append({"id":row["id"], "kind":"构建", "name":display_name(row["body"]["event"]),
                         "code":code, "status":label, "created":row["created"], "data":row})
-    buckets = {"待启动":{"ready"}, "运行中":{"running","queued"}, "待检查":{"finished","completed"}, "已确认用于构建":{"confirmed"},
-               "需处理":{"failed","limit","insufficient","paused","interrupted","partial"}, "不参与构建":{"excluded"}, "材料已收录":{"collected"}, "已收录":{"accepted"}, "已舍弃":{"discarded"}, "已取消":{"cancelled"}}
+    buckets = {"待启动":{"ready"}, "运行中":{"running","queued"}, "待检查":{"finished","completed","handoff_gaps"}, "已确认用于构建":{"confirmed"},
+               "需处理":{"failed","limit","insufficient","empty_handoff","missing_handoff","paused","interrupted","partial"}, "不参与构建":{"excluded"}, "材料已收录":{"collected"}, "已收录":{"accepted"}, "已舍弃":{"discarded"}, "已取消":{"cancelled"}}
     records = [r for r in records if (kind_filter == "全部类型" or r["kind"] == kind_filter)
                and (state_filter == "全部状态" or r["code"] in buckets[state_filter])]
     records.sort(key=lambda r:r["created"], reverse=True)
