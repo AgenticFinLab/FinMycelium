@@ -32,9 +32,15 @@ method. `complete_material.json` freezes these links and source metadata;
 representative and additional original were actually delivered. The emergency
 handoff preserves the same sidecar. Gain recall may expose source references.
 Links never delete marks, replace citations, or count as substantive gain.
-Coverage selection, Builder input, Grep, BM25, and research scheduling are
-unchanged. No extra standalone model or Judge is invoked; normal pending
-reviews can still consume ordinary decision rounds within the same limits.
+An optional `whole_span_redundant: true` on an existing redundant review records
+that the complete candidate original, including attribution and necessary context,
+is covered by the representative and provides no independent evidence. New
+semantic-coverage handoffs may omit that exact marked span if the representative
+is actually delivered and the span is not protected. Proposition-level links alone
+are insufficient. Historical handoffs retain their frozen allocation rules.
+Grep, BM25, research scheduling and gain accounting are unchanged. No extra
+standalone model or Judge is invoked; normal pending reviews can still consume
+ordinary decision rounds within the same limits.
 
 Regression tests supply offline verdicts. They verify actual-versus-planned
 comparisons, missing originals, exact copies, invalid targets, and preservation

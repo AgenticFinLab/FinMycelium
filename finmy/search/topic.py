@@ -286,13 +286,32 @@ def allocate(state, complete, budget):
     remaining=budget
     coverage_decisions = None
     if plan.get('policy') == POLICY:
-        from .coverage import choose
+        from .coverage import choose, choose_semantic, SEMANTIC_POLICY, LEGACY_COVERAGE_POLICY
+        coverage_policy = complete.get('coverage_policy', LEGACY_COVERAGE_POLICY)
         support = [ref for check in complete.get('fact_checks', []) if check['status'] == 'supported'
                    for ref in check.get('evidence', []) if isinstance(ref,dict)
                    and ref.get('source_id') in check['source_ids']
                    ] if complete.get('evidence_policy') in {'located_support_v2','question_flow_v3'} else []
-        remaining, coverage_decisions = choose(entries, render, picked, sizes, budget,
-            deduplicate=complete.get('evidence_policy') in {'located_delivery_v1','located_support_v2','question_flow_v3'}, support=support)
+        deduplicate = complete.get('evidence_policy') in {'located_delivery_v1','located_support_v2','question_flow_v3'}
+        if coverage_policy == SEMANTIC_POLICY:
+            def original_text(ref):
+                sid, version, block, start, end = ref
+                if sid not in entries or entries[sid][0]['version'] != version:
+                    return None
+                blocks = docs[sid]['blocks']
+                if not 0 <= block < len(blocks):
+                    return None
+                text = blocks[block]['text']
+                return text[start:end] if 0 <= start < end <= len(text) else None
+            remaining, coverage_decisions = choose_semantic(entries, render, picked, sizes, budget,
+                deduplicate=deduplicate, support=support,
+                substantive_gains=complete.get('substantive_gains', ()),
+                additional_sources=complete.get('additional_sources', ()), original_text=original_text)
+        elif coverage_policy == LEGACY_COVERAGE_POLICY:
+            remaining, coverage_decisions = choose(entries, render, picked, sizes, budget,
+                deduplicate=deduplicate, support=support)
+        else:
+            raise ValueError('Unknown frozen coverage policy')
     else:
         for phase in ('priority','ranked'):
             pending={sid:[g for g,p in queues[sid] if p==phase] for sid in queues}
@@ -323,4 +342,4 @@ def allocate(state, complete, budget):
         decisions.append(dict(passage=p, status='retained' if any(a <= p['start'] and b >= p['end'] for a, b in ranges) else 'material_limit'))
     if coverage_decisions is not None:
         decisions = coverage_decisions
-    return dict(user_query=complete['user_query'],samples=samples),dict(selection_policy='marginal_evidence_v1' if coverage_decisions is not None else 'legacy',budget_policy=plan['policy'],retrieval_plan=plan,selected=selected,omitted=omitted,material_chars=sum(sizes.values()),max_material_chars=budget,unused_chars=remaining,priority_decisions=decisions)
+    return dict(user_query=complete['user_query'],samples=samples),dict(selection_policy=coverage_policy if coverage_decisions is not None else 'legacy',budget_policy=plan['policy'],retrieval_plan=plan,selected=selected,omitted=omitted,material_chars=sum(sizes.values()),max_material_chars=budget,unused_chars=remaining,priority_decisions=decisions)

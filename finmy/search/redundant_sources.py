@@ -1,4 +1,4 @@
-"""Provenance for repeated knowledge. Links never change selected evidence."""
+"""Provenance for repeated knowledge, with optional whole-span delivery equivalence."""
 from copy import deepcopy
 
 FIELDS = ('source_id', 'version', 'block', 'start', 'end')
@@ -52,7 +52,8 @@ def exact_match(state, claim, current=()):
     return None
 
 
-def remember(state, claim, current=(), *, target, match, reason, review_id=None):
+def remember(state, claim, current=(), *, target, match, reason, review_id=None,
+             whole_span_redundant=False):
     """Persist a reviewed equivalence or exact copy; no citation substitution.
 
     The controller validates the offered review ID and target before calling
@@ -82,6 +83,8 @@ def remember(state, claim, current=(), *, target, match, reason, review_id=None)
                source=dict(zip(FIELDS, ref)), match=match, detail=claim['detail'],
                reason=reason[:300], review_id=review_id,
                resolved_call=state.data['usage']['model'])
+    if match == 'exact_original' or (review_id and whole_span_redundant is True):
+        row['whole_span_redundant'] = True
     links = state.data.setdefault('substantive_progress', {}).setdefault('additional_sources', [])
     if not any(r['gain_id'] == target and r['source'] == row['source'] for r in links):
         links.append(row)

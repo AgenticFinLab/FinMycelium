@@ -224,7 +224,7 @@ def review(state, claims, before, *, semantic_reviews=None, offered_ids=(), offe
         pending.pop(rid, None)
         decisions.append(decision)
 
-    def settle(row, verdict, reason, target=None):
+    def settle(row, verdict, reason, target=None, whole_span_redundant=False):
         nonlocal redundant
         rid = row['id']
         claim = row['claim']
@@ -269,7 +269,8 @@ def review(state, claims, before, *, semantic_reviews=None, offered_ids=(), offe
                 finish_review(row, 'unresolved', 'Redundancy requires duplicate_of and both offered originals')
                 return
             redundant_sources.remember(state, claim, credited, target=target,
-                match='reviewed_equivalence', reason=reason, review_id=rid)
+                match='reviewed_equivalence', reason=reason, review_id=rid,
+                whole_span_redundant=whole_span_redundant)
             redundant += 1
         elif verdict == 'context':
             contextual.append(dict(claim, kind='context', semantic_review_id=rid, reason=reason[:300]))
@@ -284,7 +285,7 @@ def review(state, claims, before, *, semantic_reviews=None, offered_ids=(), offe
     for item in semantic_reviews:
         try:
             if (not isinstance(item,dict) or not {'id','verdict','reason'} <= set(item)
-                    or set(item)-{'id','verdict','reason','duplicate_of'}):
+                    or set(item)-{'id','verdict','reason','duplicate_of','whole_span_redundant'}):
                 raise ValueError('Semantic review requires id, verdict, reason; duplicate_of for redundant')
             rid, verdict, reason = item['id'], item['verdict'], item['reason']
             if not isinstance(rid,str) or rid not in offered or rid not in pending or rid in reviewed_ids:
@@ -292,7 +293,8 @@ def review(state, claims, before, *, semantic_reviews=None, offered_ids=(), offe
             if verdict not in verdicts or not isinstance(reason,str) or not reason.strip():
                 raise ValueError('Semantic review requires a valid verdict and concrete reason')
             reviewed_ids.add(rid)
-            settle(pending[rid], verdict, reason, item.get('duplicate_of'))
+            settle(pending[rid], verdict, reason, item.get('duplicate_of'),
+                   whole_span_redundant=item.get('whole_span_redundant') is True)
         except (ValueError, KeyError, TypeError, IndexError, OSError) as exc:
             rejected.append(str(exc)[:180])
 

@@ -138,7 +138,7 @@ def test_citations_reject_holes_old_versions_and_invalid_ids(ref):
     assert issues and result[0]['status']=='missing'
 
 
-def test_partial_duplicate_keeps_the_sources_other_evidence(tmp_path):
+def test_legacy_partial_duplicate_keeps_the_sources_other_evidence(tmp_path):
     state,tools=setup(tmp_path)
     statement='Ada Vale approved the Orion commitment.'
     extra='Ada Vale made the Orion commitment conditional on local consent.'
@@ -151,6 +151,9 @@ def test_partial_duplicate_keeps_the_sources_other_evidence(tmp_path):
         record_passages(state,[mark(sid,1,statement,evidence_role='corroboration',independence_key=sid)])
     record_passages(state,[mark(ids[1],2,extra,evidence_role='condition')])
     _,complete=prepare_complete_sources(state,ids)
+    complete = {k:v for k,v in complete.items()
+                if k not in ('complete_id', 'coverage_policy', 'substantive_gains')}
+    complete['complete_id'] = digest(complete)
     payload,selection=derive_input(state,complete)
     body='\n'.join(s['content'] for s in payload['samples'])
     assert body.count(statement)==1 and extra in body

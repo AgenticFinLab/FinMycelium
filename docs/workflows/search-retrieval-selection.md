@@ -183,7 +183,7 @@ source versions still fail validation. Unknown fact-check fields are named in
 feedback rather than reported as missing required fields. A rejected fact update
 does not become supported merely because its original text was saved.
 
-Optional mark annotations support coverage-aware choice:
+Optional mark annotations describe evidence for review and historical replay:
 
 ```json
 {
@@ -205,14 +205,21 @@ An independently verified corroboration may include `independence_key` naming th
 original evidence origin. Reprints share one key; different URLs alone do not
 establish independence. These annotations remain model advice, not source facts.
 
-Selection recalculates marginal value after every retained mark. New fact coverage
-has weight 4, new claims and evidence roles 2, new independent corroboration and
-numerical/negation qualifications 1. Cost only decides whether a span fits and
-breaks equal-value ties. There is no target length, source quota or filler phase.
-The selector stops when nothing with positive value fits. Equivalent descriptions
-lose priority; personal statements, conditions, opposing claims and independent
-origins can still add value for an already-covered fact. Numeric/date/negation
-changes survive even if a model reuses a claim ID incorrectly.
+New entity-attribute handoffs freeze `coverage_policy: semantic_coverage_v1` and
+the original ranges of accepted new/strengthening gains. First allocate marked
+ranges cited by supported checks, then those intersecting accepted substantive
+gains, then other marked ranges. No fact/claim/role weights determine redundancy.
+The existing semantic review can optionally record `whole_span_redundant: true`
+on a redundant verdict after comparing both originals. A shared proposition
+alone is insufficient. Omit a complete marked span only when the reviewed
+equivalence covers that exact span (or an exact-original link is revalidated),
+its representative is actually delivered, and the span has no protected
+citation, substantive gain, independent support, contradiction or table range.
+Otherwise retain it if budget allows. No independent Judge is introduced.
+
+Historical manifests without this policy still replay their original marginal
+selector (`marginal_evidence_v1`, weights 4/2/2/1). No saved input is migrated
+implicitly.
 
 Every `fact_checks.evidence` location explicitly selects useful original text, even
 when its question remains `planned`, `missing` or `conflicting`. The ordinary action
@@ -220,25 +227,27 @@ saves it through the existing mark validator; this does not promote the fact to
 `supported`. The model need not submit duplicate `priority_passages`. Unread or
 invalid locations cannot become marks. Existing marked annotations are preserved.
 New handoffs prioritize validated ranges cited by supported `fact_checks`. Shared fact/claim labels cannot let a shorter question displace its
-cited answer. The citations add coverage value only inside validated marks;
-they never establish a read or bypass version, coordinate or budget validation. Exact-copy deduplication and the
-material ceiling still apply, and any undelivered citation remains a gap.
+cited answer. Citations receive allocation priority only inside validated marks;
+they never establish a read or bypass version, coordinate or budget validation.
+The material ceiling still applies, and any undelivered citation remains a gap.
 
 Necessary attribution, dates and qualifications must be included inside the marked
-support span, or marked as a specific condition. A `context` mark can earn value
-for `fact_ids` not yet covered by selected evidence. Pure background and context
-whose facts are already covered add no value; existing duplicate checks still apply.
-Marks without semantic annotations remain supported: unique original text is
-retained without inventing semantic equivalence. Exact
-reposts are deduplicated unless an explicit independent corroboration adds value.
+support span, or marked as a specific condition. A reviewed context mark need
+not introduce a new fact ID to be eligible. Unreviewed or ambiguous equivalence
+is not a reason to drop an original. The whole-source duplicate policy and
+original-coordinate validation are unchanged.
 
 All original files, versions, hashes, marks and omitted ranges remain intact.
-`selection.json` records marginal gains, new facts, and `retained`, `redundant` or
-`material_limit` decisions. Retained text always comes from original coordinates.
+`selection.json` records the frozen coverage policy, priority tiers, and
+`retained`, `redundant` or `material_limit` decisions. A semantic omission records
+the reviewed representative and review ID. Retained text always comes from
+original coordinates.
 
 ### Context supplied to the Builder
 
-New scoped runs freeze `source_context_v2` alongside `entity_attribute_windows_v2`.
+New scoped runs freeze `source_context_v2` alongside `entity_attribute_windows_v2`
+and its coverage policy. The expansion must respect whole-span semantic
+omissions, including context-role marks, as well as its existing frozen exclusions.
 After selecting the marked core, the assembler uses the remaining character
 budget for original text from sources that contributed to that core. It works
 from the frozen parse, event scope, source questions and marked locations.

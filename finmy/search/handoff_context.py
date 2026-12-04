@@ -289,8 +289,13 @@ def expand(state, complete, payload, allocation, budget):
     blocked = {sid:list(settings['exclusions'].get(sid, [])) for sid in entries}
     for decision in allocation.get('priority_decisions', []):
         mark = decision['passage']
-        if decision['status'] == 'material_limit' or (decision['status'] == 'redundant'
-                                                     and mark.get('evidence_role') != 'context'):
+        # A confirmed whole-span omission must not be undone by expansion,
+        # including a context-role mark. Historical marginal decisions keep
+        # their existing behavior; only newly added ranges are blocked below.
+        if (decision['status'] == 'material_limit'
+                or (decision['status'] == 'redundant'
+                    and (decision.get('omission_reason') == 'semantic_whole_span_redundant'
+                         or mark.get('evidence_role') != 'context'))):
             blocked[mark['source_id']].append(mark)
     by_span = {}
     for sid, entry in entries.items():

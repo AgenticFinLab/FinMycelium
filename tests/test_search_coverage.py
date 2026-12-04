@@ -2,7 +2,7 @@ from copy import deepcopy
 import json
 import pytest
 from finmy.search.agent import context_for, run_agent
-from finmy.search.state import SearchState, SearchConfig
+from finmy.search.state import SearchState, SearchConfig, digest
 from finmy.search.sources import SourceStore
 from finmy.search.evidence import record_passages
 from finmy.search.handoff import prepare_complete_sources, derive_input
@@ -10,7 +10,7 @@ from finmy.search.tools import SearchTools
 from test_search_improvements import task
 
 
-def setup(tmp_path, rows):
+def setup(tmp_path, rows, *, legacy=False):
     s=SearchState(tmp_path,'x',task=task());store=SourceStore(s);ids=[]
     for i,(text,fields) in enumerate(rows):
         sid=store.register('https://example.org/source-'+str(i));ids.append(sid)
@@ -18,10 +18,14 @@ def setup(tmp_path, rows):
         report=record_passages(s,[dict(source_id=sid,block=0,start=0,end=len(d['blocks'][0]['text']),**fields)])
         assert report['accepted']==1
     _,complete=prepare_complete_sources(s,ids)
+    if legacy:
+        complete = {k:v for k,v in complete.items()
+                    if k not in ('complete_id', 'coverage_policy', 'substantive_gains')}
+        complete['complete_id'] = digest(complete)
     return s,complete
 
 
-def test_new_facts_conditions_personal_conflicts_and_independent_support(tmp_path):
+def test_legacy_new_facts_conditions_personal_conflicts_and_independent_support(tmp_path):
     fields=dict(fact_ids=['payment'],claim_id='paid',evidence_role='outcome')
     s,c=setup(tmp_path,[
         ('The purchaser paid the full amount.',fields),
@@ -32,7 +36,7 @@ def test_new_facts_conditions_personal_conflicts_and_independent_support(tmp_pat
         ('An independent receipt confirms payment.',dict(fact_ids=['payment'],claim_id='paid',evidence_role='corroboration',independence_key='receipt-original')),
         ('The same receipt verifies the payment.',dict(fact_ids=['payment'],claim_id='paid',evidence_role='corroboration',independence_key='receipt-original')),
         ('A separate ledger independently records payment.',dict(fact_ids=['payment'],claim_id='paid',evidence_role='corroboration',independence_key='ledger-original')),
-        ('The organization sponsors a community festival.',dict(claim_id='festival',evidence_role='context'))])
+        ('The organization sponsors a community festival.',dict(claim_id='festival',evidence_role='context'))], legacy=True)
     before=deepcopy(s.data)
     p,a=derive_input(s,c,max_chars=20000)
     text=' '.join(x['content'] for x in p['samples'])
@@ -52,13 +56,13 @@ def test_new_facts_conditions_personal_conflicts_and_independent_support(tmp_pat
     ('The organization sponsors a community festival.', None, False),
     ('Payment was completed.\n\nReposted source footer.', ['approach'], False),
 ])
-def test_context_delivery_requires_new_fact_and_keeps_duplicate_checks(tmp_path,text,facts,retained):
+def test_legacy_context_delivery_requires_new_fact_and_keeps_duplicate_checks(tmp_path,text,facts,retained):
     fields=dict(claim_id='context-claim',evidence_role='context')
     if facts is not None:
         fields['fact_ids']=facts
     s,c=setup(tmp_path,[
         ('Payment was completed.',dict(fact_ids=['payment'],claim_id='paid',evidence_role='outcome')),
-        (text,fields)])
+        (text,fields)], legacy=True)
     sid=c['source_ids'][1]
     before=deepcopy(s.data)
     payload,selection=derive_input(s,c)

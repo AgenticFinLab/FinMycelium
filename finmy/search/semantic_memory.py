@@ -273,6 +273,10 @@ def enrich_context(state, context, serialize, system_chars):
               'New or strengthening must add material knowledge or meaningful independent support. '
               'Redundant requires duplicate_of: the G-... ID of a related gain with its original_text shown. '
               'Both originals must support the same proposition; describe the shared fact in reason. '
+              'For a redundant verdict only, optionally set whole_span_redundant: true when the representative '
+              'original supports ALL task-relevant information and necessary context of the entire candidate '
+              'original span, including attribution and conditions, and the candidate adds no independent '
+              'evidentiary value. Otherwise omit the field. This annotation affects delivery only. '
               'A similar summary, common topic or matching number alone is insufficient. Distinguish plans vs actual, '
               'dates, actors, quantities, conditions, negation and attribution. If prior original text is missing '
               'or equivalence is uncertain, use unresolved; if candidate original does not support the claim, use unsupported. '
@@ -372,7 +376,7 @@ def _review_obligation(context, serialize, system_chars, cap):
             if isinstance(schema,dict):
                 schema.setdefault('properties',{})['semantic_reviews']={'type':'array','items':{
                     'type':'object','required':['id','verdict','reason'],
-                    'properties':{'id':{'enum':list(ids)}, 'verdict':{'enum':view.get('allowed_verdicts',['new','strengthening','redundant','unsupported','unresolved'])}, 'reason':{'type':'string'}, 'duplicate_of':{'type':'string'}}}}
+                    'properties':{'id':{'enum':list(ids)}, 'verdict':{'enum':view.get('allowed_verdicts',['new','strengthening','redundant','unsupported','unresolved'])}, 'reason':{'type':'string'}, 'duplicate_of':{'type':'string'}, 'whole_span_redundant':{'type':'boolean'}}}}
                 if 'semantic_reviews' not in schema.setdefault('required',[]):
                     schema['required'].append('semantic_reviews')
             context['evidence_review']=review

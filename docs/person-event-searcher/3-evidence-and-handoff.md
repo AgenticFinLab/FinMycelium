@@ -2,12 +2,12 @@
 
 ## 3.1 先固定来源，再分配额度
 
-新建人物 Event 的标准交接有两道规则。`entity_attribute_windows_v2` 选出带位置的证据核心。`source_context_v2` 用同一额度的余量补足理解这段原文所需的上下文。它们作用于同一份交接。每个入选来源保留自己的原文顺序和版本。[交接程序](../../finmy/search/handoff.py)
+新建人物 Event 的标准交接有两道规则。`entity_attribute_windows_v2` 通过冻结的 `semantic_coverage_v1` 选取带坐标的证据核心，优先保留引用和实质增益证据；未证实整段冗余的已标记原文仍可交付。`source_context_v2` 用同一额度的余量补足理解原文所需的上下文，不重新加入已确认整段冗余的区间。每个入选来源保留自己的原文顺序和版本。[交接程序](../../finmy/search/handoff.py) · [语义选材](../workflows/search-retrieval-selection.md)
 
 | 层次 | 输入与处理 | 输出中可核对之处 |
 | --- | --- | --- |
 | 完整材料清单 | 固定入选来源版本、可用正文块、标记、范围、问题及排除位置 | `complete_material.json` 中的 `complete_id` 和 `source_versions`，可回到已有原文 |
-| 证据核心 | 在额度内选择已标记原文，考虑对问题、人物参与、条件、结果和分歧的新增支持 | `selection.json` 的 `selected[].core_ranges` 及标记取舍记录 |
+| 证据核心 | 优先保留有效引用和实质增益；复用已有语义复核确认整段冗余，不再计算人工特征权重 | `selection.json` 的 `selected[].core_ranges` 及标记取舍记录 |
 | 上下文扩展 | 从已有核心的来源选原文，先处理影响理解的补充，再依据同一来源的阅读问题寻找相关内容 | `allocation.context_expansion` 的版本、字符数和各候选结果 |
 | 最终交接 | 合并重叠范围，按来源原顺序输出，分隔不连续的片段 | `builder_input.json` 中的 `user_query`、`samples[]`。`sample_ranges` 对照样本位置与原块位置 |
 

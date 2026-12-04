@@ -183,3 +183,19 @@ def test_snapshot_and_delivery_do_not_promote_provenance_to_citation(state,monke
     links=rs.source_records(s,complete,selected)
     assert links[0]['representative_delivered'] and not links[0]['source_delivered']
     assert complete==frozen
+
+
+@pytest.mark.parametrize('flag,expected', [(True,True),(False,False),('true',False)])
+def test_reviewed_whole_span_annotation_is_optional_delivery_metadata(state,flag,expected):
+    s=state;first(s,'Delivery was planned for October 4.')
+    s.originals['c']='Goldman announced that it would deliver the shares on October 4, 2013.'
+    s.refs['c']['end']=len(s.originals['c'])
+    gain.review(s,[claim(s,'c','Delivery was planned for October 4.','redundant',
+                           duplicate_of='G-000001-001')],gain.snapshot(s))
+    ctx=offer(s);ids=sm.offered_review_ids(ctx)
+    s.data['usage']['model']+=1
+    r=gain.review(s,[],gain.snapshot(s),semantic_reviews=[dict(id=ids[0],verdict='redundant',
+        reason='Both original spans state the same planned delivery.',duplicate_of='G-000001-001',
+        whole_span_redundant=flag)],offered_ids=ids,offered_targets=sm.offered_duplicate_targets(ctx))
+    assert r['redundant']==1 and not r['accepted'] and r['consecutive_no_gain']==2
+    assert bool(rs.snapshot(s)['additional_sources'][0].get('whole_span_redundant'))==expected

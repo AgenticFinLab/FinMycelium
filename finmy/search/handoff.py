@@ -197,6 +197,10 @@ def prepare_complete_sources(state, source_ids, *, gaps=None, reason='', version
     if state.data.get('retrieval_plan'):
         record['retrieval_plan'] = state.data['retrieval_plan']
         record['budget_policy'] = state.data['retrieval_plan']['policy']
+    if record['budget_policy'] == 'entity_attribute_windows_v2':
+        from .coverage import SEMANTIC_POLICY, substantive_ranges
+        record['coverage_policy'] = SEMANTIC_POLICY
+        record['substantive_gains'] = substantive_ranges(state)
     if state.data.get('handoff_context_revision') and record['budget_policy'] == 'entity_attribute_windows_v2':
         from .handoff_context import frozen_settings
         record['context_selection'] = frozen_settings(state, record)
