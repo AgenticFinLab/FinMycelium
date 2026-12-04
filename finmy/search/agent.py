@@ -19,7 +19,7 @@ from .progress import NO_PROGRESS_LIMIT, provider_observations, record_progress
 from .working_context import context_sizes, compact_context
 from .memory import project_memory, recall_memory
 from . import research_direction as directions
-from . import decision_policy, research_gain, finalization
+from . import decision_policy, research_gain, finalization, reflexion
 from .adaptive_reading import short_completion_candidates
 from .model_transport import call_model, stream_action, streaming_timeout, ModelIdleTimeout
 
@@ -435,6 +435,13 @@ def context_for(state, *, finalize=False):
     if gain_enabled:
         context['research_workspace'] = decision_policy.workspace_view(state, finalizing=finalizing)
         context['information_gain_guidance'] = research_gain.guidance(state)
+        reset = reflexion.offer(state, finalizing=finalizing)
+        if reset:
+            context['context_reset'] = reset
+        if not finalizing:
+            notes = reflexion.notes(state)
+            if notes:
+                context['strategy_notes'] = notes
         if finalizing:
             context['finalization_guidance'] = finalization.FINISH_GUIDANCE
     elif state.config.research_direction.get('enabled', False):
@@ -499,6 +506,10 @@ def context_for(state, *, finalize=False):
             continue
         by_id[sid].setdefault('read_evidence', []).append(preview)
         available -= cost
+    if reflexion.active(context):
+        # Mandatory pending/queued originals have already been allocated above.
+        # Do not automatically refill the reset view with old local previews.
+        return review_context(state, context, model_context, len(SYSTEM_PROMPT))
     prior = [a for a in state.data.get('actions', []) if a.get('action') != 'recall']
     active = prior[-1].get('query') if prior else None
     if not finalizing and state.config.retrieval.get('mode') == 'bm25' and available > 400:
@@ -838,6 +849,7 @@ def run_agent(state, tools, model=None, *, max_steps=None):
                              model_call=state.data['usage']['model'],duration_seconds=round(time.monotonic()-started,3)))
             response_recorded = True
             action=parse_action(raw)
+            reflection = action.pop('strategy_reflection', None) if isinstance(action, dict) else None
             if (context['finalization_reason'] in ('no_reading_progress','research_path_stall','substantive_stall')
                     and isinstance(action, dict) and action.get('action') == 'finish'):
                 # A deterministic stagnation stop must not become a completeness claim.
@@ -864,6 +876,8 @@ def run_agent(state, tools, model=None, *, max_steps=None):
             progress_feedback = dict(feedback,progress=dict(feedback.get('progress',{}),
                 new_chars=feedback.get('progress',{}).get('new_chars',0)+presented_chars))
             deferred = feedback.get('operation_deferred',False)
+            if reflexion.active(context):
+                reflexion.record(state, context['context_reset'], reflection, action, deferred=deferred)
             record_progress(state, 'review_passages' if deferred else action['action'], progress_feedback,
                             new_sources=len(state.data['sources'])-sources_before,
                             new_marks=len(state.data.get('priority_passages', []))-marks_before,

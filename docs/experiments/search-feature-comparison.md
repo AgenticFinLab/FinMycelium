@@ -1,6 +1,6 @@
 # 搜索功能演进与效果对比
 
-最新追加结果见[语义冗余复核与来源关联](#latest-20261202-semantic-redundancy-provenance)。以下较早章节保留历史口径及图表。
+最新追加结果见[0.65 Semantic Coverage 与 Context Reset + Reflexion](#latest-20261204-semantic-coverage-reflexion)。以下较早章节保留历史口径及图表。
 
 截至 2026-11-26，检索采用任务范围复核版，以精简＋BM25 作为固定对照。工作台新任务默认使用 Ark DeepSeek V4.1 Flash。11 月 24 日的 Kimi 对照使用 Ark，11 月 25 日和 26 日追加的两轮使用 DeepSeek 官方 API。各轮的服务估价和统一单价折算在相应表格中标明。[任务范围复核结果](#latest-20261126) · [仓库搜索配置](../../configs/search.yml)
 
@@ -459,3 +459,83 @@ Semantic Review 的 `output.json.git_commit` 记录 `656edd4`，为当时应用�
 
 - 本轮 `eval-5a32024784dcf756.zip`；实验归档 `output.json.git_commit=0d0794cb3e0271f58821c5a0ce9eb312b0a83c4a`，`search_code_sha256=079ca74da922c60cf13aef61e5c43a9946175f44c034625348cb216b42962894`；`run.json.code_sha256=ff671f5d9155d7f410871eb1da943df50d0aa4a42f89dceafbe140ad6607307f`。对应修改已提交远程 `90f01f6ecd90e55b9be7a67eb6145baa10bbe144`，归档不冒充该 commit 的纯净复跑。任务 SHA-256 `5e24ce164273d9f6d17047d174f663e920a38276eda85866933942256e6e5556`。
 - 上一保留版本 `eval-409444aefee35828.zip`，使用前节已保存的 Question-driven 评分与用量。本轮 `output.json` 外层 finished、manual_review_pending、metrics=null；实际 Search 为 insufficient。资源指标来自 usage、material_stats 和 invocation_seconds，语义复核及来源关系来自 run.json、trace.jsonl、complete_material.json 和 selection.json。未重跑 Builder，未修改历史图表。
+
+<a id="latest-20261204-semantic-coverage-reflexion"></a>
+
+## 2026-12-04 追加：Semantic Coverage 与 Context Reset + Reflexion（0.65）
+
+A = `eval-c0e646d115c21f63.zip`；B = `eval-3a3e517eecf6f1f5.zip`。两轮均为同一高盛危机投资任务（PERSON-0001-E0034），任务 SHA-256 为 `5e24ce164273d9f6d17047d174f663e920a38276eda85866933942256e6e5556`。DeepSeek V4.1 Flash high、BM25、Ark Doubao 2,048维、Top-2 比较候选、阈值0.65、16,384输出 tokens、96次模型调用、30次搜索请求、40个阅读来源、90,000字符交接上限均相同。A 为 Muhan 基线上移植 Semantic Coverage，B 额外启用 `context_reset: reflexion`；两轮均实际采用 `semantic_coverage_v1` + `source_context_v2`。A、B 是独立在线运行，交付来源仅14个重合，不能把所有差异归因于单一机制。
+
+### 质量与执行开销
+
+| 指标 | A：Semantic Coverage | B：Reset + Reflexion |
+|---|---|---|
+| 固定事实 /20 | 19 | 19 |
+| 人物行动 /8 | 6 | 6 |
+| Context 完整 / 部分 / 缺失 | 27 / 18 / 6 | 36 / 12 / 3 |
+| 完整或部分 /51 | 45 | 48 |
+| 搜索轮 / 服务请求 | 6 / 18 | 10 / 30 |
+| 搜索服务成功请求 | 18/18 | 30/30 |
+| 候选 / 登记阅读来源 / 交付来源 | 63 / 29 / 26 | 72 / 35 / 33 |
+| read_source 操作 | 29 | 42 |
+| 模型调用 | 38 | 56 |
+| 输入 tokens | 755,218 | 1,130,019 |
+| 缓存命中输入 tokens | 150,272 | 234,496 |
+| 输出 tokens（含推理） | 135,977 | 206,766 |
+| 总 tokens | 891,195 | 1,336,785 |
+| 峰值上下文字符（含 system） | 64,797 | 64,800 |
+| Ark 向量请求 / 成功 | 607 / 607 | 837 / 837 |
+| Ark 向量输入 tokens | 89,334 | 121,847 |
+| 向量请求累计秒 | 204.0 | 307.8 |
+| 执行时间 | 25分07秒 | 30分42秒 |
+| DeepSeek 统一口径估算 | ¥1.15 | ¥1.73 |
+| 交付字符（含出处） | 46,603 | 60,268 |
+| 实际交付原文字符 | 36,943 | 48,375 |
+| 交付检查错误数 | 1 | 0 |
+| 最终 Search 状态 / 触发 | `finished` / `substantive_stall` | `insufficient` / `substantive_stall` |
+
+B 的完整 Context 增加9组（27→36），缺失减少3组；固定事实和严格人物行动数不变。模型调用增加18次，总 tokens 增加约50.0%，端到端耗时增加约22.3%。以此前统一口径（未缓存输入¥1/M、缓存输入¥0.02/M、输出¥4/M）估计 DeepSeek 费用；不是账单，未计向量和渠道费用。Ark 向量按报告的¥0.70/M输入 tokens估算，分别约¥0.063与¥0.085。两轮模型返回均无长度截断、无 idle-timeout；百度、博查、Exa 各6/6与10/10成功。峰值工作上下文基本不变，额外开销主要来自继续探索的更多决策，而不是单次上下文膨胀。固定原文评分详见[人物事件对比](person-search-three-event-comparison.md#latest-20261204-semantic-coverage-reflexion)。
+
+### 语义选材及复核
+
+| 指标 | A | B |
+|---|---|---|
+| new / strengthening / context | 20 / 7 / 19 | 31 / 8 / 30 |
+| 已解决 Semantic Review | 2 | 2 |
+| 其中 redundant | 1 | 2 |
+| 语义来源关联 | 1 | 1 |
+| 标记保留 / 候选 | 87/88 | 138/138 |
+| 语义整段省略 | 1 | 0 |
+| 预算舍弃标记 | 0 | 0 |
+| 交付原文单元 | 103 | 174 |
+| 精确重复正文比例 | 0.0000% | 0.0124% |
+| Context Reset 次数 | 0 | 4 |
+| 阅读最多两个 source 字段的操作占比 | 13/29 | 12/42 |
+
+新选材器取消人工 Fact/Claim/Role 加权，保留已审核区间，并在整段等价经核对且代表性原文实际交付时才省略冗余；原始坐标、标记及来源关联仍保存。A 的 `SR-17c9d8a1b8154479e153187b` 省略152字符赎回说明，代表性 `G-000008-002` 保留；B 的一条来源关联仅确认共享命题，没有整段冗余标记，138/138标记均交付。二者都没有因预算丢弃核心标记。A 的2次已解决复核分别为 strengthening、redundant；B 的2次均为 redundant，其中只有1条登记额外来源关系。相似度达到0.65的日志分别为1/29和0/41，语义复核也可通过显式重复提议和原文/知识匹配触发；不得把复核数直接当作阈值命中数。
+
+### 停滞时重置上下文并反思
+
+B 在连续3轮无实质收益后重新投影一次 Hot Memory：保留原任务、未决问题、事实索引及待审核原文，暂停旧问题驱动的详细召回和可选原文预览。正常 ReAct 调用生成 `strategy_reflection`，存入 `research_resets`；不重置计数、预算和证据状态。每个停滞 episode 只触发一次。4次 `context_reset_decision` 均实际执行且反思被保存，4次 `context_size.memory.retrieval_mode` 均为 `task_scope_reset`。
+
+| Reset 轮次 | 触发前最后 Gain | 反思与实际动作 | 随后观察 |
+|---:|---:|---|---|
+| 14 | 10 | 2008年谈判材料重复，转读 Schedule 13G（`bb7ef192`）确认残余持仓 | 15轮获得1项 Gain，方向确实切换 |
+| 23 | 19 | 2011年股东信合计披露难以隔离高盛，改搜2011年实际赎回与金额 | 24轮获得1项 Gain（TheStreet 的许可、溢价及赎回日期线索） |
+| 33 | 29 | 8-K不解释修约发起人，改搜同期新闻 | 当轮 Gain 是此前第32轮读取的8-K；第34轮另有已缓存赎回报道增量，不能计为Reset新搜索的独立增益 |
+| 51 | 47 | Motley Fool等未给出发起人，改读AP | 仍追同一问题，没有恢复实质收益；56轮收尾 |
+
+原A对同一股东信连续投入较多。按 `actions[].source` 原字段计，最常读的两个来源占13/29次阅读；B 为12/42，集中度下降。B 仍长时间追查2013年修约发起人；切换来源和改写查询没有解除问题层面的执着。第39轮主动暂缓2011年股东信原话问题。B 的最后一次实质 Gain 在第47轮，第56轮以 `substantive_stall` 结束，30次搜索请求已用完。最终 `insufficient` 有实质未决问题和9个工具已返回但未呈现的原文区间；`delivery_issues=[]` 仅表示已登记引用交付检查通过。当前两轮支持保留该机制继续测试，尚缺 Reset-only 消融及独立重复运行，不能将36组覆盖单独归因于 Reflexion。
+
+### 归档与复现
+
+| 记录 | A | B |
+|---|---|---|
+| 归档 | `eval-c0e646d115c21f63.zip` | `eval-3a3e517eecf6f1f5.zip` |
+| `output.json.git_commit` | `fb37de26abb0d16a4f613931bc9ccb8788318ef2` | `dcdb1818f0c5908d1cdb6fe77da64acdb5b990ca` |
+| `search_code_sha256` | `d6033e1b77420b05b4163beab46ba4a468b1ef2f2757c5f0098fb03f18fb6b83` | `d360734b2318a8bde655ecb6fca3fe8e36191ab3f0e5572b97eba02107605b8d` |
+| `run.json.code_sha256` | `0390e6f179d41f33b45ed18dfe8fc80187d3324532afbaeafacdd824957a46d6` | `14ce45ee427b5e3b2fa7b02775efcbafa573d8a9df888ba7fef013c9df1ba3ca` |
+| Context Reset 配置 | 未启用 | `reflexion` |
+| 交接目录版本 | `19b8d640fd9745aa9f6c8ea8b5b03ddd` | `8d4db8de91a4472c982711e7e1433397` |
+
+两份 `output.json` 都为外层 `finished`、`manual_review_pending`、`metrics=null`；上述20/8/51评分取实际交付原文，不是自动Judge分数。A和B的归档commit与实际搜索代码指纹分别记录，不能把带本地改动的归档当作该commit的纯净复跑。复现入口沿用 `python -m finmy.search.eval --task examples/search_eval/buffett_goldman.json --eval_mode manual --fresh`，比较时固定0.65与全部预算，分别设置 `research_direction.context_reset` 为 `off`、`reset`、`reflexion`。本节只增加最近两轮0.65的结果，不加入0.55试验或更新历史图表。

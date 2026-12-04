@@ -32,6 +32,7 @@ research_direction:
   hybrid_memory: true
   substantive_gain: true
   question_driven: true  # separate durable gaps from tool intents; credit material task gain
+  context_reset: reflexion  # "off" | reset | reflexion; one reorientation per low-gain episode
   embedding:
     enabled: true
     provider: ark  # Set provider to local_qwen for local weights, or enabled to false.

@@ -261,8 +261,9 @@ def enrich_context(state, context, serialize, system_chars):
     novelty=enabled(state,'novelty')
     research=context.get('phase')=='research'
     recall=enabled(state,'memory') and research
+    resetting=research and bool(context.get('context_reset'))
     pending=research_gain.pending_reviews(state)
-    if not (pending or research and (novelty or recall)):
+    if not (pending or research and not resetting and (novelty or recall)):
         return context
     from .inspection import context_passages
     from .memory import WORKING_TARGET, _active_query
@@ -331,7 +332,8 @@ def enrich_context(state, context, serialize, system_chars):
             # record in warm memory for diagnostics, without offering its ID.
             continue
     view['pending_unshown']=len(pending)-len(view['pending'])
-    if not research:
+    if not research or resetting:
+        # The reset suppresses optional similarity recall, not pending decisions.
         return _review_obligation(context, serialize, system_chars, cap)
     originals=list(context_passages(context)) if novelty else []
     spans=list({tuple(r.get(k) for k in FIELDS):r for r in originals if r.get('text')}.values())[:12]

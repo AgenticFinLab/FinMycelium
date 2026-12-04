@@ -40,6 +40,10 @@ def review_context(state, context, serialize, system_chars):
                 'fact_checks': {'type': 'array'}, 'priority_passages': {'type': 'array'},
                 'passage_exclusions': {'type': 'object', 'additionalProperties': {
                     'type': 'string', 'minLength': 1, 'maxLength': 300}}}))
+        if (context.get('phase') == 'research' and
+                context.get('context_reset', {}).get('mode') == 'reflexion'):
+            context['evidence_review']['response_schema']['properties']['strategy_reflection'] = {
+                'type': 'string', 'maxLength': 500}
         if system_chars + len(serialize(context)) <= state.config.max_model_context_chars:
             return context
         # Charge the obligation itself to the same context ceiling. Remove only

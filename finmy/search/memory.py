@@ -270,7 +270,11 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
     The reserve is for the existing original-preview budget, plus envelope and
     review overhead; it does NOT increase max_read_chars or change retrieval.
     """
+    from . import reflexion
+    resetting = reflexion.active(context)
     workspace = context.get('research_workspace')
+    if resetting:
+        workspace = reflexion.reset_workspace(workspace)
     compact_finish = workspace is not None and context.get('phase') == 'finalize'
     before = system_chars + len(serialize(context))
     # Very small explicitly configured windows cannot promise a full 16k read.
@@ -294,12 +298,12 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
     cap = min(max_chars - reserve, max(WORKING_TARGET - reserve, mandatory_size + 2_048))
     feedback = context.get('feedback') or {}
     recalled = feedback.get('kind') == 'memory_recall'
-    if before <= cap and not recalled and workspace is None:
+    if before <= cap and not recalled and workspace is None and not resetting:
         return context
 
     view = mandatory
     for key in ('feedback', 'evidence_feedback'):
-        if key in context:
+        if key in context and (key != 'feedback' or not resetting or reflexion.keep_feedback(feedback)):
             view[key] = deepcopy(context[key])
     if compact_finish:
         # Preserve the latest review diagnostics but discard tool feedback
@@ -313,9 +317,11 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
     checks = state.data.get('fact_checks', [])
     sources = context.get('sources', [])
     query, last = _active_query(state)
+    if resetting:
+        query, last = context['task']['query_text'], {}
     source_map = {s['source_id']: s for s in sources}
-    current_sid = feedback.get('source_id') or last.get('source')
-    if current_sid not in source_map:
+    current_sid = None if resetting else feedback.get('source_id') or last.get('source')
+    if not resetting and current_sid not in source_map:
         current_sid = next((sid for sid, row in source_map.items() if row.get('url') == current_sid), None)
     queue_ids = list(dict.fromkeys(r['source_id'] for r in queued))
     related_facts = sorted(checks, key=lambda c: (-_score(query, c['question']),
@@ -335,7 +341,7 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
     related_sources = [sid for sid in related_sources if query and _score(query,
         _searchable('source', state.data['sources'].get(sid, {}))) > 0][:SOURCE_DETAILS]
     from . import structural_memory
-    if structural_memory.enabled(state) and view.get('phase') != 'finalize':
+    if structural_memory.enabled(state) and view.get('phase') != 'finalize' and not resetting:
         records = _records(state.data,'fact')
         matches = structural_memory.rank(state,'fact',records,query)
         active_facts = [records[mid] for mid in matches[:FACT_DETAILS]]
@@ -348,6 +354,9 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
         open_ids = [q['question_id'] for q in frontier.get('open_questions', [])
                     if not q.get('needs_alternative')]
         records = _records(state.data, 'fact')
+        if resetting:
+            # Use the existing global frontier ordering instead of old-query similarity.
+            active_facts = [records[mid] for mid in open_ids if mid in records][:FACT_DETAILS]
         alternate = next((records[mid] for mid in open_ids if mid in records
                           and records[mid]['question'] != current_q), None)
         if alternate:
@@ -386,7 +395,8 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
         evidence_total=len(_records(state.data, 'evidence')),
         fact_status_counts=dict(Counter(c['status'] for c in state.data.get('fact_checks',[]))),
         history_total=len(_records(state.data, 'history')), unpresented_ranges=len(queued),
-        retrieval_mode='hybrid_lexical_links' if structural_memory.enabled(state) else 'lexical_v1',
+        retrieval_mode=('task_scope_reset' if resetting else
+                        'hybrid_lexical_links' if structural_memory.enabled(state) else 'lexical_v1'),
         instruction=('Sources and fact_checks are lightweight indices, not the complete ledger. '
             'Omitted detail is saved, not missing or excluded. Use runtime source_id to read; '
             'memory_id is only for recall; update fact_checks using the exact original question '
@@ -511,8 +521,10 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
     for key, rows in (('search_attempts', [attempts[i] for i in keep_attempts]),
                       ('prior_actions', context.get('prior_actions', [])[-3:]),
                       ('provider_observations', [{**{k:v for k,v in row.items() if k!='queries'},
-                         'query_count':len(row.get('queries', [])), 'queries':row.get('queries', [])[-2:]}
+                         'query_count':len(row.get('queries', [])), 'queries':[] if resetting else row.get('queries', [])[-2:]}
                          for row in context.get('provider_observations', [])])):
+        if resetting and key in ('search_attempts', 'prior_actions'):
+            continue
         if rows and not compact_finish:
             view[key] = []
             for row in rows:
