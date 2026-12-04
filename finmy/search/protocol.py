@@ -98,3 +98,41 @@ def parse_action(raw):
     if not isinstance(action, dict):
         raise InvalidActionOutput('Action must be one JSON object, not an array or scalar')
     return action
+
+
+def normalize_read_cursor(state, action):
+    """Repair only unambiguous cursor placement before choosing or executing a read."""
+    if not ({'block', 'offset'} & action.keys() or 'location' in action):
+        return action
+    action = dict(action)
+    location = action.get('location', {})
+    if not isinstance(location, dict):
+        raise ValueError('Reading location must be an object')
+    location = dict(location)
+    moved = []
+    for key in ('block', 'offset'):
+        if key in action:
+            value = action.pop(key)
+            if type(value) is not int or value < 0:
+                raise ValueError('Reading cursor must use nonnegative integers')
+            if key in location and (type(location[key]) is not int or location[key] != value):
+                raise ValueError('Conflicting reading cursor fields; use location only')
+            location[key] = value
+            moved.append(key)
+    if set(location) - {'block', 'offset'} or any(type(v) is not int or v < 0 for v in location.values()):
+        raise ValueError('Reading cursor must use nonnegative block/offset integers')
+    if moved and 'block' not in location:
+        raise ValueError('Position reading requires a block; copy read_location')
+    if not location:
+        return action
+    empty_query = isinstance(action.get('query'), str) and not action['query'].strip()
+    if empty_query:
+        action.pop('query')
+    if action.get('query') is not None:
+        raise ValueError('Choose query OR location; omit block/offset for keyword reading, or omit query for position reading')
+    action['location'] = location
+    if moved or empty_query:
+        state.trace(dict(action='action_normalized', operation='read_source',
+                         source=action.get('source'), moved_fields=moved,
+                         removed_empty_query=empty_query, location=location))
+    return action

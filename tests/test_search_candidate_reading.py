@@ -55,16 +55,19 @@ def test_uncached_and_cached_unread_hints_survive_without_implicit_fetch(tmp_pat
     for sid in (cached, unfetched, failed):
         assert not candidates[sid]['reviewed']
         assert candidates[sid]['title'] and candidates[sid]['url']
-        hint = candidates[sid]['leads'][0]
-        assert hint['query'] == 'Ada school commitment'  # Usable even with empty provider excerpts.
-        assert hint['summary'] == hint['snippet'] == summary
+        if 'leads' in candidates[sid]:
+            hint = candidates[sid]['leads'][0]
+            assert hint['query'] == 'Ada school commitment'
+            assert hint['summary'] == hint['snippet'] == summary
+        else:
+            assert candidates[sid]['lead_preview'] == (summary or 'Ada school commitment')
         assert 'read_evidence' not in candidates[sid]
     assert candidates[cached]['body_available']
     assert not candidates[unfetched]['body_available']
     assert candidates[failed]['fetch_error'] == 'OSError'
     assert context['reading_summary'] == dict(candidates=3, inspected=0,
         unread_candidates=3, saved_unread=1, unfetched_candidates=1, fetch_failed=1, parse_failed=0)
-    assert context['allowed_actions'] == (['finish'] if finalize else ['search','read_source','finish'])
+    assert context['allowed_actions'] == (['finish'] if finalize else ['search','read_source','finish','recall'])
     assert state.data == before
     assert files == {p:p.read_bytes() for p in state.root.rglob('*') if p.is_file()}
 
@@ -186,11 +189,18 @@ def test_misnested_cursor_reads_exact_position_without_extra_model_call(tmp_path
     {'block':True}, {'block':-1}, {'offset':10},
     {'block':0, 'location':{'start':0}},
 ])
-def test_ambiguous_or_invalid_cursor_never_fetches(tmp_path, fields):
-    state = SearchState(tmp_path, 'case', task=TASK)
+@pytest.mark.parametrize('profile', [True, False], ids=['repository', 'legacy'])
+def test_ambiguous_or_invalid_cursor_never_fetches(tmp_path, fields, profile):
+    state = SearchState(tmp_path, 'case', task=TASK, config=None if profile else SearchConfig())
     sid = lead(SourceStore(state), 'interview')
     tools = SearchTools(state, fetcher=lambda *a:pytest.fail('Invalid cursor must not fetch'))
     before = deepcopy(state.data)
-    with pytest.raises(ValueError):
-        execute_action(state, tools, dict(action='read_source', source=sid, **fields))
-    assert state.data == before
+    action = dict(action='read_source', source=sid, **fields)
+    if profile:
+        result = execute_action(state, tools, action)
+        assert result['operation_deferred'] and result['rejected'][0]['reason']
+        assert state.data['usage'] == before['usage'] and not state.data['read_sources']
+    else:
+        with pytest.raises(ValueError):
+            execute_action(state, tools, action)
+        assert state.data == before

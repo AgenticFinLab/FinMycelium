@@ -1,5 +1,6 @@
 """Decision-time admissibility and one model-proposed fallback. No extra LLM call."""
 from . import research_path
+from .protocol import normalize_read_cursor
 from .research_direction import source_id, question_driven
 from .structural_memory import links
 
@@ -170,6 +171,8 @@ def _validate(state,a):
         raise ValueError('direction_label must be at most 240 characters')
     if 'direction_id' in a and (not isinstance(a['direction_id'],str) or a['direction_id'] not in state.data.get('research_directions',{})):
         raise ValueError('Unknown direction_id')
+    if kind == 'read_source':
+        a = normalize_read_cursor(state, a)
     if 'query' in a and (not isinstance(a['query'],str) or not a['query'].strip()):
         raise ValueError('query must be nonempty text')
     if kind=='search':
@@ -189,18 +192,6 @@ def _validate(state,a):
             raise ValueError('Unknown source ID')
         if sid not in state.data['read_sources'] and len(state.data['read_sources'])>=state.config.max_read_sources:
             raise ValueError('Source reading budget exhausted')
-        loc=a.get('location',{})
-        if not isinstance(loc,dict):raise ValueError('Invalid cursor')
-        loc=dict(loc)
-        for k in ('block','offset'):
-            if k in a:
-                if k in loc and loc[k]!=a[k]:raise ValueError('Conflicting cursor')
-                loc[k]=a.pop(k)
-        if set(loc)-{'block','offset'} or any(type(v) is not int or v<0 for v in loc.values()):
-            raise ValueError('Invalid cursor')
-        if loc:
-            if a.get('query'):raise ValueError('Choose query OR cursor')
-            a['location']=loc
         mode=a.get('reading_mode','auto')
         if mode not in ('auto','focused','full','section') or (mode=='full' and a.get('query')) or (mode=='section' and not a.get('query')):
             raise ValueError('Invalid reading mode/query combination')

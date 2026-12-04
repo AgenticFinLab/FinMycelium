@@ -172,7 +172,7 @@ def test_agent_mode_completion_uses_same_summary_path(tmp_path):
         transport=lambda *a:{'data':{'webPages':{'value':[{'url':'https://example.org/a'}]}}},
         fetcher=lambda u:(b'An entirely fictional appointment notice.', 'txt','utf-8'))
     selection = DatasetCatalog(root).select('PERSON-EVENT-TEST','PERSON-TEST')
-    tid = create_catalog_search(store,c,selection,{},'agent',period='1990s',include='Appointment',exclude='',confirmed=True,seeds=[])
+    tid = create_catalog_search(store,c,selection,{'research_direction': {'embedding': {'enabled': False}}},'agent',period='1990s',include='Appointment',exclude='',confirmed=True,seeds=[])
     finish(c,tid)
     data = c.inspect(tid)
     assert data['usage']['model'] == 3
