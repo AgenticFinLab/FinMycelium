@@ -37,7 +37,9 @@ def test_tiered_context_recovers_budget_and_preserves_queue(tmp_path):
     assert unpresented_passages(state) == queued
     state = SearchState(tmp_path, 'case')
     assert context_for(state) == context
-    assert accept_presentation(state, context) > 0
+    # Explicit reads already count these characters. Presentation records visibility.
+    assert queued and accept_presentation(state, context) == 0
+    assert unpresented_passages(state) != queued
     assert state.data['sources'][fresh]['presented_ranges']
 
 

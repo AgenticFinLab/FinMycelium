@@ -55,7 +55,13 @@ def test_context_preserves_original_task_source_details_and_recent_actions(tmp_p
 
 
 def test_finalization_survives_error_and_resume_until_explicit_budget_change(tmp_path):
-    state, sid, _ = make_state(tmp_path, max_model_context_chars=len(SYSTEM_PROMPT)+15000)
+    state, sid, _ = make_state(tmp_path, memory_mode='legacy', max_model_context_chars=len(SYSTEM_PROMPT)+15000)
+    from finmy.search.evidence import record_passages
+    from finmy.search.inspection import accept_presentation
+    from search_review_fixture import review_sources
+    earlier = context_for(state)
+    accept_presentation(state, earlier)
+    assert record_passages(state, review_sources(earlier, [sid])['priority_passages'])['accepted']
     state.data['actions'] = [dict(action='read_source',source=sid,query='consent',gap='x'*20000)]
     state.save()
     def invalid_read(context):

@@ -35,8 +35,11 @@ def test_gain_requires_kept_presented_original(state):
 
 def test_same_text_other_host_is_not_gain(state):
     state.data['priority_passages']=[mark(),mark('b')]
-    result=gain.review(state,[claim('b')],[gain.loc(mark())])
-    assert not result['accepted'] and result['redundant']==1
+    assert gain.review(state, [claim()], [])['accepted']
+    state.data['usage']['model'] += 1
+    result = gain.review(state, [claim('b')], [gain.loc(mark())])
+    assert not result['accepted'] and result['redundant'] == 1
+    assert state.data['substantive_progress']['additional_sources'][0]['source']['source_id'] == 'b'
 
 
 def test_operational_progress_does_not_reset_streak(state):

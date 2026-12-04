@@ -66,7 +66,7 @@ def test_small_context_is_unchanged_and_unhelpful_compaction_is_rejected():
 
 
 def test_compact_before_pending_review_and_resume_without_mutating_state(tmp_path, monkeypatch):
-    state, tools = setup(tmp_path, max_model_context_chars=30000)
+    state, tools = setup(tmp_path, memory_mode='legacy', max_model_context_chars=30000)
     kept, _ = saved(tools, 'kept', 'Ada Vale approved Orion subject to consent.', read=True)
     fresh, doc = saved(tools, 'fresh', 'Ada Vale later declined Orion because consent was absent.')
     tools.read_source(fresh, location={'block':0})
@@ -95,7 +95,7 @@ def test_compact_before_pending_review_and_resume_without_mutating_state(tmp_pat
 
 
 def test_no_extra_model_call_and_identical_delivered_original(tmp_path):
-    state, tools = setup(tmp_path, max_model_context_chars=30000)
+    state, tools = setup(tmp_path, memory_mode='legacy', max_model_context_chars=30000)
     text = 'Ada Vale approved Orion only after local consent.'
     sid, _ = saved(tools, 'approval', text, read=True)
     original_marks = deepcopy(state.data['priority_passages'])
