@@ -222,7 +222,7 @@ def recall_memory(state, action):
 
 
 def _light_source(source):
-    fields = ('source_id', 'title', 'status', 'reviewed', 'body_available', 'acquisition_state',
+    fields = ('source_id', 'title', 'status', 'reviewed', 'body_available', 'acquisition_state', 'fetch_error',
               'version', 'saved_chars', 'read_chars', 'shown_chars', 'unread_saved_chars',
               'tool_returned_unpresented_chars', 'published_at', 'publication_status')
     row = {k: source[k] for k in fields if k in source}
@@ -236,7 +236,7 @@ def _light_source(source):
     leads = source.get('leads', [])
     if leads:
         lead = leads[-1]
-        hint = lead.get('snippet') or lead.get('summary') or ''
+        hint = lead.get('snippet') or lead.get('summary') or lead.get('query') or ''
         if hint:
             row['lead_preview'] = str(hint)[:160]
     # Use the runtime ID, not a shortened URL, for subsequent reads.

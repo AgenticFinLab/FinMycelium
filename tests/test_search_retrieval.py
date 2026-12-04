@@ -47,7 +47,7 @@ def test_source_reader_uses_selected_mode_without_network(tmp_path):
 
 
 def test_old_checkpoint_config_defaults_remain_resumable(tmp_path):
-    s=SearchState(tmp_path,'x',task=task())
+    s=SearchState(tmp_path,'x',task=task(),config=SearchConfig())
     s.data['config'].pop('retrieval');s.save()
     restored=SearchState(tmp_path,'x')
     assert restored.config.retrieval=={}

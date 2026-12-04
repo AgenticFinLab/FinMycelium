@@ -14,7 +14,7 @@ from .inspection import (passage_id, pending_passages, pending_preview, excluded
                          accept_presentation, commit_evidence, require_decisions, review_context,
                          unpresented_passages, presented_ranges)
 from .handoff import assemble, prepare_complete_sources, derive_input, save_handoff
-from .protocol import parse_action, request_parameters, request_record
+from .protocol import normalize_read_cursor, parse_action, request_parameters, request_record
 from .progress import NO_PROGRESS_LIMIT, provider_observations, record_progress
 from .working_context import context_sizes, compact_context
 from .memory import project_memory, recall_memory
@@ -648,37 +648,8 @@ def _execute_action(state, tools, action):
         raise ValueError('Unknown action; choose ' + ', '.join(allowed))
     if state.data.get('finalization_trigger') and kind != 'finish':
         raise ValueError('Reserved finalization call: return finish with evidence and gaps; no new search/read')
-    # Repair only unambiguous cursor placement; never choose between query and cursor.
-    if kind == 'read_source' and ({'block', 'offset'} & set(action) or action.get('location')):
-        action = dict(action)
-        location = action.get('location', {})
-        if not isinstance(location, dict):
-            raise ValueError('Reading location must be an object')
-        location = dict(location)
-        moved = []
-        for key in ('block', 'offset'):
-            if key in action:
-                value = action.pop(key)
-                if type(value) is not int or value < 0:
-                    raise ValueError('Reading cursor must use nonnegative integers')
-                if key in location and (type(location[key]) is not int or location[key] != value):
-                    raise ValueError('Conflicting reading cursor fields; use location only')
-                location[key] = value
-                moved.append(key)
-        if set(location) - {'block', 'offset'} or any(type(v) is not int or v < 0 for v in location.values()):
-            raise ValueError('Reading cursor must use nonnegative block/offset integers')
-        if moved and 'block' not in location:
-            raise ValueError('Position reading requires a block; copy read_location')
-        empty_query = isinstance(action.get('query'), str) and not action['query'].strip()
-        if empty_query:
-            action.pop('query')
-        if action.get('query') is not None:
-            raise ValueError('Choose query OR location; omit block/offset for keyword reading, or omit query for position reading')
-        action['location'] = location
-        if moved or empty_query:
-            state.trace(dict(action='action_normalized', operation='read_source',
-                             source=action.get('source'), moved_fields=moved,
-                             removed_empty_query=empty_query, location=location))
+    if kind == 'read_source':
+        action = normalize_read_cursor(state, action)
     fields=allowed[kind]|{'priority_passages','fact_checks','passage_exclusions'}|({'person_evidence'} if kind=='finish' else set())
     unknown=set(action)-fields
     if unknown:
