@@ -1,12 +1,10 @@
 # Search working memory
 
-This change is an increment on top of `FinMycelium_search_changes.patch` (presentation scheduling and evidence commit), based on consolidation `04d1ec2de75426efb4952687d65159159655edbc`.
-
-The persisted `SearchState` and original versioned acquisitions are authoritative. The model sees a working projection, not a second mutable database. No network provider, BM25 scoring, mark selection/validation, source pool, Builder handoff, evidence status or task scope is changed.
+The research agent reads a working view of the persisted `SearchState` and versioned source texts. A question can span several decisions and sources. The working view keeps the active question and recent originals available, with local recall for earlier records. Evidence decisions and the final handoff use the persisted positions. See the [person Event search design](../person-event-searcher/0-overview.md).
 
 ## Layers
 
-- **Hot:** fixed task/scope and tool constraints, current feedback, resource counters, lightweight source and fact indices, selected active details, recent/related operations and the existing budgeted original previews. The previous full view is kept when it fits; larger states switch to tiered projection.
+- **Hot:** fixed task/scope and tool constraints, current feedback, resource counters, lightweight source and fact indices, selected active details, recent/related operations and the existing budgeted original previews. A question-driven research workspace uses the tiered view. A small state without that workspace can keep the full view when it fits.
 - **Warm:** logical fact, source, evidence and accepted-operation registries backed by `run.json`. Fact recall IDs derive from the exact question (old IDs resolve through `replaces`); evidence IDs derive from original source/version/block/start/end, grouping all annotations at that location; history IDs address accepted operations. Source IDs are unchanged. Indices show total and visible counts; hidden detail is not missing evidence.
 - **Cold:** the existing versioned original documents, raw acquisitions, provider responses, traces and checkpoints on disk. These remain unchanged; no new vector database, summarization model or separate memory agent.
 
@@ -20,7 +18,7 @@ When `memory_view` is shown, the research phase permits a local read-only JSON a
 {"action":"recall","type":"fact","ids":["Q-..."]}
 ```
 
-`type` is `fact`, `source`, `evidence` or `history`. Use `ids` (1–8), `query` (local lexical match), or neither to browse. For another page repeat the selector and pass `next_cursor` as `cursor`. Records exceeding one page are recoverable as exact serialized JSON fragments. Cursor fingerprints reject changed records instead of returning ambiguous offsets. Source and evidence memory returns saved metadata and coordinates, not a new document read. Continue to use `read_source` for original passages. The model must use exact saved questions and the existing schema for `fact_checks` updates; memory IDs are not `fact_ids` or citation IDs.
+`type` accepts `fact`, `source`, `evidence`, `history`, `direction`, `path` and `gain`. Use `ids` (1–8), `query` (local lexical match), or neither to browse. For another page repeat the selector and pass `next_cursor` as `cursor`. Records exceeding one page are recoverable as exact serialized JSON fragments. Cursor fingerprints reject changed records instead of returning ambiguous offsets. Source and evidence memory returns saved metadata and coordinates, not a new document read. Continue to use `read_source` for original passages. The model must use exact saved questions and the existing schema for `fact_checks` updates; memory IDs are not `fact_ids` or citation IDs.
 
 Recall is governed by the existing pending-evidence gate and is prohibited during reserved finalization. A recall action uses one existing model decision and no search/read-source budget. It does not assert new evidence gain; repeated recalls can trigger the existing no-progress stop. The last actual search/read query remains the retrieval focus, not a memory lookup query. The system automatically restores relevant fact/source details and related operation hints without an additional model call.
 

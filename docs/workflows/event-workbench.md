@@ -4,6 +4,8 @@ A local, single-user workspace for the event dataset workflow:
 
 **Confirm scope → Search → Review material and freeze input → Build draft EPG → Review and revise → Accept and export.**
 
+For searches opened from the person catalog, the [person Event search design](../person-event-searcher/0-overview.md) describes the default settings and how to trace a passage from a source to the confirmed Builder input.
+
 ## Start
 
 From the repository root, in the existing FinMycelium Python environment:

@@ -17,19 +17,20 @@ The schema is part of the prompt, not a provider-specific structured-output sett
 Preparing the context does not mark evidence read. Only a completed response can
 commit a presentation; interrupted streams cannot change evidence state.
 
-Working context uses the original source-ledger view for every source, without
-selecting expanded metadata by the current question. Existing passage marks,
-question details and provider query histories remain visible under the original
-context rules. There is no additional 240-character truncation of supported checks
-or metadata paging action. Original excerpts and pending evidence retain their
-shared budget, and the overall context limit and finalization rules still apply.
+The persisted ledger holds every source, passage mark, question and search attempt.
+With the default question-driven policy, the agent receives relevant details and
+lightweight indices. During research, it can page through earlier records with a
+local `recall` action. Pending decisions and original excerpts share the existing
+excerpt allowance. See [search working memory](search-memory.md) for the full-view
+compatibility mode and [person Event search](../person-event-searcher/0-overview.md)
+for the path into the Builder.
 
 ## Defaults and separate comparisons
 
-The workbench, Python API and repository profile in `configs/search.yml` use
-Ark DeepSeek V4.1 Flash (`ark/deepseek-v4-1-flash-261017`), high reasoning,
-JSON output and `retrieval: {mode: bm25}` for new agent searches.
-The evaluation CLI uses the same search profile. BM25 ranks passages within saved sources and offers
+New person-catalog Agent searches inherit `configs/search.yml` through the Python
+and workbench entry points. The evaluation CLI also loads that profile.
+It selects Ark DeepSeek V4.1 Flash (`ark/deepseek-v4-1-flash-261017`), high
+reasoning, JSON output and `retrieval: {mode: bm25}`. Explicit overrides take priority. BM25 ranks passages within saved sources and offers
 located cached excerpts before the next research decision. The research agent
 decides which originals to mark and which sources need further reading.
 
@@ -449,8 +450,10 @@ python -m pytest -q tests/test_search_retrieval.py tests/test_search_coverage.py
 ```
 
 
-### Pressure-triggered working-state compaction
+### Pressure-triggered compaction of the full ledger view
 
+This path applies when the context has no tiered memory view, including the
+`legacy` memory setting and small states without a research workspace.
 Before allocating excerpts or testing the hard context ceiling, the search agent
 checks the serialized system/context size plus the upcoming excerpt allowance.
 At 75% of `max_model_context_chars`, it builds a compact model-facing projection.
