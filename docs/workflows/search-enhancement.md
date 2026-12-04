@@ -7,8 +7,8 @@ algorithms, EPG schemas or visualization formats.
 
 The original full runner still defaults to `simple`; enhanced search is opt-in with
 `search_config.mode: agent`. Event, person and company research tasks share acquisition.
-This branch provides ordinary event construction through AgentEventBuilder and
-SparseRagBuilder; person-specific construction remains in its separate implementation.
+Ordinary events can use AgentEventBuilder or SparseRagBuilder. A catalog person event
+uses the person Event Builder with a confirmed, frozen search handoff.
 
 ## Workflow and code layout
 
@@ -180,7 +180,7 @@ Every new agent search for a person Event uses `entity_attribute_windows_v2`.
 The catalog supplies the person and event scope, including events with no named
 counterparty. Other searches can acquire a scoped plan from an identified research
 entity. The agent marks inspected original passages. New scoped runs first select
-that core and spend the remaining portion of the same 90,000-character budget on
+that core. The `source_context_v2` extension spends the remaining portion of the same 90,000-character budget on
 complete short statements or exchanges, explanations between related marked passages,
 and nearby or question-matched passages from frozen sources. Only
 delivered core ranges count towards verified question support. The workbench
@@ -230,13 +230,13 @@ CLI reads process environment variables; it does not automatically load `.env`.
 | `providers` | `[baidu, bocha, exa]`; any subset remains selectable |
 | `retrieval` | `{mode: bm25}` for new tasks. For tasks with a scoped plan, the agent marks inspected originals and reviews coverage before finishing. |
 | `max_results` | `{baidu: 3, bocha: 3, exa: 5}` per query; a saved integer still applies equally to all selected providers |
-| `max_search_requests` | 24 per task, shared across providers, initial search and follow-up |
+| `max_search_requests` | 30 per task, shared across providers, initial search and follow-up |
 | `max_read_sources` | 40 distinct sources; rereading a source does not consume a new source slot |
-| `max_model_calls` | 80 attempted search-side model requests, including failures |
+| `max_model_calls` | 96 attempted search-side model requests, including failures |
 | `max_read_chars` | 16,000 per source-read operation |
 | `max_builder_material_chars` | 90,000 across sample contents, including source labels and omission markers |
 | `max_model_context_chars` | 180,000 for the serialized decision context and system prompt |
-| `generation_config.max_tokens` | 8,192 including reasoning on the default Ark DeepSeek model; semantics differ by model |
+| `generation_config.max_tokens` | 16,384 including reasoning on the default Ark DeepSeek model; semantics differ by model |
 | `timeout` | 120 seconds for provider requests; original acquisition remains capped at 20 seconds. Search model streaming uses the separate 30-second inactivity policy below. |
 | `allow_network` | `false`; preparation does not execute services |
 
@@ -246,9 +246,9 @@ credentials or invoking a service; recorded request options show what was actual
 Saving defaults refreshes parameter controls while preserving research drafts. Saved tasks
 and profiles retain their recorded settings; new defaults do not silently rewrite them. Characters, model tokens, request counts and fees are different measures.
 Selecting all three providers consumes three requests per uncached query round;
-24 provider requests allow at most eight full rounds.
-The 5/3/3 result limits allow up to 88 returned entries before deduplication; they do
-not require eight rounds, 88 distinct URLs or a matching number of retained sources.
+30 provider requests allow ten full three-provider rounds.
+The 5/3/3 result limits allow up to 110 returned entries over those ten rounds before deduplication; they do
+not require ten rounds, 110 distinct URLs or a matching number of retained sources.
 
 After a code update, restart the workbench before creating a new experiment so its
 loaded search modules match the installed code. Inspect the saved task settings and

@@ -44,7 +44,6 @@ class SearchController:
     def create(self, task, config, mode='agent'):
         if mode not in {'agent','simple'}:
             raise ValueError('Invalid search mode')
-        config=SearchConfig(**config) if isinstance(config,dict) else config
         task_id=uuid.uuid4().hex
         with task_lock(self.root,task_id):
             SearchState(self.root, task_id, task=task, config=config, mode=mode)

@@ -32,7 +32,9 @@ Selecting several events with confirmed scopes saves one task per event. Per-tas
 
 New Agent searches in the workbench and the evaluation CLI read `configs/search.yml`.
 The current profile uses v2 question-driven research, tiered memory, adaptive reading
-and local Qwen3-Embedding-8B for semantic comparisons at a threshold of 0.65.
+and Ark Doubao text embeddings (2,048 dimensions) for semantic comparisons at a threshold of 0.65.
+The default Ark DeepSeek V4.1 Flash search uses high reasoning, JSON output, 16,384 output tokens per request,
+30 shared provider requests and 96 search model requests per task.
 BM25 locates passages in the cached documents. **查看检索策略** shows the effective
 settings before saving. Workspace model, provider and budget preferences still apply.
 Use **设置 → 搜索默认配置 → 语义向量比较** to select local Qwen3, hosted Ark
@@ -51,11 +53,9 @@ to see which questions the delivered text supports and which still need review.
 The search stopping reason appears separately under **概览**. A saved empty handoff
 displays **无可交接正文**. Older records without item-level checks retain their original notes.
 
-The strict embedding profile requires local model weights, the Python dependencies in
-`requirements-embedding.txt`, and a device capable of running the configured model.
-The workbench can save a task while its local runtime is unavailable. Before starting
-an Agent search, it checks the local prerequisites so a missing installation is
-reported before a search or model request. See [Search semantic memory](search-semantic-memory.md).
+Before starting a strict search, the workbench checks for the Ark credential. If local Qwen3
+is selected, it checks for weights, dependencies from `requirements-embedding.txt`, and a compatible device.
+A task can be saved before these prerequisites are available. See [Search semantic memory](search-semantic-memory.md).
 
 For a person event, open the confirmed search handoff and review its material before saving a build task. The default Ark Kimi K3.1 Pro configuration uses low reasoning for per-source extraction, one full-handoff supplement and high reasoning for subsequent stages. It uses ordinary prompt-based JSON, up to 60 calls, 65,536 output tokens per call and 240,000 context characters. Extraction batches are 12,000 characters and local reading is capped at 60 reads and 160,000 characters total. Open **调整构建配置** to change this task. Saving freezes the selected handoff and settings. Start the build separately from its task detail.
 
@@ -87,7 +87,7 @@ The launcher applies a workbench-only light theme. Shared presentation lives in
    not that evidence is exhaustive or approved. Detailed traces are expandable.
 4. Inspect sources and the current budgeted handoff. The default limit is 90,000
    characters. New person Event agent searches use `entity_attribute_windows_v2`
-   to deliver marked originals. The remaining budget can include a complete short
+   to deliver marked originals. The `source_context_v2` extension uses the remainder for a complete short
    statement or interview exchange and intervening paragraphs that connect marked
    passages. The material panel reports core and additional characters separately.
    Other agent searches with a scoped plan

@@ -28,14 +28,17 @@ def test_evaluation_and_new_form_share_the_repository_search_profile(tmp_path):
     assert asdict(default_config()) == {**expected, 'allow_network': True}
     assert expected['research_direction']['question_driven'] and expected['adaptive_reading']['enabled']
     assert expected['research_direction']['embedding']['comparison_threshold'] == 0.65
-    assert expected['research_direction']['embedding']['on_error'] == 'raise'
+    embedding = expected['research_direction']['embedding']
+    assert (embedding['provider'], embedding['model'], embedding['dimensions']) == (
+        'ark', 'doubao-embedding-vision-251215', 2048)
+    assert embedding['on_error'] == 'raise' and expected['max_search_requests'] == 30
     assert expected['providers']==['baidu','bocha','exa']
-    assert (expected['max_read_sources'],expected['max_model_calls'],expected['max_model_context_chars'])==(40,80,180000)
+    assert (expected['max_read_sources'],expected['max_model_calls'],expected['max_model_context_chars'])==(40,96,180000)
     assert expected['max_read_chars']==16000 and expected['max_builder_material_chars']==90000
-    assert expected['generation_config']=={'max_tokens':8192}
+    assert expected['generation_config']=={'max_tokens':16384}
     assert not expected['allow_network']
     preview=request_preview(expected['lm_name'],expected['generation_config'])
-    assert preview['max_tokens']==8192 and preview['reasoning_effort']=='high'
+    assert preview['max_tokens']==16384 and preview['reasoning_effort']=='high'
     assert preview['thinking']=={'type':'enabled'} and preview['response_format']=={'type':'json_object'}
     assert (preview['temperature'],preview['top_p'])==(1.0,0.95)
 
@@ -81,14 +84,35 @@ def test_explicit_local_policy_and_new_task_network_consent(tmp_path):
     save_preferences(explicit, {'research_direction': {'embedding': {'model_path': '/models/local'}}})
     direction = load_defaults(explicit)['research_direction']
     assert direction['enabled'] and direction['question_driven']
-    assert direction['embedding'] == {**SearchConfig.from_profile().research_direction['embedding'],
-                                      'model_path': '/models/local'}
+    assert direction['embedding']['provider'] == 'local_qwen'
+    assert direction['embedding']['model_path'] == '/models/local'
+    assert 'model' not in direction['embedding'] and 'dimensions' not in direction['embedding']
+
+
+def test_person_controller_and_python_share_profile_and_resume_overrides(tmp_path):
+    from finmy.search.pipeline import run_search
+    task = dict(target_type='person', target_name='Ada', query_text='Trace her appointment',
+                catalog={'kind': 'person_event'})
+    controller = SearchController(tmp_path)
+    tid = controller.create(task, {})
+    assert controller.inspect(tid)['config'] == load_defaults(tmp_path / 'missing.json')
+    overrides = {'max_model_calls': 3, 'research_direction': {'embedding': {'enabled': False}}}
+    result = run_search(task, root=tmp_path, task_id='api', config=overrides, max_steps=1,
+                        model=lambda _: {'action': 'finish', 'reason': 'insufficient', 'source_ids': [],
+                                         'gaps': ['No original source was supplied.']})
+    saved = SearchState(tmp_path, 'api', config=overrides)
+    assert saved.config == SearchConfig.from_profile(**overrides)
+    assert saved.data['usage'] == result['usage'] == {'model': 1, 'search': 0}
+    assert saved.data['retrieval_plan']['policy'] == 'entity_attribute_windows_v2'
+    assert saved.data['handoff_context_revision'] == 'source_context_v2'
+    with pytest.raises(ValueError, match='retain saved configuration'):
+        SearchState(tmp_path, 'api', config={'max_model_calls': 4})
 
 
 def test_missing_strict_model_keeps_saved_task_ready_without_spending(tmp_path):
     from finmy.search.errors import SearchConfigurationError
     from finmy.search.semantic_memory import strict_embedding_issue
-    config = SearchConfig.from_profile(allow_network=True)
+    config = SearchConfig.from_profile(allow_network=True, research_direction={'embedding': {'provider': 'local_qwen'}})
     embedding = config.research_direction['embedding']
     embedding['model_path'] = str(tmp_path/'missing-model')
     controller = SearchController(tmp_path/'tasks')

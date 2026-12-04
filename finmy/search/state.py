@@ -1,5 +1,5 @@
 """Small, persisted search tasks. One writer per task directory."""
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -121,6 +121,11 @@ class SearchConfig:
         values = yaml.safe_load(Path(path).read_text(encoding='utf-8-sig'))
         if not isinstance(values, dict):
             raise ValueError('Search configuration must be an object')
+        return cls._with_overrides(values, overrides)
+
+    @classmethod
+    def _with_overrides(cls, values, overrides):
+        overrides = dict(overrides)
         # A machine-specific model path or an individual policy switch only
         # overrides that setting. Model-generation and retrieval options keep
         # their historical whole-field semantics.
@@ -129,9 +134,32 @@ class SearchConfig:
             if isinstance(policy, dict) and isinstance(values.get(key), dict):
                 merged = {**values[key], **policy}
                 if isinstance(policy.get('embedding'), dict):
-                    merged['embedding'] = {**values[key].get('embedding', {}), **policy['embedding']}
+                    embedding = dict(policy['embedding'])
+                    base = dict(values[key].get('embedding', {}))
+                    local_keys = ('model_path', 'device', 'dtype', 'batch_size', 'max_length')
+                    if (base.get('provider') == 'ark' and 'provider' not in embedding
+                            and any(k in embedding for k in local_keys)):
+                        # Older explicit Qwen settings predate the provider selector.
+                        embedding['provider'] = 'local_qwen'
+                    provider = embedding.get('provider', base.get('provider'))
+                    if provider != base.get('provider'):
+                        irrelevant = ('model', 'dimensions') if provider == 'local_qwen' else local_keys
+                        for setting in irrelevant:
+                            base.pop(setting, None)
+                    merged['embedding'] = {**base, **embedding}
                 overrides[key] = merged
         return cls(**{**values, **overrides})
+
+    @classmethod
+    def for_new_task(cls, task, config, mode='agent'):
+        if isinstance(config, cls):
+            return config
+        values = {} if config is None else config
+        # A complete serialized configuration describes a particular run.
+        if (mode == 'agent' and (task.get('catalog') or {}).get('kind') == 'person_event'
+                and not all(f.name in values for f in fields(cls))):
+            return cls.from_profile(**values)
+        return cls(**values)
 
     def results_for(self, provider):
         # Legacy scalar configurations retain the same limit for all providers.
@@ -157,7 +185,7 @@ class SearchState:
             # Runs created before retrieval was recorded used the topic reader.
             self.config = SearchConfig(**{'retrieval': {}, **self.data['config']})
             if isinstance(config, dict):
-                config = SearchConfig(**{'retrieval': self.config.retrieval, **config})
+                config = SearchConfig._with_overrides(asdict(self.config), config)
             if config is not None and config != self.config:
                 raise ValueError('Resume must retain saved configuration')
         else:
@@ -171,7 +199,7 @@ class SearchState:
                 raise ValueError('Task needs target_name and original query_text')
             if not isinstance(task.get('key_words', []), list) or any(not isinstance(k,str) for k in task.get('key_words', [])):
                 raise ValueError('key_words must be a list of strings')
-            self.config = SearchConfig(**config) if isinstance(config, dict) else config or SearchConfig()
+            self.config = SearchConfig.for_new_task(task, config, mode)
             self.data = dict(task=task, config=asdict(self.config), mode=mode, created_at=now(),
                              input_sha256=digest(task), code_sha256=digest({p.name:digest(p.read_bytes()) for p in Path(__file__).parent.glob('*.py')}),
                              status='ready', usage={'search': 0, 'model': 0},

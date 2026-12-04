@@ -80,8 +80,8 @@ def create_catalog_search(store, controller, selection, config, mode, *, period,
         raise ValueError('请先确认本次研究范围')
     if mode not in {'agent', 'simple'}:
         raise ValueError('无效检索模式')
-    config = SearchConfig(**config) if isinstance(config, dict) else config
     task = search_task(selection, period=period, include=include, exclude=exclude)
+    config = SearchConfig.for_new_task(task, config, mode)
     if keywords is not None: task['key_words'] = keywords
     if seeds is not None: task['seed_urls'] = seeds
     if any(not isinstance(k, str) for k in task['key_words']):

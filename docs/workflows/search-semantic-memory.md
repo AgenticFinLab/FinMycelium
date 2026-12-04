@@ -2,11 +2,11 @@
 
 Search can use semantic vectors to retrieve prior research memories, associate research directions and compare candidate facts. BM25 locates cached source passages. The search agent selects original evidence for the Builder.
 
-The repository profile uses local Qwen3. Set `research_direction.embedding.enabled` to `false` to work with lexical search alone. Runs saved before the provider setting existed use local Qwen3 when embedding is enabled.
+The repository profile uses Ark Doubao with 2,048 dimensions. Set `research_direction.embedding.enabled` to `false` to work with lexical search alone. Runs saved before the provider setting existed use local Qwen3 when embedding is enabled.
 
-**Local Qwen3** uses `provider: local_qwen`. Install `requirements-embedding.txt` in the existing environment with a compatible PyTorch build and make the model weights available at `model_path`. Paths are relative to the process working directory. The repository profile uses CUDA, FP16, batch size 4 and a 2048-token input limit.
+**Local Qwen3** uses `provider: local_qwen`. Install `requirements-embedding.txt` in the existing environment with a compatible PyTorch build and make the model weights available at `model_path`. Paths are relative to the process working directory. The local encoder defaults to CUDA, FP16, batch size 4 and a 2048-token input limit.
 
-**Volcengine Ark** uses `provider: ark`. Enable the model on the Beijing Ark account and configure `ARK_API_KEY`. From the workbench choose **语义向量比较 → 火山方舟**. For the Python or evaluation profile use the following override.
+**Volcengine Ark** uses `provider: ark`. Enable the model on the Beijing Ark account and configure `ARK_API_KEY`. From the workbench choose **语义向量比较 → 火山方舟**. The repository profile contains these settings.
 
 ```yaml
 research_direction:

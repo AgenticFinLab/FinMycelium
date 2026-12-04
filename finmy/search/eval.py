@@ -228,7 +228,7 @@ def evaluate(task, *, root='output/search-eval', config=None, output=None, fresh
         raise ValueError('eval_mode must be manual/auto; eval_scope must be selected/pool')
     config = config or default_config()
     if isinstance(config, dict):
-        config = SearchConfig(**config)
+        config = SearchConfig.for_new_task(task, config)
     if task.get('target_type') not in {'event', 'person', 'company'} or any(
             not isinstance(task.get(k), str) or not task[k].strip()
             for k in ('target_name', 'query_text')):

@@ -42,7 +42,10 @@ def load_defaults(path):
 
 def with_embedding(direction, enabled, provider=None):
     embedding = {**direction.get('embedding', {}), 'enabled': enabled}
-    if provider is not None:
+    if provider is not None and embedding.get('provider') != provider:
+        if provider == 'local_qwen':
+            embedding.pop('model', None)
+            embedding.pop('dimensions', None)
         embedding['provider'] = provider
     return {**direction, 'embedding': embedding}
 
