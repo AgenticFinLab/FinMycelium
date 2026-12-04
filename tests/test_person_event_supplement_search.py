@@ -6,6 +6,7 @@ import socket
 import pytest
 
 from test_person_event_contract import payload
+from search_review_fixture import review_sources
 from test_person_event_pipeline import SyntheticEventModel
 from finmy.person_epg.event.build import run_event
 from finmy.person_epg.event.records import json_bytes, sha256
@@ -144,7 +145,7 @@ def test_public_search_once_after_cache_and_resume(tmp_path, payload, monkeypatc
         if len(requests) == 2:
             return dict(action='read_source', source=sid)
         return dict(action='finish', source_ids=[sid], gaps=[], reason='supported',
-                    reason_detail='Read the original signature.')
+                    reason_detail='Read the original signature.', **review_sources(context, [sid]))
     def fake_transport_run(*args, **kwargs):
         raw = b'<html><body><p>The signed disclosure approval notice names the person who authorized the announcement.</p></body></html>'
         return public_runner(*args, **kwargs, model=search_model, transport=transport, fetcher=lambda url:(raw,'html','utf-8'))

@@ -124,18 +124,22 @@ def repeated_reads(tmp_path):
     return state, tools, sid, q1, first, second
 
 
-def test_new_characters_without_evidence_do_not_allow_endless_rewording(tmp_path):
+def test_new_locations_remain_readable_after_similar_queries(tmp_path):
     state, tools, sid, query, _, _ = repeated_reads(tmp_path)
     before = list(state.data['sources'][sid]['read_ranges'])
     resumed = SearchState(tmp_path, 'case')
     result = SearchTools(resumed).read_source(sid, query=query, agent_feedback=True)
-    assert result['reading']['match_status'] == 'no_evidence_gain' and result['spans'] == []
-    assert resumed.data['sources'][sid]['read_ranges'] == before
+    assert result['reading']['match_status'] != 'no_evidence_gain' and result['spans']
+    assert resumed.data['sources'][sid]['read_ranges'] != before
     assert resumed.data['usage'] == {'model':0, 'search':0}
 
 
 def test_new_marks_allow_useful_followup_and_other_source_marks_do_not(tmp_path):
     state, tools, sid, query, first, _ = repeated_reads(tmp_path)
+    from finmy.search.progress import record_query_read
+    state.data['sources'][sid]['query_read_attempts'] = []
+    for _ in range(2):
+        record_query_read(state, sid, query, first)
     saved(tools, 'another', 'Ada Vale announced the Orion commitment.', read=True)
     assert tools.read_source(sid, query=query, agent_feedback=True)['reading']['match_status'] == 'no_evidence_gain'
     span = first['spans'][0]

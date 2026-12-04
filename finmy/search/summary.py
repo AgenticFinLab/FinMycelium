@@ -105,7 +105,8 @@ def render(data, task_id, selection, payload):
                  f'- Search Agent assessment: {cell(review["status"])}.',
                  '- ' + cell(review['detail']),
                  '- This assessment does not certify attribution or completeness.']
-    rows += ['', '## Gaps and stop notes', '', 'Search Agent observations are advisory; acquisition does not verify facts.', '']
+    rows += ['', '## Gaps and stop notes', '', 'Open questions describe the public material inspected in this run. '
+             'The handoff can still support other parts of the event.', '']
     gaps = selection.get('gaps', [])
     rows += ['- ' + cell(g) for g in gaps] or ['- No gap assessment recorded; this is not a claim of full coverage.']
     rows += [f'- Stop reason / model assessment: {cell(data.get("stop_reason")) or "Not recorded"}',

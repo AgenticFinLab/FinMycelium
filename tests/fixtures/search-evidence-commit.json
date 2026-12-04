@@ -1,0 +1,102 @@
+{
+  "run": "eval-138b16013196ed99",
+  "cases": [
+    {
+      "model_call": 2,
+      "check": {
+        "question": "Did Buffett's 2008 letter report Berkshire's $14.5 billion of 2008 fixed-income purchases from Wrigley, Goldman Sachs and GE, each with a substantial equity participation, funded by selling Johnson & Johnson, Procter & Gamble and ConocoPhillips?",
+        "status": "supported",
+        "source_ids": [
+          "4732c27ce7d8220f17e59d36"
+        ],
+        "detail": "2008 letter states: 'we made purchases totaling $14.5 billion in fixed-income securities issued by Wrigley, Goldman Sachs and General Electric... in each of these three purchases, we also acquired a substantial equity participation as a bonus. To fund these large purchases, I had to sell portions of some holdings that I would have preferred to keep (primarily Johnson & Johnson, Procter & Gamble and ConocoPhillips).' It gives no dividend rate, warrant strike or share counts.",
+        "evidence": [
+          {
+            "source_id": "4732c27ce7d8220f17e59d36",
+            "block": 149,
+            "start": 0,
+            "end": 868
+          }
+        ],
+        "claim_id": "gs-2008-purchase-equity-kicker",
+        "evidence_role": "personal"
+      },
+      "shown": {
+        "passage_id": "p-6e6e9500cb6a0379902a",
+        "source_id": "4732c27ce7d8220f17e59d36",
+        "version": "46920242cbb861fd844453d5e20edd8b0ecea977d85111cf2a7cfb249913c6cf",
+        "block": 149,
+        "start": 0,
+        "end": 868
+      },
+      "text": "On the plus side last year, we made purchases totaling $14.5 billion in fixed-income securities issued\nby Wrigley, Goldman Sachs and General Electric. We very much like these commitments, which carry high\ncurrent yields that, in themselves, make the investments more than satisfactory. But in each of these three\npurchases, we also acquired a substantial equity participation as a bonus. To fund these large purchases, I had to\nsell portions of some holdings that I would have preferred to keep (primarily Johnson & Johnson, Procter &\nGamble and ConocoPhillips). However, I have pledged – to you, the rating agencies and myself – to always run\nBerkshire with more than ample cash. We never want to count on the kindness of strangers in order to meet\ntomorrow’s obligations. When forced to choose, I will not trade even a night’s sleep for the chance of extra\nprofits.\n",
+      "exclusion": "Fully kept as evidence of the $14.5 billion Goldman/Wrigley/GE purchases, equity participation and funding sales."
+    },
+    {
+      "model_call": 3,
+      "check": {
+        "question": "What did Berkshire's 2009 letter report about its Goldman Sachs non-traded position among its crisis-era purchases?",
+        "status": "supported",
+        "source_ids": [
+          "219e1b8b4e783abdf4d1c027"
+        ],
+        "detail": "2009 letter (Feb 26, 2010) states Berkshire owned non-traded securities of Dow Chemical, General Electric, Goldman Sachs, Swiss Re and Wrigley purchased in the prior 18 months, aggregate cost $21.1 billion, carrying value $26.0 billion, delivering $2.1 billion annually in dividends and interest; it sets the Goldman position inside a five-issuer aggregate, not a Goldman-only figure.",
+        "evidence": [
+          {
+            "source_id": "219e1b8b4e783abdf4d1c027",
+            "block": 118,
+            "start": 0,
+            "end": 403
+          }
+        ],
+        "fact_ids": [
+          "holdings-2009"
+        ]
+      },
+      "shown": {
+        "passage_id": "p-8517ec2171c416b7fc56",
+        "source_id": "219e1b8b4e783abdf4d1c027",
+        "version": "f53e845e58cf4cc34c78538c662a0aebcbd5689fda3f16eaa605a73fee3d31df",
+        "block": 118,
+        "start": 0,
+        "end": 605
+      },
+      "text": "In addition, we own positions in non-traded securities of Dow Chemical, General Electric, Goldman\nSachs, Swiss Re and Wrigley with an aggregate cost of $21.1 billion and a carrying value of $26.0 billion. We\npurchased these five positions in the last 18 months. Setting aside the significant equity potential they provide us,\nthese holdings deliver us an aggregate of $2.1 billion annually in dividends and interest. Finally, we owned\n76,777,029 shares (22.5%) of BNSF at yearend, which we then carried at $85.78 per share, but which have\nsubsequently been melded into our purchase of the entire company.\n",
+      "exclusion": null
+    },
+    {
+      "model_call": 4,
+      "check": {
+        "question": "What did Berkshire's 2009 letter report about its aggregate non-traded holdings, including Goldman Sachs, at yearend 2009?",
+        "status": "supported",
+        "source_ids": [
+          "219e1b8b4e783abdf4d1c027"
+        ],
+        "detail": "The 2009 letter states Berkshire owned non-traded securities of Dow Chemical, General Electric, Goldman Sachs, Swiss Re and Wrigley bought in the prior 18 months, aggregate cost $21.1 billion and carrying value $26.0 billion, yielding about $2.1 billion annually in dividends and interest; it gives no Goldman-specific amount, rate or warrant terms.",
+        "evidence": [
+          {
+            "source_id": "219e1b8b4e783abdf4d1c027",
+            "block": 118,
+            "start": 0,
+            "end": 420
+          }
+        ],
+        "claim_id": "non-traded-holdings-2009",
+        "evidence_role": "context",
+        "fact_ids": [
+          "non-traded-holdings-2009"
+        ]
+      },
+      "shown": {
+        "passage_id": "p-8517ec2171c416b7fc56",
+        "source_id": "219e1b8b4e783abdf4d1c027",
+        "version": "f53e845e58cf4cc34c78538c662a0aebcbd5689fda3f16eaa605a73fee3d31df",
+        "block": 118,
+        "start": 0,
+        "end": 605
+      },
+      "text": "In addition, we own positions in non-traded securities of Dow Chemical, General Electric, Goldman\nSachs, Swiss Re and Wrigley with an aggregate cost of $21.1 billion and a carrying value of $26.0 billion. We\npurchased these five positions in the last 18 months. Setting aside the significant equity potential they provide us,\nthese holdings deliver us an aggregate of $2.1 billion annually in dividends and interest. Finally, we owned\n76,777,029 shares (22.5%) of BNSF at yearend, which we then carried at $85.78 per share, but which have\nsubsequently been melded into our purchase of the entire company.\n",
+      "exclusion": "Remainder is the BNSF yearend share count and per-share carrying value — different issuer/event, no Goldman financing term."
+    }
+  ]
+}

@@ -40,7 +40,7 @@ def tone(label):
         return "success"
     if any(word in label for word in ("运行中", "构建中", "检索中", "启动中")):
         return "active"
-    if any(word in label for word in ("检查", "审核", "待审", "不足", "上限", "暂停", "更新")):
+    if any(word in label for word in ("检查", "审核", "待审", "待核对", "无可交接正文", "不足", "上限", "暂停", "更新")):
         return "attention"
     return "neutral"
 

@@ -7,7 +7,7 @@ import pytest
 from finmy.search.agent import context_for, execute_action, run_agent
 from finmy.search.evidence import record_passages
 from finmy.search.handoff import derive_input, prepare_complete_sources
-from finmy.search.review import delivery_steps, record_checks
+from finmy.search.review import delivery_steps, record_checks, research_steps
 from finmy.search.state import SearchState, digest
 from finmy.search.tools import SearchTools
 from test_search_candidate_review import setup, saved, finish, offline
@@ -102,7 +102,8 @@ def test_ordinary_actions_save_separate_questions_and_finish_cannot_forget_them(
     restored=SearchState(tmp_path,'case')
     assert context_for(restored)['fact_checks']==questions
     # Finishing without restating these questions cannot silently erase them.
-    steps=context_for(restored)['next_steps']
+    assert 'next_steps' not in context_for(restored)
+    steps=research_steps(restored)
     assert {s['question'] for s in steps}=={c['question'] for c in questions}
     assert all(s['remedy']=='search' for s in steps)
     feedback=execute_action(restored,SearchTools(restored),finish([sid],fact_checks=[]))
@@ -117,7 +118,8 @@ def test_names_alone_do_not_make_cached_background_answer_a_missing_question(tmp
     background,_=saved(tools,'background','Ada Vale visited the Orion cafeteria.')
     fact=check('Who introduced Ada Vale to Orion?',status='missing',detail='No introduction source found.')
     record_checks(state,[fact])
-    assert context_for(state)['next_steps'][0]['remedy']=='search'
+    assert 'next_steps' not in context_for(state)
+    assert research_steps(state)[0]['remedy']=='search'
     feedback=execute_action(state,tools,finish([sid],fact_checks=[]))
     assert 'candidates' not in feedback and 'next_steps' not in feedback
     assert state.data['status']=='finished' and state.data['stop_reason']=='low_gain'

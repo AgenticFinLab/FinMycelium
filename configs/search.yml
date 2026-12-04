@@ -2,9 +2,9 @@
 # Opt-in search only; the existing simple runner defaults are unchanged.
 providers: [baidu, bocha, exa]  # Select baidu, bocha, exa, or a list of them.
 max_results: {baidu: 3, bocha: 3, exa: 5}  # Per query; legacy scalar values remain supported.
-max_search_requests: 24
+max_search_requests: 30
 max_read_sources: 40
-max_model_calls: 80
+max_model_calls: 96
 max_read_chars: 16000
 max_builder_material_chars: 90000  # Input budget; complete selected material is retained separately.
 include_domains: []
@@ -15,9 +15,31 @@ baidu_rewrite: false
 allow_network: false
 lm_name: ark/deepseek-v4-1-flash-261017  # Uses ARK_API_KEY.
 generation_config:
-  max_tokens: 8192  # Ark's search preset applies high reasoning and JSON output.
+  max_tokens: 16384  # Ark's search preset applies high reasoning and JSON output.
 timeout: 120  # Per-request timeout; saved tasks retain their own values.
 max_download_bytes: 20000000
 max_model_context_chars: 180000  # Conservative character guard, not a model token guarantee.
 # Select {mode: topic} to use the topic reader explicitly.
 retrieval: {mode: bm25}
+memory_mode: tiered
+# Independently switch off either research policy for paired evaluation.
+# v1 reproduces the preceding joint scheme. v2 flags support independent ablations.
+research_direction:
+  enabled: true
+  version: v2
+  decision_policy: true
+  source_family: true
+  hybrid_memory: true
+  substantive_gain: true
+  question_driven: true  # separate durable gaps from tool intents; credit material task gain
+  embedding:
+    enabled: true
+    provider: ark  # Set provider to local_qwen for local weights, or enabled to false.
+    model: doubao-embedding-vision-251215
+    dimensions: 2048
+    memory: true
+    novelty: true
+    directions: true
+    comparison_threshold: 0.65  # comparison trigger, never equivalence
+    on_error: raise  # fail fast in strict embedding trials
+adaptive_reading: {enabled: true, short_document_max_chars: 6000}

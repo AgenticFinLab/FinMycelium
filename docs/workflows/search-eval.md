@@ -124,9 +124,8 @@ The Judge sees originals/context, never search ranks or selection flags.
   unresolved leads or planned/missing/conflicting requested facts prevent a
   `supported` stop. A future announcement must not be presented as completed fact.
   Semantic status remains a model assessment, not a claim of programmatic proof.
-- New tasks use `entity_attribute_windows_v2`; saved v1 plans retain their old
-  selection behavior. Read budgets, checkpoint accounting and Builder topology
-  are not reduced or replaced.
+- New person Event agent tasks and other tasks with a scoped plan use
+  `entity_attribute_windows_v2`. Historical runs retain their recorded policy.
 
 Offline checks:
 

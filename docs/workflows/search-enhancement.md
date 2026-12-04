@@ -7,8 +7,8 @@ algorithms, EPG schemas or visualization formats.
 
 The original full runner still defaults to `simple`; enhanced search is opt-in with
 `search_config.mode: agent`. Event, person and company research tasks share acquisition.
-This branch provides ordinary event construction through AgentEventBuilder and
-SparseRagBuilder; person-specific construction remains in its separate implementation.
+Ordinary events can use AgentEventBuilder or SparseRagBuilder. A catalog person event
+uses the person Event Builder with a confirmed, frozen search handoff.
 
 ## Workflow and code layout
 
@@ -168,6 +168,7 @@ span handoffs and explicit programmatic source lists retain their existing seman
 | `finmy/search/evidence.py` | Account for inspected sources and exclusions; validate passage priorities against saved originals |
 | `finmy/search/protocol.py` | Search model output settings and single-action JSON decoding |
 | `finmy/search/handoff.py` | Complete manifest, source provenance and existing Builder contract |
+| `finmy/search/handoff_context.py`, `finmy/search/handoff_units.py` | Allocate remaining characters to original context, complete short passages and bounded gaps between marked passages |
 | `finmy/search/budget.py` | Deterministic whole-block allocation with source quotas and priority passages; no model or network calls |
 | `finmy/search/assembly_windows.py` | Replay compatibility for saved window-policy manifests |
 | `finmy/search/control.py`, `pipeline.py`, `__main__.py` | Lifecycle, writer locks, Python and CLI entry points |
@@ -175,10 +176,15 @@ span handoffs and explicit programmatic source lists retain their existing seman
 | `finmy/runner/search_pipeline_runner.py` | Opt-in enhanced search alongside the original simple chain |
 | `configs/search.yml` | Search-only defaults, independent of Builder configuration |
 
-New tasks with an identified research entity save a scoped plan. The agent marks
-inspected original passages, and the program selects among them within the
-90,000-character limit. It checks question support against the ranges actually
-delivered. The workbench keeps the plan's selection policy when the budget changes.
+Every new agent search for a person Event uses `entity_attribute_windows_v2`.
+The catalog supplies the person and event scope, including events with no named
+counterparty. Other searches can acquire a scoped plan from an identified research
+entity. The agent marks inspected original passages. New scoped runs first select
+that core. The `source_context_v2` extension spends the remaining portion of the same 90,000-character budget on
+complete short statements or exchanges, explanations between related marked passages,
+and nearby or question-matched passages from frozen sources. Only
+delivered core ranges count towards verified question support. The workbench
+keeps the saved revision when the budget changes.
 See [Passage retrieval and evidence selection](search-retrieval-selection.md).
 
 Tasks without a scoped plan use `evidence_priority_windows_v3`. This policy ranks
@@ -224,14 +230,14 @@ CLI reads process environment variables; it does not automatically load `.env`.
 | `providers` | `[baidu, bocha, exa]`; any subset remains selectable |
 | `retrieval` | `{mode: bm25}` for new tasks. For tasks with a scoped plan, the agent marks inspected originals and reviews coverage before finishing. |
 | `max_results` | `{baidu: 3, bocha: 3, exa: 5}` per query; a saved integer still applies equally to all selected providers |
-| `max_search_requests` | 24 per task, shared across providers, initial search and follow-up |
+| `max_search_requests` | 30 per task, shared across providers, initial search and follow-up |
 | `max_read_sources` | 40 distinct sources; rereading a source does not consume a new source slot |
-| `max_model_calls` | 80 attempted search-side model requests, including failures |
+| `max_model_calls` | 96 attempted search-side model requests, including failures |
 | `max_read_chars` | 16,000 per source-read operation |
 | `max_builder_material_chars` | 90,000 across sample contents, including source labels and omission markers |
 | `max_model_context_chars` | 180,000 for the serialized decision context and system prompt |
-| `generation_config.max_tokens` | 8,192 including reasoning on the default Ark DeepSeek model; semantics differ by model |
-| `timeout` | 120 seconds per request |
+| `generation_config.max_tokens` | 16,384 including reasoning on the default Ark DeepSeek model; semantics differ by model |
+| `timeout` | 120 seconds for provider requests; original acquisition remains capped at 20 seconds. Search model streaming uses the separate 30-second inactivity policy below. |
 | `allow_network` | `false`; preparation does not execute services |
 
 Default settings and new-task forms share the same configuration fields, including output
@@ -240,9 +246,9 @@ credentials or invoking a service; recorded request options show what was actual
 Saving defaults refreshes parameter controls while preserving research drafts. Saved tasks
 and profiles retain their recorded settings; new defaults do not silently rewrite them. Characters, model tokens, request counts and fees are different measures.
 Selecting all three providers consumes three requests per uncached query round;
-24 provider requests allow at most eight full rounds.
-The 5/3/3 result limits allow up to 88 returned entries before deduplication; they do
-not require eight rounds, 88 distinct URLs or a matching number of retained sources.
+30 provider requests allow ten full three-provider rounds.
+The 5/3/3 result limits allow up to 110 returned entries over those ten rounds before deduplication; they do
+not require ten rounds, 110 distinct URLs or a matching number of retained sources.
 
 After a code update, restart the workbench before creating a new experiment so its
 loaded search modules match the installed code. Inspect the saved task settings and
@@ -257,6 +263,22 @@ These search-only policies override conflicting output-format and thinking setti
 request time, including on resume; they leave saved task settings, sampling defaults,
 budgets and Builder requests intact. Other models retain their configured protocol.
 The trace records the effective request controls as `request_options`.
+
+Search model responses are streamed. A connection/read timeout of 30 seconds
+cancels that attempt; active streams may run longer than 30 seconds. Incoming
+reasoning data and SSE heartbeats keep the connection active. A timeout retries
+the same decision context at most twice, for three total attempts, subject to
+the remaining model-call budget. SDK retries are disabled. After the third
+timeout, the task pauses with `model_idle_timeout` and can be resumed explicitly.
+Partial output is discarded and cannot execute an action or establish a read.
+This policy applies to search decisions, not Builder requests or provider calls.
+
+Each `model_attempt` records duration, status, usage when reported, and stream
+counts without reasoning text. `context_size` records serialized character counts
+by component. Evaluation totals count each attempt once, including failed attempts,
+and report `idle_timeout_attempts` and `transport_retries`; enclosing response
+records are not counted again. A timed-out attempt without provider usage remains
+an unreported-usage attempt, rather than being represented as free.
 
 The decoder accepts a single JSON object, optionally enclosed in one JSON code fence.
 It rejects empty content, duplicate keys, multiple objects, commentary and XML/DSML
@@ -356,7 +378,8 @@ The handoff panel describes the recorded material allocation, and **设置 →
 接口与工作区** includes Ark, TokenHub, Baidu, Bocha and Exa configuration presence without displaying
 keys. Workbench simple mode runs fixed queries through the common providers and
 readers and delivers selected original spans. In enhanced mode, tasks with a scoped
-plan deliver marked passages. Tasks without a scoped plan use whole-block allocation
+plan deliver the marked core and any source context selected under their saved revision.
+Tasks without a scoped plan use whole-block allocation
 within the handoff budget.
 Material adoption into an event's review list is explicit
 and does not automatically approve evidence or launch a Builder. After confirming

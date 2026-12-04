@@ -6,6 +6,7 @@ import socket
 from copy import deepcopy
 
 import pytest
+from search_review_fixture import review_sources
 
 from finmy.search.eval import collect_pool, evaluate, main, usage_totals
 from finmy.search.eval_judge import JudgeSession, KIMI_MODEL, validate_labels
@@ -64,10 +65,15 @@ def search_model(context):
     if not context['sources']:
         return dict(action='search', query='Buffett Goldman agreement settlement')
     good = next(s for s in context['sources'] if s['url'].endswith('/good'))
+    relevant = [s['source_id'] for s in context['sources'] if s['url'].endswith(('/good', '/settlement'))]
+    decisions = review_sources(context, relevant)
     if not good['reviewed']:
-        return dict(action='read_source', source=good['source_id'])
-    return dict(action='finish', source_ids=[good['source_id']], gaps=['Settlement was not read.'],
-                reason='low_gain', person_evidence=dict(status='supported', detail='Explicit approval statement.'))
+        return dict(action='read_source', source=good['source_id'], **decisions)
+    retained = [s['source_id'] for s in context['sources'] if s['reviewed'] and s['source_id'] in relevant]
+    return dict(action='finish', source_ids=retained,
+                gaps=[] if len(retained) == 2 else ['Settlement was not read.'],
+                reason='low_gain', person_evidence=dict(status='supported', detail='Explicit approval statement.'),
+                **decisions)
 
 
 def transport(provider, request, config):

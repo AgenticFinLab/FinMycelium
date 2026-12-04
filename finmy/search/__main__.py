@@ -25,7 +25,6 @@ def main(argv=None):
             raise ValueError('Search configuration must be an object')
     if not args.execute:
         # Validate without creating a run whose configuration could obstruct execution.
-        preview_config = SearchConfig(**(config or {}))
         if task is None:
             path=Path(args.root)/args.task_id/'runs'/args.run_id/'run.json'
             data=json.loads(path.read_text())
@@ -34,6 +33,7 @@ def main(argv=None):
             if task.get('target_type') not in {'event','person','company'} or any(
                 not isinstance(task.get(k),str) or not task[k].strip() for k in ('target_name','query_text')):
                 raise ValueError('Invalid research task')
+            preview_config = SearchConfig.for_new_task(task, config)
             print(json.dumps({'status':'preflight_only','online_verified':False,
                               'providers':preview_config.providers}))
         return 0

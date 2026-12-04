@@ -3,6 +3,27 @@
 Evidence delivery combines validated original spans with coverage-aware selection.
 The material budget is an upper limit; unused budget may remain.
 
+## Review decisions and working context
+
+For scoped research, each decision context includes `evidence_review` with the
+exact `required_passage_ids` being shown and a JSON response schema. The agent
+submits useful evidence through `fact_checks.evidence` or `priority_passages`,
+and records remaining text in `passage_exclusions`, together with its next action.
+When every shown passage is fully selected, return `passage_exclusions: {}`.
+This contract is shown on the first
+presentation, before a missing-decision error can occur. JSON mode supplies the
+object; existing application validators verify IDs, original ranges and coverage.
+The schema is part of the prompt, not a provider-specific structured-output setting.
+Preparing the context does not mark evidence read. Only a completed response can
+commit a presentation; interrupted streams cannot change evidence state.
+
+Working context uses the original source-ledger view for every source, without
+selecting expanded metadata by the current question. Existing passage marks,
+question details and provider query histories remain visible under the original
+context rules. There is no additional 240-character truncation of supported checks
+or metadata paging action. Original excerpts and pending evidence retain their
+shared budget, and the overall context limit and finalization rules still apply.
+
 ## Defaults and separate comparisons
 
 The workbench, Python API and repository profile in `configs/search.yml` use
@@ -11,6 +32,12 @@ JSON output and `retrieval: {mode: bm25}` for new agent searches.
 The evaluation CLI uses the same search profile. BM25 ranks passages within saved sources and offers
 located cached excerpts before the next research decision. The research agent
 decides which originals to mark and which sources need further reading.
+
+For a person Event selected from the workbench catalog, the Search Agent uses
+`entity_attribute_windows_v2` for its normal Builder handoff, including when
+the event title has no named counterparty. Both readers and all embedding
+settings use this policy. New scoped agent runs also freeze the source-context
+revision described below. The assembler can leave capacity unused.
 
 `retrieval: {}` or `{mode: topic}` selects the existing topic reader, including
 its lexical ranking. New workbench tasks inherit saved profile overrides.
@@ -99,14 +126,34 @@ unknown rather than selecting an arbitrary provider's date.
 
 ## Final evidence selection
 
-The model judges relevance against the entire confirmed event/person scope, rather
-than only the active question or retrieval facets. Funding and enabling actions,
-constraints applied to the commitment, and dated continued ownership/participation
-can establish distinct facts even after transaction terms are supported. Shared
-paragraphs must explicitly connect the target to those actions; group totals and
-other entities' actions cannot be attributed to the target alone. Unconnected
-general policy remains background. A later holding supports its dated state, not
-an unreported acquisition or exact receipt.
+The model judges whether an original explains the event's process, participants,
+decision setting, conditions or consequences within the original task. The active
+question, registered checks and retrieval facets do not narrow that scope.
+
+Retain linked financing and enabling actions even when they use a separate
+instrument or involve another party. Retain company, counterparty and regulator
+responses with their actual speakers and dates; an assessment establishes that
+party's expressed view, not the truth of the assessment or the focal person's
+intent. A source-linked prior experience or reluctance can explain or contrast the
+present decision; preserve that connection and both time frames. Unrelated
+biography, general policy or a shared name alone does not establish relevance.
+
+"Corporate quote", "separate financing", "background", "no personal action" and
+"no new terms" are not sufficient exclusion reasons. The short reason identifies
+the missing task connection or an already-kept equivalent fact. Compare actors,
+dates, states, conditions, qualifications and independent support before treating
+two passages as duplicates. Record newly revealed scoped facts in the same
+decision through atomic `fact_checks.evidence`; no extra planning call is needed.
+
+Corporate acts remain attributed to their own actors. Shared paragraphs must
+explicitly connect the target to those actions; group totals cannot be assigned to
+the target alone. A later holding supports its dated state, not an unreported
+acquisition or exact receipt.
+
+Selected table values need their column names, units, as-of date and qualifying
+footnotes. Mark separate header and footnote blocks explicitly. Another company's
+first row is not a column header. Read missing nearby context or retain the
+interpretation gap rather than infer meanings for unlabeled numbers.
 
 For mixed passages, the model selects useful complete sentences with their
 referents before excluding the remainder. Pending remainders can include
@@ -115,10 +162,26 @@ prefix in the same source/version/block. This preserves the antecedent of phrase
 such as "these commitments" when the prefix has left the ordinary preview. It uses
 the existing serialized excerpt allowance, is omitted if it would displace the
 remainder, and never exposes non-whitespace gaps or creates another delivery mark.
-Distinct scoped facts go into atomic fact checks; an answered broader question,
-absence of new terms, or mention of other entities alone does not justify exclusion.
+Distinct responses, financing steps, decision background and constraints get their
+own atomic fact keys. An answered broader question does not cover them all, and
+`context` is not a discard label for non-personal evidence. Necessary attribution
+and qualifications stay with the supported fact.
 
 Delivery still starts exclusively from validated, previously read priority spans.
+Evidence selection and fact-ledger updates are committed independently: a bad
+question status or rename cannot discard an otherwise valid inspected original.
+An overlapping exclusion is rejected if an explicitly selected range did not save;
+the original remains pending for correction in the next response without a reread.
+Valid unrelated selections and exclusions still commit. These decisions persist
+across checkpoint/resume.
+
+Passage annotations belong inside `fact_checks[].evidence[]`. Known annotations
+placed on a fact check are accepted as defaults for its explicit evidence items;
+per-passage values take precedence. Invalid annotations, unread ranges and stale
+source versions still fail validation. Unknown fact-check fields are named in
+feedback rather than reported as missing required fields. A rejected fact update
+does not become supported merely because its original text was saved.
+
 Optional mark annotations support coverage-aware choice:
 
 ```json
@@ -172,6 +235,47 @@ All original files, versions, hashes, marks and omitted ranges remain intact.
 `selection.json` records marginal gains, new facts, and `retained`, `redundant` or
 `material_limit` decisions. Retained text always comes from original coordinates.
 
+### Context supplied to the Builder
+
+New scoped runs freeze `source_context_v2` alongside `entity_attribute_windows_v2`.
+After selecting the marked core, the assembler uses the remaining character
+budget for original text from sources that contributed to that core. It works
+from the frozen parse, event scope, source questions and marked locations.
+
+| Reading situation | What can enter the handoff |
+|---|---|
+| A short statement or passage | A whole section of up to 4,096 characters can enter when it contains a marked passage and a second topical cue. A section explicitly introduced by a marked summary can also qualify when its opening identifies the subject and matches the topic. For ordinary prose, at least half its text by character length must be marked or connected through its wording, reference or qualification. An incidental sentence can travel with the passage. |
+| An interview | A short, contiguous exchange or sequence of exchanges can be kept with its questions, replies and speaker labels. A marked summary immediately above a transcript can open it under the same subject check. In a longer interview the exchange containing the mark, or the opening exchange introduced by that summary, can qualify on its own. |
+| A gap in a longer account | Two consecutive marked ranges can enclose an explanation, response or condition in the same section. The gap may contain at most two intervening blocks and at most 1,200 characters including separators. The endpoints need a common subject term, question or reference. The intervening text needs a topical or connective cue, which may come through the adjoining paragraph inside the gap. |
+| Other relevant passages | The assembler still considers immediate neighbours and runs local BM25 with event facets and source-linked reading and fact questions. A distant passage needs both topical wording and a focal-person or event cue. These additions never become new anchors. |
+
+The recognizer uses source structure across sites. Section breaks, explicit
+changes of subject, table rows and saved exclusions limit expansion. HTML
+navigation and controls are handled during parsing. In flattened text, a
+standalone fields listing contact names, labelled phone numbers or email addresses can mark a boundary. A
+narrative mention of a contact, date, institution or publisher can remain.
+Layout lost in the original parse can leave some peripheral text in a short unit.
+
+The marked core is allocated first. Sentence completion, a needed referent or
+qualification, and a bounded gap between two core passages get first access to
+the remainder. Candidates share each priority level across questions. If a
+whole unit does not fit, a smaller eligible exchange or self-contained prose
+passage can still enter. A recognized question and answer are allocated together.
+Headers and separators count toward the ceiling, normally 90,000 characters.
+Unused space is allowed.
+
+Each addition records its source version, reason and original coordinates.
+Multi-block decisions record all member ranges. A bridge records both marked
+endpoints. The rendered sample records offsets and marks a discontinuity with
+an ellipsis. Additional text gives the Builder material to inspect. Only the
+delivered marked core counts toward the search agent's verified fact checks.
+
+Ordinary replay follows the frozen manifest, including `source_context_v1`
+and earlier core-only runs. To upgrade deliberately,
+`SearchController.reassemble(task_id, max_chars, expand_context=True)` saves
+a successor linked by `parent_complete_id`. A v1 successor inherits its frozen
+scope and exclusions.
+
 ## Read coverage and sentence boundaries
 
 For evidence-selected tasks (`entity_attribute_windows_v2`), `inspection.py`
@@ -186,8 +290,8 @@ in the same ordinary action. A partial mark leaves the remaining text pending;
 an exclusion covers only the unselected remainder of that shown excerpt. It
 cannot exclude an entire source. Old decisions never apply to a new version.
 
-Kept ranges come from validated marks, so there is no second saved/support status
-to maintain. Pending originals return under the same shared excerpt allowance,
+Verified ranges come from validated marks. Reading context added during assembly
+has its own coordinate record. Pending originals return under the same shared excerpt allowance,
 before new candidates. Search, read and finish wait for their decisions. Deferred
 actions are not counted as attempted searches or reads. Legacy document-selection
 tasks retain their source-level contract.
@@ -248,12 +352,14 @@ support is recorded. The existing source/version/range and no-gain guards still 
 | `research_steps` | Suggest review of inspected text, a cached location, or a previously unattempted targeted search. |
 | Selection and delivery checks | Deduplicate, retain marginal evidence within the ceiling, and validate actual delivered support. |
 
-`next_steps` suggests work during ordinary research.
-A named question restricts navigation to that question, without broad personal or
-background fallback groups. If no useful cached match remains and no targeted
-search for the question is recorded, it can suggest a search within the existing
-budget. Previously attempted questions may remain explicit gaps. Suggestions are
-navigation, not assertions that a candidate answers the question.
+Ordinary research follows the original task and new source leads. `question` is
+optional on every search/read, and `fact_checks` records evidence rather than bounding
+the exploration plan. Ordinary context no longer injects question-led `next_steps`.
+Inspected sources receive rotating per-source preview allowances under the existing
+shared excerpt and total-context limits. Unread cached discovery remains available.
+Two similar queries are deferred only after repeated returned locations without new
+marks; changing a question label does not bypass duplicate control, and different
+queries, dates, negation or returned locations are not merged by a shared question.
 
 Every first read, including a nonzero cursor, attempts eligible partial-body
 completion before recording inspected text. If completion changes the version,
@@ -269,21 +375,10 @@ cached bodies inspected. Skip decisions persist across deferred actions and
 resume. Failed acquisition, exhausted source slots and forced finalization leave
 explicit source gaps and cannot claim supported completion. Both source-based
 and legacy span-based finish use this gate. Other candidates remain optional.
-Before voluntary finish, the agent submits `scope_review` with a substantive
-`summary` comparing the original task with the actual saved answers, and
-`followups: [{"question": "one unresolved fact", "reason": "task requirement or source lead"}]`.
-This reviews unexplored parts of the task as well as already listed questions;
-all current checks being `supported` is not itself a coverage assessment.
-Followups enter the existing `fact_checks` ledger as missing. Reopening a supported
-question preserves its citations and selected originals. Omitting an unresolved
-question from a later scope review does not remove it from the ledger.
-New unattempted followups receive a bounded navigation opportunity through the same
-`next_steps`, source inspection and search budgets. Prior attempts and question
-renames are retained. A missing or malformed assessment receives at most one
-correction turn; if still absent, it remains an explicit coverage gap. Forced
-finalization does not spend extra calls and cannot claim assessed scope without
-a valid review. The review is saved in `run.json` under `scope_review` and can be
-reused after its followups have been resolved. No event-specific fact list is used.
+Before finish, the agent compares the original task with actual answers and records
+unresolved requirements in fact checks or gaps. There is no separate `scope_review`
+gate or followup turn. Historical scope-review fields are accepted but do not reopen
+questions, defer finish or certify coverage. Existing saved fact checks and gaps persist.
 
 Finish then performs one located citation repair if necessary. Once finalization
 is imposed, undecided originals become
@@ -352,3 +447,34 @@ python -m pytest -q tests/test_search_retrieval.py tests/test_search_coverage.py
   tests/test_search_question_flow.py tests/test_search_inspection.py \
   tests/test_search_acquisition.py tests/test_search_flow_transitions.py
 ```
+
+
+### Pressure-triggered working-state compaction
+
+Before allocating excerpts or testing the hard context ceiling, the search agent
+checks the serialized system/context size plus the upcoming excerpt allowance.
+At 75% of `max_model_context_chars`, it builds a compact model-facing projection.
+This is deterministic and adds no model call. The same projection is recomputed
+on each decision and resume; `run.json` and source artifacts remain authoritative.
+
+- Remove BM25 ranking diagnostics and acquisition timestamps, hashes and artifact
+  paths from the prompt. Retain cursor locations, query outcomes, retry information
+  and observed links.
+- Group saved passage locations only when their annotations are identical. Groups
+  inherit the enclosing source ID/version; all ranges, reasons, fact IDs, claim IDs
+  and evidence roles remain recoverable. Different claims or versions stay separate.
+- Keep every source, original task, full fact-check detail, unresolved question and
+  conflicting status. No current-question filtering or prose summarization applies.
+- Preserve pending-passage decisions, rotating source previews and the existing
+  shared excerpt budget. Compaction cannot approve evidence or mark text as read.
+
+`trace.jsonl` context-size events include `compaction.before_chars`, `after_chars`
+and `saved_chars` for the base context including the system prompt, before excerpt
+allocation. The existing `total_chars` measures the final user context without the
+system prompt. Actual hard-limit handling remains in place if protected content
+itself cannot fit. Final Builder delivery still uses the complete persisted marks.
+
+This follows Anthropic's [context-engineering guidance](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents):
+clear redundant tool results, preserve unresolved work, and retain persistent
+records outside the working context. It uses structural compaction rather than
+an additional model-generated summary.

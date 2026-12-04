@@ -296,7 +296,7 @@ def test_explanatory_action_fields_preserve_reading_finish_and_evidence(tmp_path
 
 @pytest.mark.parametrize('action,hint', [
     ({'action':[]},'Unknown action'),
-    ({'action':'download'},'choose search, read_source or finish'),
+    ({'action':'download'},'choose search, read_source, finish, recall'),
     ({'action':'search'},'Missing fields for search: query'),
     ({'action':'read_source'},'Missing fields for read_source: source'),
     ({'action':'read_source','source':'saved-id','qury':'conditions'},'Unknown fields for read_source: qury'),

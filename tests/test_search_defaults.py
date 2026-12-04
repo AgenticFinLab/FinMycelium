@@ -10,7 +10,7 @@ import yaml
 from finmy.search.state import SearchConfig, SearchState
 from finmy.search.control import SearchController
 from finmy.search.summary import render
-from finmy.workbench.search_defaults import load_defaults, clear_search_controls, request_preview, finalization_label
+from finmy.workbench.search_defaults import load_defaults, save_preferences, clear_search_controls, request_preview, finalization_label
 
 
 @pytest.fixture(autouse=True)
@@ -18,19 +18,27 @@ def offline(monkeypatch):
     monkeypatch.setattr(socket.socket,'connect',lambda *a:pytest.fail('No service during configuration'))
 
 
-def test_yaml_python_and_new_form_share_the_ark_bm25_profile(tmp_path):
-    expected=asdict(SearchConfig())
+def test_evaluation_and_new_form_share_the_repository_search_profile(tmp_path):
+    from finmy.search.eval import default_config
+    expected=asdict(SearchConfig.from_profile())
     profile = yaml.safe_load((Path(__file__).resolve().parents[1]/'configs/search.yml').read_text())
     assert profile == expected
     assert expected['retrieval'] == {'mode': 'bm25'} and expected['lm_name'] == 'ark/deepseek-v4-1-flash-261017'
     assert load_defaults(tmp_path/'missing-profile.json')==expected
+    assert asdict(default_config()) == {**expected, 'allow_network': True}
+    assert expected['research_direction']['question_driven'] and expected['adaptive_reading']['enabled']
+    assert expected['research_direction']['embedding']['comparison_threshold'] == 0.65
+    embedding = expected['research_direction']['embedding']
+    assert (embedding['provider'], embedding['model'], embedding['dimensions']) == (
+        'ark', 'doubao-embedding-vision-251215', 2048)
+    assert embedding['on_error'] == 'raise' and expected['max_search_requests'] == 30
     assert expected['providers']==['baidu','bocha','exa']
-    assert (expected['max_read_sources'],expected['max_model_calls'],expected['max_model_context_chars'])==(40,80,180000)
+    assert (expected['max_read_sources'],expected['max_model_calls'],expected['max_model_context_chars'])==(40,96,180000)
     assert expected['max_read_chars']==16000 and expected['max_builder_material_chars']==90000
-    assert expected['generation_config']=={'max_tokens':8192}
+    assert expected['generation_config']=={'max_tokens':16384}
     assert not expected['allow_network']
     preview=request_preview(expected['lm_name'],expected['generation_config'])
-    assert preview['max_tokens']==8192 and preview['reasoning_effort']=='high'
+    assert preview['max_tokens']==16384 and preview['reasoning_effort']=='high'
     assert preview['thinking']=={'type':'enabled'} and preview['response_format']=={'type':'json_object'}
     assert (preview['temperature'],preview['top_p'])==(1.0,0.95)
 
@@ -46,7 +54,14 @@ def test_saved_profile_and_tasks_stay_fixed_and_parameter_widgets_refresh(tmp_pa
     task=dict(target_type='event',target_name='Example',query_text='Trace public decisions')
     state=SearchState(tmp_path/'tasks','case',task=task,config=SearchConfig(**saved))
     before=(state.run_dir/'run.json').read_bytes()
-    assert load_defaults(profile)==saved
+    effective = load_defaults(profile)
+    repository = SearchConfig.from_profile()
+    assert effective == {**saved, 'research_direction': repository.research_direction,
+                         'adaptive_reading': repository.adaptive_reading}
+    save_preferences(profile, {'max_model_calls': 61})
+    written = json.loads(profile.read_text())
+    assert 'research_direction' not in written and 'adaptive_reading' not in written
+    assert load_defaults(profile) == {**effective, 'max_model_calls': 61}
     assert (state.run_dir/'run.json').read_bytes()==before
     session={'ui-search-tokens':4096,'ui-search-max_model_context_chars':120000,
              'ui-search-max_read_chars':12000,'ui-search-timeout':120,
@@ -54,6 +69,84 @@ def test_saved_profile_and_tasks_stay_fixed_and_parameter_widgets_refresh(tmp_pa
              'ui-search-draft-event-query':'Keep my scope','ui-search-history':True}
     clear_search_controls(session)
     assert session=={'ui-search-draft-event-query':'Keep my scope','ui-search-history':True}
+
+
+def test_explicit_local_policy_and_new_task_network_consent(tmp_path):
+    path = tmp_path/'profile.json'
+    path.write_text(json.dumps({'research_direction': {'enabled': False}, 'allow_network': True}))
+    save_preferences(path, {'providers': ['exa']})
+    effective = load_defaults(path)
+    assert effective['research_direction']['enabled'] is False
+    assert effective['adaptive_reading'] == SearchConfig.from_profile().adaptive_reading
+    assert effective['allow_network'] is False and effective['providers'] == ['exa']
+
+    explicit = tmp_path/'embedding-profile.json'
+    save_preferences(explicit, {'research_direction': {'embedding': {'model_path': '/models/local'}}})
+    direction = load_defaults(explicit)['research_direction']
+    assert direction['enabled'] and direction['question_driven']
+    assert direction['embedding']['provider'] == 'local_qwen'
+    assert direction['embedding']['model_path'] == '/models/local'
+    assert 'model' not in direction['embedding'] and 'dimensions' not in direction['embedding']
+
+
+def test_person_controller_and_python_share_profile_and_resume_overrides(tmp_path):
+    from finmy.search.pipeline import run_search
+    task = dict(target_type='person', target_name='Ada', query_text='Trace her appointment',
+                catalog={'kind': 'person_event'})
+    controller = SearchController(tmp_path)
+    tid = controller.create(task, {})
+    assert controller.inspect(tid)['config'] == load_defaults(tmp_path / 'missing.json')
+    overrides = {'max_model_calls': 3, 'research_direction': {'embedding': {'enabled': False}}}
+    result = run_search(task, root=tmp_path, task_id='api', config=overrides, max_steps=1,
+                        model=lambda _: {'action': 'finish', 'reason': 'insufficient', 'source_ids': [],
+                                         'gaps': ['No original source was supplied.']})
+    saved = SearchState(tmp_path, 'api', config=overrides)
+    assert saved.config == SearchConfig.from_profile(**overrides)
+    assert saved.data['usage'] == result['usage'] == {'model': 1, 'search': 0}
+    assert saved.data['retrieval_plan']['policy'] == 'entity_attribute_windows_v2'
+    assert saved.data['handoff_context_revision'] == 'source_context_v2'
+    with pytest.raises(ValueError, match='retain saved configuration'):
+        SearchState(tmp_path, 'api', config={'max_model_calls': 4})
+
+
+def test_missing_strict_model_keeps_saved_task_ready_without_spending(tmp_path):
+    from finmy.search.errors import SearchConfigurationError
+    from finmy.search.semantic_memory import strict_embedding_issue
+    config = SearchConfig.from_profile(allow_network=True, research_direction={'embedding': {'provider': 'local_qwen'}})
+    embedding = config.research_direction['embedding']
+    embedding['model_path'] = str(tmp_path/'missing-model')
+    controller = SearchController(tmp_path/'tasks')
+    task = dict(target_type='event', target_name='Example', query_text='Trace decisions')
+    tid = controller.create(task, config)
+    with pytest.raises(SearchConfigurationError, match='missing-model'):
+        controller.start(tid)
+    saved = controller.inspect(tid)
+    assert saved['status'] == 'ready' and saved['usage'] == {'model': 0, 'search': 0}
+    assert tid not in controller.threads
+    assert saved['config']['research_direction'] == config.research_direction
+    embedding['on_error'] = 'lexical'
+    assert strict_embedding_issue(config.research_direction) is None
+
+
+def test_optional_embedding_runs_an_agent_step_without_loading_vectors(tmp_path, monkeypatch):
+    from finmy.search import semantic_memory
+    profile = tmp_path / 'profile.json'
+    save_preferences(profile, {'providers': ['bocha'], 'research_direction': {'embedding': {
+        'model_path': str(tmp_path / 'missing-model')}}}, embedding_enabled=False)
+    config = load_defaults(profile)
+    assert config['research_direction']['question_driven'] and config['adaptive_reading']['enabled']
+    assert semantic_memory.strict_embedding_issue(config['research_direction'], check_device=True) is None
+    monkeypatch.setattr(semantic_memory, 'session', lambda *_: pytest.fail('Embedding model must stay unloaded'))
+    controller = SearchController(tmp_path / 'tasks',
+        model=lambda context: {'action': 'search', 'query': 'appointment', 'question': 'Who appointed the director?'},
+        transport=lambda *args: {'data': {'webPages': {'value': []}}})
+    tid = controller.create({'target_type': 'event', 'target_name': 'Example', 'query_text': 'Trace the appointment'}, config)
+    controller.start(tid, steps=1)
+    controller.threads[tid].join(5)
+    saved = controller.inspect(tid)
+    assert not controller.active(tid) and saved['usage'] == {'model': 1, 'search': 1}
+    assert saved['config']['research_direction']['embedding']['enabled'] is False
+    assert 'semantic_memory_status' not in saved
 
 
 def test_explicit_budget_increase_reopens_only_the_relevant_finalization(tmp_path):

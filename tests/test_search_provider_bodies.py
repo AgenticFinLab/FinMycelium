@@ -155,7 +155,13 @@ def test_all_provider_bodies_stay_cached_without_search_previews(tmp_path):
     assert 'body_previews' not in result and len(result['source_ids'])==3
     assert all(body==tools.sources.document(sid)['blocks'][0]['text'] for sid in result['source_ids'])
     state.data['feedback']=result
-    assert body not in json.dumps(context_for(state))
+    context=context_for(state)
+    assert body not in json.dumps(context['feedback'])
+    # Task-gap navigation can offer a bounded located original, without marking
+    # it as read merely because a context was constructed.
+    if context.get('cached_evidence'):
+        assert len(context['cached_evidence'])<=3
+        assert all(s['text']==body for c in context['cached_evidence'] for s in c['spans'])
     assert not state.data['read_sources']
     assert all(not e.get('read_ranges') for e in state.data['sources'].values())
 

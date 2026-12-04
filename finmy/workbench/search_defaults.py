@@ -3,7 +3,7 @@ from dataclasses import asdict
 import json
 from pathlib import Path
 
-from finmy.search.state import SearchConfig
+from finmy.search.state import SearchConfig, write_json
 from finmy.search.protocol import request_parameters, request_record
 from finmy.model_config import generation_parameters
 
@@ -18,11 +18,46 @@ BUDGET_FIELDS = (
 )
 
 
+def _workspace_preferences(path):
+    path = Path(path)
+    if not path.is_file():
+        return {}
+    saved = json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(saved, dict):
+        raise ValueError('Search preferences must be an object')
+    # Older Settings forms wrote a full dataclass, including hidden library
+    # defaults which the user could not edit. Partial profiles are explicit.
+    library = asdict(SearchConfig())
+    if library.keys() <= saved.keys():
+        for key in ('research_direction', 'adaptive_reading', 'memory_mode'):
+            if saved[key] == library[key]:
+                saved.pop(key)
+    saved.pop('allow_network', None)
+    return saved
+
+
 def load_defaults(path):
-    defaults = asdict(SearchConfig())
-    if Path(path).exists():
-        defaults.update(json.loads(Path(path).read_text()))
-    return asdict(SearchConfig(**defaults))
+    return asdict(SearchConfig.from_profile(**_workspace_preferences(path), allow_network=False))
+
+
+def with_embedding(direction, enabled, provider=None):
+    embedding = {**direction.get('embedding', {}), 'enabled': enabled}
+    if provider is not None and embedding.get('provider') != provider:
+        if provider == 'local_qwen':
+            embedding.pop('model', None)
+            embedding.pop('dimensions', None)
+        embedding['provider'] = provider
+    return {**direction, 'embedding': embedding}
+
+
+def save_preferences(path, values, *, embedding_enabled=None, embedding_provider=None):
+    preferences = {**_workspace_preferences(path), **values}
+    preferences.pop('allow_network', None)
+    if embedding_enabled is not None:
+        preferences['research_direction'] = with_embedding(preferences.get('research_direction', {}),
+                                                          embedding_enabled, embedding_provider)
+    SearchConfig.from_profile(**preferences, allow_network=False)
+    write_json(Path(path), preferences)
 
 
 def clear_search_controls(session):
@@ -42,8 +77,14 @@ def request_preview(model, generation):
     return request_record(options)
 
 
+MODEL_ASSESSMENTS = {'supported': '模型认为所查材料支持关键经过', 'low_gain': '模型预计继续检索的收益较低',
+                     'insufficient': '模型认为本轮查到的材料仍有关键问题待核实'}
+
+
 def finalization_label(data):
     trigger = data.get('termination_trigger') or data.get('finalization_trigger')
     return {'context_limit':'模型上下文达到上限', 'model_call_budget':'保留调用用于收尾',
             'no_reading_progress':'连续操作未增加材料或有效重点标记',
+            'substantive_stall':'连续多轮未登记到新的或能加强已有事实的证据',
+            'research_path_stall':'连续多次未能执行新的检索路径',
             'model_decision':'模型主动结束研究'}.get(trigger, trigger or '')

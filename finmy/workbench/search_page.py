@@ -5,13 +5,14 @@ from pathlib import Path
 
 import streamlit as st
 from finmy.workbench.model_picker import model_picker
+from finmy.workbench.search_settings import research_policy_panel
 
 from finmy.search.control import SearchController
 from finmy.search.state import SearchConfig, SearchState, digest
 from finmy.search.sources import SourceStore
 from finmy.workbench.domain import display_name
-from finmy.workbench.search_defaults import BUDGET_FIELDS, load_defaults, request_preview, finalization_label
-from finmy.workbench.workflow import navigate, open_local_event, SEARCH_STATUS as STATUS, search_status_label
+from finmy.workbench.search_defaults import BUDGET_FIELDS, MODEL_ASSESSMENTS, load_defaults, request_preview, finalization_label
+from finmy.workbench.workflow import navigate, open_local_event, SEARCH_STATUS as STATUS, search_run_status, search_status_label
 from finmy.workbench.search_process import render_process, PROVIDERS
 from finmy.workbench.ui import heading, status as show_status, stats, empty
 from finmy.workbench.search_history import budget_policy_label, experiment_runs
@@ -48,7 +49,8 @@ def task_panel(controller, task_id, store, read_only=False, data=None):
             except (ValueError, OSError) as exc:
                 st.error(str(exc))
     if excluded:
-        st.caption('已标记不参与构建，保留结果供查看与下载。检索运行状态：' + ('已完成检索' if data['status'] == 'finished' else STATUS.get(data['status'], data['status'])))
+        run_status = search_run_status(data)
+        st.caption('已标记不参与构建，保留结果供查看与下载。检索运行状态：' + STATUS.get(run_status, run_status))
         read_only = True
     if catalog:
         from .collection_page import search_collection_panel
@@ -96,9 +98,8 @@ def task_panel(controller, task_id, store, read_only=False, data=None):
             reasons={'fixed_queries_completed':'固定查询已完成', 'user_pause':'手动暂停', 'checkpoint':'到达检查点',
                      'model_context_limit':'上下文达到长度上限', 'model_limit':'达到模型调用上限',
                      'configuration_error':'接口鉴权或配置有误，修正后可重试',
-                     'repeated_invalid_action':'连续执行错误，任务已停止', 'supported':'已准备可供检查的材料',
-                     'low_gain':'继续补搜收益较低', 'insufficient':'证据不足'}
-            label = '模型材料判断：' if data['stop_reason'] in {'supported','low_gain','insufficient'} else '停止原因：'
+                     'repeated_invalid_action':'连续执行错误，任务已停止', **MODEL_ASSESSMENTS}
+            label = '模型材料判断：' if data['stop_reason'] in MODEL_ASSESSMENTS else '停止原因：'
             st.caption(label + reasons.get(data['stop_reason'], data['stop_reason']))
             if finalization_label(data):
                 st.caption('程序收尾原因：' + finalization_label(data))
@@ -162,6 +163,29 @@ def material_panel(controller, task_id, store, data, active, read_only=False):
     selection = data.get('selection')
     if selection:
         st.caption(f"实际交接 {selection['material_chars']:,} / {selection['max_material_chars']:,} 字符 · " + ("完整材料保留预算遗漏的原文" if data.get("complete_material") else "原始正文保存在来源记录中"))
+        checks = selection.get('fact_checks', [])
+        gaps = selection.get('gaps', [])
+        with st.expander('本轮材料覆盖与待核对事项'):
+            if checks:
+                supported = sum(c['status'] == 'supported' for c in checks)
+                st.write(f'交接包中有支持记录的事项 {supported} / {len(checks)} 项。此判断限于本次核对过的事项和材料。')
+                states = {'planned': '待查', 'missing': '尚缺依据', 'conflicting': '来源有分歧'}
+                for check in checks:
+                    if check['status'] in states:
+                        st.write(f"{states[check['status']]} · {check['question']}")
+                        st.caption(check.get('detail', ''))
+            else:
+                st.caption('本次没有逐项核对记录，覆盖程度需结合交接正文判断。')
+            personal = selection.get('person_evidence') or {}
+            if personal.get('status') in {'limited', 'unattempted'} and personal.get('detail'):
+                st.write('人物参与的依据')
+                st.caption(personal['detail'])
+            item_notes = {f"{c['question']}: {c['status']}; {c['detail']}" for c in checks if c['status'] != 'supported'}
+            notes = [note for note in gaps if note not in item_notes]
+            if notes:
+                st.markdown('**检索备注**')
+                for note in notes:
+                    st.text(note)
         if not read_only and data['task'].get('event_id') and st.button('纳入事件待审资料',disabled=active,key='adopt-'+task_id,type='primary',icon=':material/fact_check:'):
             from finmy.workbench.search_bridge import adopt_sources
             try:
@@ -402,6 +426,7 @@ def search_form(store, catalog=None, previous_task=''):
             if mode != 'simple':
                 reader = 'BM25' if defaults['retrieval'].get('mode') == 'bm25' else '主题阅读'
                 st.caption(f"搜索模型：{lm_name or '未设置'} · 正文阅读：{reader}")
+                options['research_direction'] = research_policy_panel(defaults, key=config_key+'embedding')
             enabled = st.checkbox('允许启动后调用外部搜索与模型',value=False,key=config_key+'allow')
             confirmed = st.checkbox('确认本次研究范围与保存目录',value=False,key=case_key+'confirmed') if catalog else False
             st.caption('保存任务不会发起调用；明确启动后才运行。')

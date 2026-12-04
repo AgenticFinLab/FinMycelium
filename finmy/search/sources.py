@@ -397,7 +397,7 @@ class SourceStore:
                 return dict(source_id=sid, status='fetch_failed', error_type=type(exc).__name__,
                             fetch_error=error, attempts=len(attempts))
 
-    def read(self, sid, block=0, offset=0, *, query=None):
+    def read(self, sid, block=0, offset=0, *, query=None, reading_mode='focused'):
         if type(block) is not int or type(offset) is not int or block < 0 or offset < 0:
             raise ValueError('Invalid source location')
         if query is not None and (not isinstance(query, str) or not query.strip()):
@@ -429,6 +429,12 @@ class SourceStore:
                     hint='No usable body acquired. Trace the title, author, quoted lead or an observed '
                          'link to an accessible original; changing reading keywords cannot fix this.'),
                 navigation=navigation_hints(doc.get('metadata', {})))
+        from .adaptive_reading import select_mode
+        mode = select_mode(self.state.config, doc, reading_mode, query=query,
+                           location=dict(block=block,offset=offset),ranges=entry.get('read_ranges',[]))
+        original_query = query
+        if mode == 'full':
+            query = None  # Use the existing versioned sequential reader.
         if query is not None:
             from .reading import targeted_spans, read_coverage
             if self.state.config.retrieval.get('mode', 'topic') != 'topic':
@@ -442,6 +448,12 @@ class SourceStore:
             else:
                 spans, reading = targeted_spans(doc, query, self.state.config.max_read_chars,
                                                 entry.get('read_ranges', []), topic_plan=self.state.data.get('retrieval_plan'))
+            if self.state.config.adaptive_reading.get('enabled',False):
+                from .adaptive_reading import section_spans, auto_section
+                if mode == 'section' or (reading_mode == 'auto' and auto_section(doc,spans)):
+                    spans = section_spans(doc,spans,self.state.config.max_read_chars,entry.get('read_ranges',[]))
+                    mode = 'section'
+                reading['adaptive_mode'] = mode
             ranges = entry.setdefault('read_ranges', [])
             for span in spans:
                 record = dict(version=doc['version'], **{k:span[k] for k in ('block','start','end')})
@@ -491,6 +503,10 @@ class SourceStore:
                                      next_location=result['next_location'],
                                      at_end_of_saved_text=result['next_location'] is None)
         result['at_end_of_saved_text'] = result['next_location'] is None
+        if mode == 'full':
+            result['reading'] = dict(adaptive_mode='full',query=original_query,
+                note='Sequential saved-body read. Acquisition status is unchanged; partial is not a complete original.')
+            entry['read_progress']['adaptive_mode'] = 'full'
         for span in spans:
             span['read_location'] = dict(block=span['block'],offset=span['start'])
         self.state.save()

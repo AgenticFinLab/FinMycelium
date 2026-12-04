@@ -17,11 +17,8 @@ from .eval_judge import JUDGE_VERSION, KIMI_MODEL, JudgeSession
 from .eval_metrics import evaluate_metrics, merge_ranges, material_metrics
 from .pipeline import _run_search
 from .sources import SourceStore, canonical_url
-from .state import SearchConfig, SearchState, digest, now, write_json
+from .state import DEFAULT_CONFIG_PATH, SearchConfig, SearchState, digest, now, write_json
 from .tools import ENDPOINTS, normalize
-
-
-DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[2]/'configs'/'search.yml'
 
 
 def read_json(path, default=None):
@@ -46,11 +43,7 @@ def read_jsonl(path):
 
 
 def default_config():
-    import yaml
-    values = yaml.safe_load(DEFAULT_CONFIG_PATH.read_text(encoding='utf-8-sig'))
-    if not isinstance(values, dict):
-        raise ValueError('Search configuration must be an object')
-    return SearchConfig(**{**values, 'allow_network':True})
+    return SearchConfig.from_profile(DEFAULT_CONFIG_PATH, allow_network=True)
 
 
 def search_fingerprint():
@@ -187,19 +180,26 @@ def usage_totals(rows):
 
 def search_usage(state):
     trace = read_jsonl(state.run_dir/'trace.jsonl')
-    # Failed completions sometimes expose usage without a model_response record.
-    calls = [row for row in trace if row['action'] in {'model_response', 'rerank_response'} or
-             (row['action'] == 'action_error' and row.get('usage')
-              and not row.get('usage_recorded_in_response'))]
+    # New traces account for every transport attempt, including timed-out streams.
+    # Do not count the enclosing response/error again. Old traces remain readable.
+    attempts = [dict(row, usage=row.get('attempt_usage')) for row in trace if row['action'] == 'model_attempt']
+    accounted = {row['model_call'] for row in attempts}
+    calls = attempts + [row for row in trace if row['action'] == 'rerank_response' or
+             (row.get('model_call') not in accounted and
+              (row['action'] == 'model_response' or
+               (row['action'] == 'action_error' and row.get('usage')
+                and not row.get('usage_recorded_in_response'))))]
     usage = usage_totals(calls)
     # Historical traces still count toward costs; new runs have no such stages.
     reranks = [r for r in trace if r['action'] == 'rerank_response']
     if reranks: usage['reranking'] = usage_totals(reranks)
     embeddings = [r for r in trace if r['action'] == 'embedding_batch']
     if embeddings:
-        usage['embedding'] = dict(batches=len(embeddings), texts=sum(r['count'] for r in embeddings),
-                                  seconds=sum(r['duration_seconds'] for r in embeddings))
+        from .embedding import usage_summary
+        usage['embedding'] = usage_summary(embeddings)
     usage['attempted_model_calls'] = state.data['usage']['model']
+    usage['idle_timeout_attempts'] = sum(r.get('status') == 'idle_timeout' for r in attempts)
+    usage['transport_retries'] = sum(r['action'] == 'model_started' and r.get('attempt', 1) > 1 for r in trace)
     usage['provider_requests'] = state.data['usage']['search']
     usage['provider_seconds'] = sum(r.get('duration_seconds', 0) or 0 for r in trace
                                     if r['action'] == 'provider_result')
@@ -228,7 +228,7 @@ def evaluate(task, *, root='output/search-eval', config=None, output=None, fresh
         raise ValueError('eval_mode must be manual/auto; eval_scope must be selected/pool')
     config = config or default_config()
     if isinstance(config, dict):
-        config = SearchConfig(**config)
+        config = SearchConfig.for_new_task(task, config)
     if task.get('target_type') not in {'event', 'person', 'company'} or any(
             not isinstance(task.get(k), str) or not task[k].strip()
             for k in ('target_name', 'query_text')):
@@ -372,7 +372,7 @@ def main(argv=None):
             values = yaml.safe_load(Path(args.config).read_text(encoding='utf-8-sig'))
             if not isinstance(values, dict):
                 raise ValueError('Search configuration must be an object')
-            config = SearchConfig(**{**asdict(config), **values, 'allow_network':True})
+            config = SearchConfig.from_profile(DEFAULT_CONFIG_PATH, **{**values, 'allow_network': True})
         from finmy.model_config import api_key_variable, model_name
         required = {api_key_variable(model_name(config.lm_name).split('/', 1)[0])}
         if args.eval_mode == 'auto': required.add('ARK_API_KEY')

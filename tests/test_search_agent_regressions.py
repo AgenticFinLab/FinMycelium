@@ -159,7 +159,7 @@ def test_default_search_profile_enables_bm25_and_leaves_network_off():
     assert asdict(SearchConfig(**saved)) == saved
     assert saved['retrieval'] == {'mode': 'bm25'}
     assert saved['lm_name'] == 'ark/deepseek-v4-1-flash-261017'
-    assert saved['generation_config'] == {'max_tokens':8192}
+    assert saved['generation_config'] == {'max_tokens':16384}
     assert saved['allow_network'] is False
     assert saved['max_builder_material_chars'] == 90000
     for name in ('build_only_agent.yml','build_only_sparse.yml'):

@@ -42,7 +42,7 @@ SEARCH_KEYS = ('providers', 'max_results', 'max_search_requests', 'max_read_sour
                'max_model_calls', 'max_read_chars', 'max_builder_material_chars',
                'max_model_context_chars', 'timeout', 'max_download_bytes',
                'publication_start', 'publication_end', 'include_domains',
-               'exclude_domains', 'baidu_rewrite', 'lm_name', 'allow_network')
+               'exclude_domains', 'baidu_rewrite', 'lm_name', 'allow_network', 'memory_mode')
 CATALOG_KEYS = ('kind', 'person_id', 'person_name', 'storyline_id', 'storyline_name',
                 'event_id', 'event_name', 'event_dir', 'snapshot_sha256', 'files')
 SOURCE_FIELDS = ('source_id', 'title', 'url', 'published_at', 'status', 'version', 'in_input')
@@ -77,7 +77,19 @@ def generation(config):
 
 
 def search_config(config):
-    return {**pick(config, SEARCH_KEYS), 'generation_config': generation(config.get('generation_config'))}
+    result = {**pick(config, SEARCH_KEYS), 'generation_config': generation(config.get('generation_config'))}
+    for key, fields in (('retrieval', ('mode',)), ('adaptive_reading', ('enabled', 'short_document_max_chars')),
+                        ('research_direction', ('enabled', 'version', 'question_driven', 'decision_policy',
+                                                'source_family', 'hybrid_memory', 'substantive_gain'))):
+        if isinstance(config.get(key), dict):
+            result[key] = pick(config[key], fields)
+    embedding = config['research_direction'].get('embedding') if 'research_direction' in result else None
+    if isinstance(embedding, dict):
+        # The local model path belongs only in the runtime snapshot.
+        fields = ('model', 'dimensions') if embedding.get('provider') == 'ark' else ('device', 'dtype', 'batch_size', 'max_length')
+        result['research_direction']['embedding'] = pick(embedding, (
+            'enabled', 'provider', 'memory', 'novelty', 'directions', 'comparison_threshold', 'on_error', *fields))
+    return result
 
 
 def numbers(value):
@@ -414,7 +426,7 @@ def export_search(search_root, task_id):
             rows.append(dict(source_id=sid, title=source.get('title', ''), url=public_url(source.get('url')),
                              published_at=metadata['published_at'], status=source.get('status'),
                              version=source.get('version'), in_input=sid in used))
-        reported = []
+        reported, embedding_batches = [], []
         trace = run / 'trace.jsonl'
         if trace.exists():
             for line in trace.read_text().splitlines():
@@ -424,6 +436,8 @@ def export_search(search_root, task_id):
                     continue
                 if item.get('action') == 'model_response' and isinstance(item.get('usage'), dict):
                     reported.append(item['usage'])
+                elif item.get('action') == 'embedding_batch':
+                    embedding_batches.append(item)
         token_usage = token_summary(reported, data['usage']['model'])
         summary = {'task_id': task_id, 'status': data['status'],
                    'build_disposition': decision, 'confirmed_build_tasks': adopted, 'updated_at': data['updated_at'],
@@ -444,6 +458,9 @@ def export_search(search_root, task_id):
                    'gaps': selection.get('gaps', []), 'token_usage': token_usage,
                    'monetary_cost': None, 'content_review': 'not_implied_by_execution',
                    'handoff': input_manifest(payload) if payload else None}
+        if embedding_batches:
+            from finmy.search.embedding import usage_summary
+            summary['embedding_usage'] = usage_summary(embedding_batches)
         folder = _search_folder(base, record)
         save(folder, 'task.json', record)
         save(folder, 'summary.json', summary)

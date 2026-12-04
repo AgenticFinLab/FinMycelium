@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 import json
 import streamlit as st
 from .search_history import LABELS, read_trace, timeline
-from .search_defaults import finalization_label
+from .search_defaults import MODEL_ASSESSMENTS, finalization_label
 
 STATES = {'waiting':'进行中', 'completed':'已执行', 'warning':'需注意', 'error':'失败', 'unconfirmed':'未确认完成'}
 PROVIDERS = {'baidu':'百度', 'bocha':'博查', 'exa':'Exa'}
@@ -35,7 +35,12 @@ def render_process(controller, task_id, data, *, read_only=False):
     sources = data['sources']
     st.subheader('运行过程')
     if finalization_label(data):
-        st.caption('程序收尾原因：' + finalization_label(data) + '；收尾不代表证据已经完全覆盖。')
+        st.caption('程序收尾原因：' + finalization_label(data))
+    history = (data.get('substantive_progress') or {}).get('history', [])
+    if history:
+        rejected = sum(len(row.get('rejected', [])) for row in history)
+        unclassified = sum(1 for row in history if row.get('unclassified'))
+        st.caption(f'已记录的增量判断中，{rejected} 条申报未通过校验，{unclassified} 轮有新增原文标记尚未被认定为实质增量。')
     if incomplete:
         st.caption('部分过程记录尚未写完或无法解析，当前跳过；下次刷新会重新读取。')
     if data['status'] == 'running':
@@ -125,7 +130,7 @@ def render_process(controller, task_id, data, *, read_only=False):
                     st.success('交接已生成，内容和证据仍需审核。')
                 else:
                     st.warning('这只是一次交接尝试，尚未成功通过校验。')
-                st.caption('停止理由：' + {'supported':'认为关键过程已有支持','low_gain':'认为继续补搜收益较低','insufficient':'资料不足'}.get(row.get('reason'),str(row.get('reason','未记录'))))
+                st.caption('模型材料判断：' + MODEL_ASSESSMENTS.get(row.get('reason'), str(row.get('reason', '未记录'))))
                 for gap in row.get('gaps',[]):
                     st.text('待确认：' + gap)
             for error in row['errors']:

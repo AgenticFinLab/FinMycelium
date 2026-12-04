@@ -165,7 +165,7 @@ def test_invalid_question_merge_is_atomic(tmp_path):
     assert 'saved question' in state.data['evidence_feedback']['fact_checks']['rejected'][0]['reason']
 
 
-def test_cursor_read_does_not_reset_same_question_no_gain_guard(tmp_path):
+def test_new_cursor_and_different_keywords_are_not_blocked_by_same_question(tmp_path):
     state,tools=setup(tmp_path,max_read_chars=90)
     text='\n\n'.join(f'Orion approval involved local families from district {i}.' for i in range(20))
     sid,_=saved(tools,'report',text);tools.sources.can_complete_partial=False
@@ -175,7 +175,7 @@ def test_cursor_read_does_not_reset_same_question_no_gain_guard(tmp_path):
     assert first['spans'] and second['spans']
     resumed=SearchState(tmp_path,'case');other=SearchTools(resumed);other.sources.can_complete_partial=False
     blocked=other.read_source(sid,query='district participation authorization',question=q,agent_feedback=True)
-    assert blocked['reading']['match_status']=='no_evidence_gain'
+    assert blocked['reading']['match_status']!='no_evidence_gain'
     span=second['spans'][0]
     record_passages(resumed,[dict(source_id=sid,**{k:span[k] for k in ('block','start','end')})])
     assert other.read_source(sid,query='district participation authorization',question=q,agent_feedback=True).get('reading',{}).get('match_status')!='no_evidence_gain'

@@ -30,6 +30,33 @@ requires a separate start action and permission to use external interfaces.
 For a standalone question or a batch of local ordinary events, open **任务中心 → 独立与批量检索**.
 Selecting several events with confirmed scopes saves one task per event. Per-task overrides are available under **调整配置**.
 
+New Agent searches in the workbench and the evaluation CLI read `configs/search.yml`.
+The current profile uses v2 question-driven research, tiered memory, adaptive reading
+and Ark Doubao text embeddings (2,048 dimensions) for semantic comparisons at a threshold of 0.65.
+The default Ark DeepSeek V4.1 Flash search uses high reasoning, JSON output, 16,384 output tokens per request,
+30 shared provider requests and 96 search model requests per task.
+BM25 locates passages in the cached documents. **查看检索策略** shows the effective
+settings before saving. Workspace model, provider and budget preferences still apply.
+Use **设置 → 搜索默认配置 → 语义向量比较** to select local Qwen3, hosted Ark
+(`doubao-embedding-vision-251215`), or off. A new Agent search has the same
+selector in the **本次检索** panel (**本次任务** for standalone searches). Ark uses `ARK_API_KEY` and requires model
+access in the Beijing region. It sends text when the search runs and reports
+embedding usage separately. With the selector off, lexical matching and links
+to earlier records remain available. All three choices use the configured
+document reader and handoff policy.
+Each saved task keeps its own configuration on resume. Enable external calls
+explicitly when starting a new search from the workbench.
+
+A completed search with a nonempty handoff and unresolved fact checks appears under
+**待检查** as **检索已结束 · 有缺口待核对**. Open **资料与交接 → 本轮材料覆盖与待核对事项**
+to see which questions the delivered text supports and which still need review.
+The search stopping reason appears separately under **概览**. A saved empty handoff
+displays **无可交接正文**. Older records without item-level checks retain their original notes.
+
+Before starting a strict search, the workbench checks for the Ark credential. If local Qwen3
+is selected, it checks for weights, dependencies from `requirements-embedding.txt`, and a compatible device.
+A task can be saved before these prerequisites are available. See [Search semantic memory](search-semantic-memory.md).
+
 For a person event, open the confirmed search handoff and review its material before saving a build task. The default Ark Kimi K3.1 Pro configuration uses low reasoning for per-source extraction, one full-handoff supplement and high reasoning for subsequent stages. It uses ordinary prompt-based JSON, up to 60 calls, 65,536 output tokens per call and 240,000 context characters. Extraction batches are 12,000 characters and local reading is capped at 60 reads and 160,000 characters total. Open **调整构建配置** to change this task. Saving freezes the selected handoff and settings. Start the build separately from its task detail.
 
 New person builds review Action relations and Context one Phase at a time. Clear **按 Phase 分批审查行动关系与背景** in the advanced settings to batch by context capacity across Phases. Both settings use the full Event index for cross-phase relations and compare the Action and candidate Context with their source passages. The saved task shows its batching mode. Older tasks saved before this option use capacity batching.
@@ -61,8 +88,13 @@ The launcher applies a workbench-only light theme. Shared presentation lives in
    are visible there. Search completion means material is ready for inspection,
    not that evidence is exhaustive or approved. Detailed traces are expandable.
 4. Inspect sources and the current budgeted handoff. The default limit is 90,000
-   characters. Searches with a scoped plan deliver marked original passages.
-   Tasks without a scoped plan use whole-block allocation. The material panel
+   characters. New person Event agent searches use `entity_attribute_windows_v2`
+   to deliver marked originals. The `source_context_v2` extension uses the remainder for a complete short
+   statement or interview exchange and intervening paragraphs that connect marked
+   passages. The material panel reports core and additional characters separately.
+   Other agent searches with a scoped plan
+   follow the same rule. Agent searches without a scoped plan use whole-block
+   allocation. The material panel
    shows the policy used for the selected revision. Advanced source selection is
    a preview until explicitly saved as the current handoff. Historical experiment
    viewing remains a separate read-only auxiliary tool.

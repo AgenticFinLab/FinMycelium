@@ -1,10 +1,13 @@
 """Small, persisted search tasks. One writer per task directory."""
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
 import re
+
+
+DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[2] / 'configs' / 'search.yml'
 
 
 def now():
@@ -45,10 +48,38 @@ class SearchConfig:
     lm_name: str | None = 'ark/deepseek-v4-1-flash-261017'
     retrieval: dict = field(default_factory=lambda: {'mode': 'bm25'})
     generation_config: dict = field(default_factory=lambda: {'max_tokens':8192})
+    # Legacy reproduces the previous context projection for paired experiments.
+    memory_mode: str = 'tiered'
+    # Library callers and old checkpoints retain their previous behavior. The
+    # repository search profile enables both; explicit overrides enable ablation.
+    research_direction: dict = field(default_factory=lambda: {'enabled': False})
+    adaptive_reading: dict = field(default_factory=lambda: {'enabled': False, 'short_document_max_chars': 6000})
 
     def __post_init__(self):
         from .retrieval import validate_options
         validate_options(self.retrieval)
+        if self.memory_mode not in ('legacy', 'tiered'):
+            raise ValueError('memory_mode must be legacy or tiered')
+        for name, allowed in (('research_direction', {'enabled','version','decision_policy','source_family','hybrid_memory','substantive_gain','embedding','question_driven'}),
+                              ('adaptive_reading', {'enabled', 'short_document_max_chars'})):
+            value = getattr(self, name)
+            if not isinstance(value, dict) or set(value) - allowed or type(value.get('enabled', False)) is not bool:
+                raise ValueError('Invalid ' + name + ' options')
+        if self.research_direction.get('version','v1') not in ('v1','v2'):
+            raise ValueError('research_direction.version must be v1 or v2')
+        for key in ('decision_policy','source_family','hybrid_memory','substantive_gain','question_driven'):
+            if key in self.research_direction and type(self.research_direction[key]) is not bool:
+                raise ValueError('research_direction.' + key + ' must be boolean')
+        from .semantic_memory import validate_options as validate_embedding_options
+        embedding = self.research_direction.get('embedding', {})
+        validate_embedding_options(embedding)
+        if embedding.get('provider') == 'ark':
+            from .embedding import ARK_MODEL, ARK_DIMENSIONS
+            self.research_direction = {**self.research_direction, 'embedding': {
+                'model': ARK_MODEL, 'dimensions': ARK_DIMENSIONS, **embedding}}
+        threshold = self.adaptive_reading.get('short_document_max_chars', 6000)
+        if type(threshold) is not int or threshold < 1:
+            raise ValueError('short_document_max_chars must be positive')
         if not self.providers or len(set(self.providers)) != len(self.providers):
             raise ValueError('Select unique providers')
         if set(self.providers) - {'baidu', 'bocha', 'exa'}:
@@ -83,6 +114,53 @@ class SearchConfig:
             raise ValueError('Publication interval is reversed')
 
 
+    @classmethod
+    def from_profile(cls, path=DEFAULT_CONFIG_PATH, /, **overrides):
+        """Use the repository policy for a new task; old tasks use their saved fields."""
+        import yaml
+        values = yaml.safe_load(Path(path).read_text(encoding='utf-8-sig'))
+        if not isinstance(values, dict):
+            raise ValueError('Search configuration must be an object')
+        return cls._with_overrides(values, overrides)
+
+    @classmethod
+    def _with_overrides(cls, values, overrides):
+        overrides = dict(overrides)
+        # A machine-specific model path or an individual policy switch only
+        # overrides that setting. Model-generation and retrieval options keep
+        # their historical whole-field semantics.
+        for key in ('research_direction', 'adaptive_reading'):
+            policy = overrides.get(key)
+            if isinstance(policy, dict) and isinstance(values.get(key), dict):
+                merged = {**values[key], **policy}
+                if isinstance(policy.get('embedding'), dict):
+                    embedding = dict(policy['embedding'])
+                    base = dict(values[key].get('embedding', {}))
+                    local_keys = ('model_path', 'device', 'dtype', 'batch_size', 'max_length')
+                    if (base.get('provider') == 'ark' and 'provider' not in embedding
+                            and any(k in embedding for k in local_keys)):
+                        # Older explicit Qwen settings predate the provider selector.
+                        embedding['provider'] = 'local_qwen'
+                    provider = embedding.get('provider', base.get('provider'))
+                    if provider != base.get('provider'):
+                        irrelevant = ('model', 'dimensions') if provider == 'local_qwen' else local_keys
+                        for setting in irrelevant:
+                            base.pop(setting, None)
+                    merged['embedding'] = {**base, **embedding}
+                overrides[key] = merged
+        return cls(**{**values, **overrides})
+
+    @classmethod
+    def for_new_task(cls, task, config, mode='agent'):
+        if isinstance(config, cls):
+            return config
+        values = {} if config is None else config
+        # A complete serialized configuration describes a particular run.
+        if (mode == 'agent' and (task.get('catalog') or {}).get('kind') == 'person_event'
+                and not all(f.name in values for f in fields(cls))):
+            return cls.from_profile(**values)
+        return cls(**values)
+
     def results_for(self, provider):
         # Legacy scalar configurations retain the same limit for all providers.
         return self.max_results[provider] if isinstance(self.max_results, dict) else self.max_results
@@ -93,7 +171,7 @@ class LimitReached(Exception):
 
 
 class SearchState:
-    def __init__(self, root, task_id, run_id='initial', *, task=None, config=None):
+    def __init__(self, root, task_id, run_id='initial', *, task=None, config=None, mode='agent'):
         for value in (task_id, run_id):
             if not re.fullmatch(r'[A-Za-z0-9_-]+', value):
                 raise ValueError('Unsafe task/run identifier')
@@ -107,27 +185,33 @@ class SearchState:
             # Runs created before retrieval was recorded used the topic reader.
             self.config = SearchConfig(**{'retrieval': {}, **self.data['config']})
             if isinstance(config, dict):
-                config = SearchConfig(**{'retrieval': self.config.retrieval, **config})
+                config = SearchConfig._with_overrides(asdict(self.config), config)
             if config is not None and config != self.config:
                 raise ValueError('Resume must retain saved configuration')
         else:
             if (self.root / 'runs').exists() and any((self.root / 'runs').iterdir()):
                 raise ValueError('Resume existing run; a new run ID cannot reset task usage')
+            if mode not in {'agent', 'simple'}:
+                raise ValueError('Invalid search mode')
             if not isinstance(task, dict) or task.get('target_type') not in {'event', 'person', 'company'}:
                 raise ValueError('Task needs target_type: event/person/company')
             if any(not isinstance(task.get(k), str) or not task[k].strip() for k in ('target_name', 'query_text')):
                 raise ValueError('Task needs target_name and original query_text')
             if not isinstance(task.get('key_words', []), list) or any(not isinstance(k,str) for k in task.get('key_words', [])):
                 raise ValueError('key_words must be a list of strings')
-            self.config = SearchConfig(**config) if isinstance(config, dict) else config or SearchConfig()
-            self.data = dict(task=task, config=asdict(self.config), created_at=now(),
+            self.config = SearchConfig.for_new_task(task, config, mode)
+            self.data = dict(task=task, config=asdict(self.config), mode=mode, created_at=now(),
                              input_sha256=digest(task), code_sha256=digest({p.name:digest(p.read_bytes()) for p in Path(__file__).parent.glob('*.py')}),
                              status='ready', usage={'search': 0, 'model': 0},
                              read_sources=[], sources={}, cache={}, feedback=None)
             from .topic import plan_for
             plan = plan_for(task)
-            if plan["entities"]:
+            person_event = task.get('catalog', {}).get('kind') == 'person_event'
+            if (mode == 'agent' and person_event) or plan["entities"]:
                 self.data["retrieval_plan"] = plan
+                if mode == 'agent':
+                    from .handoff_context import REVISION
+                    self.data["handoff_context_revision"] = REVISION
             self.save()
 
     def save(self):

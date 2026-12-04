@@ -187,6 +187,10 @@ def delivered_checks(checks, selected, *, state=None):
                          and all(type(v) is int for v in (b,a,z)) and 0 <= a < z
                          and not any(unread_ranges(b,a,z,ranges))):
                     missing_refs.append(ref)
+                elif state is not None and 'passage_id' in ref:
+                    from .inspection import passage_id_covers
+                    if not passage_id_covers(state, ref['passage_id'], ref['source_id'], entry['version'], b, a, z):
+                        missing_refs.append(ref)
             valid = valid and not missing_refs
             check['citation_status'] = 'delivered' if valid else 'not_delivered'
         if not valid:
@@ -292,10 +296,32 @@ def require_source_leads(state):
              'source_lead_decisions with concrete skip reasons in finish. A saved body is not an inspection.')
 
 
+def _normalize_check_annotations(check):
+    """Accept misplaced passage annotations as defaults for explicit evidence."""
+    if not isinstance(check, dict):
+        return check
+    check = dict(check)
+    fields = ('fact_ids', 'claim_id', 'evidence_role', 'independence_key')
+    defaults = {k: check[k] for k in fields if k in check}
+    if defaults:
+        from .coverage import annotation
+        annotation(defaults)  # Invalid annotation values still require correction.
+        for key in defaults:
+            check.pop(key)
+        if isinstance(check.get('evidence'), list):
+            # Per-passage values are more specific than check-level defaults.
+            check['evidence'] = [dict(defaults, **ref) if isinstance(ref, dict) else ref
+                                 for ref in check['evidence']]
+    return check
+
+
 def _validate_check(state, check, previous, updated):
     """Validate one update and its rename dependencies before changing the ledger."""
+    if isinstance(check, dict):
+        unknown = set(check)-{'question','status','source_ids','detail','evidence','citation_status','replaces'}
+        if unknown:
+            raise ValueError('Unknown fact check fields: ' + ', '.join(sorted(map(str, unknown))))
     if (not isinstance(check,dict)
-            or set(check)-{'question','status','source_ids','detail','evidence','citation_status','replaces'}
             or not {'question','status','source_ids','detail'} <= set(check)
             or check['status'] not in {'supported','planned','missing','conflicting'}
             or not isinstance(check['question'],str) or not check['question'].strip()
@@ -323,13 +349,18 @@ def _validate_check(state, check, previous, updated):
 def record_checks(state, checks, *, mark_support=False):
     """Keep valid fact updates even when a different update is malformed."""
     previous = {c['question']:c for c in state.data.get('fact_checks', [])}
-    accepted, rejected = [], []
+    accepted, rejected, selections = [], [], []
     if not isinstance(checks, list):
         rejected.append(dict(index=None, reason='fact_checks must be a list'))
     else:
         updated = {c['question'] for c in checks if isinstance(c, dict) and isinstance(c.get('question'), str)}
         for index, check in enumerate(checks):
             try:
+                check = _normalize_check_annotations(check)
+                # Selecting an inspected original does not depend on whether its
+                # question/status/rename can be committed to the fact ledger.
+                if isinstance(check, dict):
+                    selections.append(check)
                 _validate_check(state, check, previous, updated)
                 accepted.append(check)
             except (ValueError, TypeError, KeyError) as exc:
@@ -370,15 +401,29 @@ def record_checks(state, checks, *, mark_support=False):
         from .reading import unread_ranges
         marks = state.data.get('priority_passages', [])
         # Preserve short keys; hash the full long question to avoid truncation collisions.
-        refs = [dict(ref, fact_ids=[c['question'] if len(c['question']) <= 120
-                                   else 'question:' + digest(c['question'])],
-                     reason=ref.get('reason',c['question']))
-                for c in state.data['fact_checks']
-                for ref in c.get('evidence',[]) if isinstance(ref,dict)
-                and ref.get('source_id') in c['source_ids']
-                and (not all(type(ref.get(k)) is int for k in ('block','start','end')) or
-                     any(unread_ranges(ref['block'],ref['start'],ref['end'],[m for m in marks
-                         if m['source_id']==ref['source_id'] and m['version']==ref.get('version')])))]
+        refs = []
+        for check in state.data['fact_checks'] + selections:
+            evidence = check.get('evidence', [])
+            if not isinstance(evidence, list):
+                continue
+            question = check.get('question')
+            for ref in evidence:
+                if not isinstance(ref, dict):
+                    continue
+                ref = dict(ref)
+                sid = ref.get('source_id')
+                if isinstance(sid, str) and sid in state.data['sources']:
+                    ref.setdefault('version', state.data['sources'][sid].get('version'))
+                if isinstance(question, str) and question.strip():
+                    if 'fact_id' not in ref:
+                        ref.setdefault('fact_ids', [question if len(question) <= 120
+                                                   else 'question:' + digest(question)])
+                    ref.setdefault('reason', question)
+                if (not all(type(ref.get(k)) is int for k in ('block','start','end')) or
+                        any(unread_ranges(ref['block'],ref['start'],ref['end'],[m for m in marks
+                            if m['source_id']==sid and m['version']==ref.get('version')]))):
+                    if ref not in refs:
+                        refs.append(ref)
         if refs:
             state.data['evidence_feedback']['support_passages'] = record_passages(state, refs)
     return state.data['fact_checks']

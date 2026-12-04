@@ -1,7 +1,7 @@
 """Task-derived lexical topic retrieval over immutable original coordinates.
 
-No model, embedding, network, or case-specific entity list. Saved policies remain
-replayable; this policy is attached only when a new task has a positive entity cue.
+A catalogued person event supplies its own scope. Other tasks can supply a
+positive entity cue. Saved runs keep the plan recorded at creation.
 """
 import re
 from .budget import tokens, rank_blocks
