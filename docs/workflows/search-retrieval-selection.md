@@ -33,6 +33,12 @@ The evaluation CLI uses the same search profile. BM25 ranks passages within save
 located cached excerpts before the next research decision. The research agent
 decides which originals to mark and which sources need further reading.
 
+For a person Event selected from the workbench catalog, the Search Agent uses
+`entity_attribute_windows_v2` for its normal Builder handoff, including when
+the event title has no named counterparty. Both readers and all embedding
+settings use this policy. New scoped agent runs also freeze the source-context
+revision described below. The assembler can leave capacity unused.
+
 `retrieval: {}` or `{mode: topic}` selects the existing topic reader, including
 its lexical ranking. New workbench tasks inherit saved profile overrides.
 Runs saved before the reader setting existed resume with the topic reader.
@@ -229,6 +235,47 @@ All original files, versions, hashes, marks and omitted ranges remain intact.
 `selection.json` records marginal gains, new facts, and `retained`, `redundant` or
 `material_limit` decisions. Retained text always comes from original coordinates.
 
+### Context supplied to the Builder
+
+New scoped runs freeze `source_context_v2` alongside `entity_attribute_windows_v2`.
+After selecting the marked core, the assembler uses the remaining character
+budget for original text from sources that contributed to that core. It works
+from the frozen parse, event scope, source questions and marked locations.
+
+| Reading situation | What can enter the handoff |
+|---|---|
+| A short statement or passage | A whole section of up to 4,096 characters can enter when it contains a marked passage and a second topical cue. A section explicitly introduced by a marked summary can also qualify when its opening identifies the subject and matches the topic. For ordinary prose, at least half its text by character length must be marked or connected through its wording, reference or qualification. An incidental sentence can travel with the passage. |
+| An interview | A short, contiguous exchange or sequence of exchanges can be kept with its questions, replies and speaker labels. A marked summary immediately above a transcript can open it under the same subject check. In a longer interview the exchange containing the mark, or the opening exchange introduced by that summary, can qualify on its own. |
+| A gap in a longer account | Two consecutive marked ranges can enclose an explanation, response or condition in the same section. The gap may contain at most two intervening blocks and at most 1,200 characters including separators. The endpoints need a common subject term, question or reference. The intervening text needs a topical or connective cue, which may come through the adjoining paragraph inside the gap. |
+| Other relevant passages | The assembler still considers immediate neighbours and runs local BM25 with event facets and source-linked reading and fact questions. A distant passage needs both topical wording and a focal-person or event cue. These additions never become new anchors. |
+
+The recognizer uses source structure across sites. Section breaks, explicit
+changes of subject, table rows and saved exclusions limit expansion. HTML
+navigation and controls are handled during parsing. In flattened text, a
+standalone fields listing contact names, labelled phone numbers or email addresses can mark a boundary. A
+narrative mention of a contact, date, institution or publisher can remain.
+Layout lost in the original parse can leave some peripheral text in a short unit.
+
+The marked core is allocated first. Sentence completion, a needed referent or
+qualification, and a bounded gap between two core passages get first access to
+the remainder. Candidates share each priority level across questions. If a
+whole unit does not fit, a smaller eligible exchange or self-contained prose
+passage can still enter. A recognized question and answer are allocated together.
+Headers and separators count toward the ceiling, normally 90,000 characters.
+Unused space is allowed.
+
+Each addition records its source version, reason and original coordinates.
+Multi-block decisions record all member ranges. A bridge records both marked
+endpoints. The rendered sample records offsets and marks a discontinuity with
+an ellipsis. Additional text gives the Builder material to inspect. Only the
+delivered marked core counts toward the search agent's verified fact checks.
+
+Ordinary replay follows the frozen manifest, including `source_context_v1`
+and earlier core-only runs. To upgrade deliberately,
+`SearchController.reassemble(task_id, max_chars, expand_context=True)` saves
+a successor linked by `parent_complete_id`. A v1 successor inherits its frozen
+scope and exclusions.
+
 ## Read coverage and sentence boundaries
 
 For evidence-selected tasks (`entity_attribute_windows_v2`), `inspection.py`
@@ -243,8 +290,8 @@ in the same ordinary action. A partial mark leaves the remaining text pending;
 an exclusion covers only the unselected remainder of that shown excerpt. It
 cannot exclude an entire source. Old decisions never apply to a new version.
 
-Kept ranges come from validated marks, so there is no second saved/support status
-to maintain. Pending originals return under the same shared excerpt allowance,
+Verified ranges come from validated marks. Reading context added during assembly
+has its own coordinate record. Pending originals return under the same shared excerpt allowance,
 before new candidates. Search, read and finish wait for their decisions. Deferred
 actions are not counted as attempted searches or reads. Legacy document-selection
 tasks retain their source-level contract.

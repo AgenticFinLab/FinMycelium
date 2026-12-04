@@ -8,6 +8,13 @@ Path rejections retain their cumulative counts across unrelated actions. Existin
 
 If finalization is truncated or model/context budget is exhausted, emergency handoff uses only current validated presented marks, merging overlapping intervals and applying the existing material limit. It records unresolved and undecided originals, delivery issues, omissions, `handoff_mode: emergency` and `research_complete: false`. It uses existing terminal status names for runner compatibility. No automatic handoff on user pause or configuration failure. Integrity mismatch fails closed.
 
+The gain streak measures accepted progress in the current search. A search can
+exhaust its leads while delivering evidence for most of the event. An unresolved
+question is scoped to the sources inspected. Review the final fact checks and
+the passages actually delivered when deciding whether to use the handoff.
+Evidence references may include the displayed passage ID alongside the exact
+coordinates of a quote within it. Both locators must refer to the same original.
+
 Offline recovery of a stopped run (back up the directory first):
 
 ```sh

@@ -4,6 +4,7 @@ import json
 import socket
 
 import pytest
+from search_review_fixture import review_sources
 
 from finmy.generic import DataSample, UserQueryInput
 from finmy.search.agent import context_for, execute_action, run_agent
@@ -91,11 +92,19 @@ def test_promising_uncached_read_enters_handoff_as_original_not_discovery_summar
         candidate = next(s for s in context['sources'] if s['source_id'] == pending)
         if len(calls) == 1:
             assert not candidate['body_available'] and not candidate['reviewed']
-            return dict(action='read_source', source=pending, query='community approval',
-                        gap='Clarify her condition before committing support.')
+            return dict(action='read_source', source=pending, location={'block': 0},
+                        gap='Clarify her condition before committing support.',
+                        **review_sources(context, [cached, pending]))
         assert candidate['reviewed'] and candidate['body_available']
+        decisions = review_sources(context, [cached, pending])
+        question = 'What condition did Ada set before committing support?'
+        evidence = [mark for mark in decisions['priority_passages']
+                    if mark['source_id'] == pending and mark['block'] == 0]
         return dict(action='finish', source_ids=[cached, pending], gaps=[], reason='supported',
-                    person_evidence=dict(status='supported', detail='The interview reports her condition.'))
+                    fact_checks=[dict(question=question, status='supported', source_ids=[pending],
+                                      detail='Ada requested community approval.', evidence=evidence)],
+                    person_evidence=dict(status='supported', detail='The interview reports her condition.',
+                                         questions=[question]), **decisions)
     run_agent(state, SearchTools(state, fetcher=fetch,
               transport=lambda *a:pytest.fail('No extra search')), decide)
     assert state.data['status'] == 'finished'
@@ -143,7 +152,8 @@ def test_failed_lead_can_trace_an_original_with_existing_search_and_read_budgets
             assert context['remaining']['read_sources'] == 1
             return dict(action='read_source', source=original)
         return dict(action='finish', source_ids=[original], reason='supported',
-                    gaps=['The secondary page was inaccessible; the original interview was read.'])
+                    gaps=['The secondary page was inaccessible; the original interview was read.'],
+                    **review_sources(context, [original]))
     run_agent(state, SearchTools(state, transport=provider, fetcher=fetch), decide)
     assert state.data['usage'] == {'model':4, 'search':1}
     assert fetched == [secondary_url, original_url]

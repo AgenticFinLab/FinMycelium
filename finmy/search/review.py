@@ -187,6 +187,10 @@ def delivered_checks(checks, selected, *, state=None):
                          and all(type(v) is int for v in (b,a,z)) and 0 <= a < z
                          and not any(unread_ranges(b,a,z,ranges))):
                     missing_refs.append(ref)
+                elif state is not None and 'passage_id' in ref:
+                    from .inspection import passage_id_covers
+                    if not passage_id_covers(state, ref['passage_id'], ref['source_id'], entry['version'], b, a, z):
+                        missing_refs.append(ref)
             valid = valid and not missing_refs
             check['citation_status'] = 'delivered' if valid else 'not_delivered'
         if not valid:
@@ -411,8 +415,9 @@ def record_checks(state, checks, *, mark_support=False):
                 if isinstance(sid, str) and sid in state.data['sources']:
                     ref.setdefault('version', state.data['sources'][sid].get('version'))
                 if isinstance(question, str) and question.strip():
-                    ref.setdefault('fact_ids', [question if len(question) <= 120
-                                               else 'question:' + digest(question)])
+                    if 'fact_id' not in ref:
+                        ref.setdefault('fact_ids', [question if len(question) <= 120
+                                                   else 'question:' + digest(question)])
                     ref.setdefault('reason', question)
                 if (not all(type(ref.get(k)) is int for k in ('block','start','end')) or
                         any(unread_ranges(ref['block'],ref['start'],ref['end'],[m for m in marks

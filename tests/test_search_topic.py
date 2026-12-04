@@ -81,6 +81,44 @@ def test_new_plan_persisted_old_checkpoint_not_upgraded(tmp_path):
     assert 'retrieval_plan' not in SearchState(tmp_path,'t').data
 
 
+def test_person_event_without_named_counterparty_delivers_marked_originals(tmp_path):
+    from finmy.search.control import SearchController
+    from finmy.search.evidence import record_passages
+
+    task = dict(target_type='person', target_name='Ada Example',
+                query_text='Trace her public health disclosure.', key_words=['Ada Example'],
+                catalog=dict(kind='person_event', person_name='Ada Example',
+                             event_name='Health disclosure and treatment'))
+    controller = SearchController(tmp_path)
+    task_id = controller.create(task, {})
+    state = SearchState(tmp_path, task_id)
+    plan = state.data['retrieval_plan']
+    assert plan['policy'] == POLICY and plan['entities'] == []
+    assert plan['focal_people'] == ['Ada Example']
+
+    store = SourceStore(state)
+    sid = store.register('https://example.org/notice')
+    quote = 'Ada disclosed her diagnosis in a public statement.'
+    document = store.save_raw(sid, (quote + '\n\nThe office moved last year.').encode(), 'txt')
+    store.read(sid)
+    _, unmarked = prepare_complete_sources(state, [sid])
+    assert derive_input(state, unmarked)[0]['samples'] == []
+    mark = dict(source_id=sid, version=document['version'], block=0, start=0, end=len(quote))
+    assert record_passages(state, [mark])['accepted'] == 1
+    _, complete = prepare_complete_sources(state, [sid])
+    payload, selection = derive_input(state, complete)
+    assert selection['budget_policy'] == POLICY
+    assert quote in payload['samples'][0]['content']
+    assert 'office' not in payload['samples'][0]['content']
+
+    simple_id = controller.create(task, {}, mode='simple')
+    simple = controller.inspect(simple_id)
+    assert simple['mode'] == 'simple' and 'retrieval_plan' not in simple
+    independent = dict(task, target_name='Health disclosure', target_type='event')
+    independent.pop('catalog')
+    assert 'retrieval_plan' not in SearchState(tmp_path, 'general', task=independent).data
+
+
 def test_handoff_ranges_priority_and_legacy_replay(tmp_path):
     s=SearchState(tmp_path,'t',task=TASK);store=SourceStore(s)
     sid=store.register('https://example.org/notice')

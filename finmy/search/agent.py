@@ -191,9 +191,9 @@ Respect retry timing. Failed partial expansion preserves cached text.
 New text alone is not evidence gain. Repeated locations without new marks can suppress
 replays, not new locations or versions. Tool-returned text may still await presentation;
 an omitted preview is not an empty source. Keep useful originals or exclude shown remainders.
-In finalize return finish ONLY, explaining the constraint and retaining unresolved gaps.
-For no_reading_progress use low_gain or insufficient. No source/provider quotas,
-minimum evidence counts or spending targets.
+In finalize return finish ONLY. Use low_gain for exhausted leads; use insufficient when a
+central question lacks original support. Name the gap within the sources checked.
+No source/provider quotas, minimum evidence counts or spending targets.
 
 Use cached_evidence slots for current progress, task gaps and exploration/continuations.
 A new transcript host is not a new direction. Repeated facts lower priority; new conditions,
@@ -807,6 +807,12 @@ def run_agent(state, tools, model=None, *, max_steps=None):
         raise ValueError('max_steps must be positive')
     if state.data['status'] in {'finished','insufficient'}:
         return state.data
+    direction = state.config.research_direction
+    if direction.get('embedding', {}).get('provider') == 'ark':
+        from .semantic_memory import strict_embedding_issue
+        issue = strict_embedding_issue(direction)
+        if issue:
+            raise SearchConfigurationError(issue)
     model=model or LmbaseModel(state.config)
     steps=0
     if state.data['status'] == 'failed':

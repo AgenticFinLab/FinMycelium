@@ -4,6 +4,13 @@ import re
 
 from .budget import MIN_RELATIVE_SCORE, rank_blocks, tokens
 from .sources import pdf_blocks
+from .state import digest
+from .topic import POLICY
+
+
+def passage_id(source_id, version, span):
+    return 'p-' + digest(dict(source_id=source_id, version=version,
+                             **{k: span[k] for k in ('block', 'start', 'end')}))[:20]
 
 
 def unread_ranges(block, start, end, read_ranges):
@@ -58,7 +65,14 @@ def record_presented(state, candidates):
             ranges.append(row)
         # Tool-returned ranges and model-visible ranges have different lifecycles.
         # Persist compact intervals only after a successful model response.
-        shown = state.data['sources'][sid].setdefault('presented_ranges', [])
+        source = state.data['sources'][sid]
+        shown = source.setdefault('presented_ranges', [])
+        if state.data.get('retrieval_plan', {}).get('policy') != POLICY:
+            # The document reader has no passage review queue. Keep exact IDs for
+            # subquotes, including recoverable ranges from an earlier checkpoint.
+            if 'shown_passages' not in source:
+                source['shown_passages'] = {passage_id(sid, r['version'], r): r for r in shown}
+            source['shown_passages'][passage_id(sid, row['version'], row)] = row
         merged = []
         for span in sorted(shown + [row], key=lambda r:(r['version'], r['block'], r['start'])):
             if (merged and merged[-1]['version'] == span['version']

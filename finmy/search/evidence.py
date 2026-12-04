@@ -61,11 +61,8 @@ def source_pool(state, proposed, exclusions=None):
     return retained, review
 
 
-def sentence_bounds(block, start, end):
-    """Expand clipped prose to closed sentences; keep tables and unfinished tails."""
-    text = block['text']
-    if (start == 0 and end == len(text)) or block.get('table') or block.get('cells') or '|' in text:
-        return start, end
+def closed_sentences(text):
+    """Yield original offsets for complete prose sentences."""
     left = 0
     for match in re.finditer(r'''\n[ \t]*\n|(?:[。！？]+|[.!?]+(?=["'”’»）)\]」』]*(?:\s|$)))["'”’»）)\]」』]*''', text):
         if match.group().isspace():
@@ -77,13 +74,22 @@ def sentence_bounds(block, start, end):
                               text[:match.start()+1], re.I)):
             continue
         right = match.end()
+        yield left, right
+        left = right
+        while left < len(text) and text[left].isspace():
+            left += 1
+
+
+def sentence_bounds(block, start, end):
+    """Expand clipped prose to closed sentences; keep tables and unfinished tails."""
+    text = block['text']
+    if (start == 0 and end == len(text)) or block.get('table') or block.get('cells') or '|' in text:
+        return start, end
+    for left, right in closed_sentences(text):
         if left < start < right and text[left:start].strip():
             start = left
         if left < end < right:
             end = right
-        left = right
-        while left < len(text) and text[left].isspace():
-            left += 1
     return start, end
 
 
@@ -97,7 +103,7 @@ def validate_passage(state, item, *, versions=None, align=False):
         if 'fact_ids' in item and (not isinstance(item['fact_ids'],list) or fact_id not in item['fact_ids']):
             raise ValueError('fact_id conflicts with fact_ids; use fact_ids: ["fact-key"]')
         item.setdefault('fact_ids',[fact_id])
-    unknown = set(item)-{'source_id','version','block','start','end','reason','fact_ids','claim_id','evidence_role','independence_key'}
+    unknown = set(item)-{'source_id','version','block','start','end','passage_id','reason','fact_ids','claim_id','evidence_role','independence_key'}
     if unknown:
         raise ValueError('Unknown priority passage fields: ' + ', '.join(sorted(map(str,unknown))))
     sid = item.get('source_id')
@@ -116,6 +122,11 @@ def validate_passage(state, item, *, versions=None, align=False):
     ranges = [r for r in entry.get('read_ranges',[]) if r['version']==version and r['block']==block]
     if any(unread_ranges(block,start,end,ranges)):
         raise UninspectedPassage('Priority passage was not inspected in this version')
+    if 'passage_id' in item:
+        from .inspection import passage_id_covers
+        if not passage_id_covers(state, item['passage_id'], sid, version, block, start, end):
+            raise ValueError('passage_id must identify a shown passage covering these coordinates; '
+                             'copy the matching ID or submit the inspected coordinates alone')
     if align:
         left, right = sentence_bounds(doc['blocks'][block],start,end)
         if not any(unread_ranges(block,left,start,ranges)):

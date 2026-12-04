@@ -1,16 +1,22 @@
 """Task-local semantic access; SearchState remains the authoritative memory.
 
 Cache is derived, content-addressed, and isolated by model/preprocessing ID.
-No network or LLM calls, no automatic fact merging, no evidence presentation.
+Ark is an optional network encoder. Vector matches supply review candidates.
 """
 import hashlib
 from copy import deepcopy
+from importlib.util import find_spec
 import json
+import os
+from pathlib import Path
 import time
 from .vector_store.base import VectorRecord
 from .retrievers.base import RetrievalRecord
+from .errors import SearchConfigurationError
+from .embedding import ARK_MODEL, ARK_DIMENSIONS
 
-DEFAULT = dict(enabled=False, model_path='models/Qwen3-Embedding-8B', device='cuda',
+DEFAULT = dict(enabled=False, provider='local_qwen', model=ARK_MODEL, dimensions=ARK_DIMENSIONS,
+               model_path='models/Qwen3-Embedding-8B', device='cuda',
                dtype='float16', batch_size=4, max_length=2048, memory=True,
                novelty=True, directions=True, comparison_threshold=.78,
                on_error='lexical')
@@ -23,6 +29,12 @@ FIELDS = ('source_id','version','block','start','end')
 def validate_options(opts):
     if not isinstance(opts,dict) or set(opts)-set(DEFAULT):
         raise ValueError('Invalid research_direction.embedding options')
+    if opts.get('provider', DEFAULT['provider']) not in ('local_qwen', 'ark'):
+        raise ValueError('embedding.provider must be local_qwen or ark')
+    if 'model' in opts and opts['model'] != ARK_MODEL:
+        raise ValueError('Supported Ark embedding model: ' + ARK_MODEL)
+    if 'dimensions' in opts and (type(opts['dimensions']) is not int or opts['dimensions'] not in (1024, 2048)):
+        raise ValueError('Ark embedding dimensions must be 1024 or 2048')
     for k in ('enabled','memory','novelty','directions'):
         if k in opts and type(opts[k]) is not bool: raise ValueError('embedding.'+k+' must be boolean')
     for k in ('model_path','device'):
@@ -41,11 +53,53 @@ def options(state):
     return {**DEFAULT, **getattr(state.config,'research_direction',{}).get('embedding',{})}
 
 
+def _embedding_requested(direction):
+    return (direction.get('enabled') and direction.get('version') == 'v2'
+            and direction.get('embedding', {}).get('enabled', False))
+
+
 def enabled(state, feature=None):
     rd=getattr(state.config,'research_direction',{})
     o=options(state)
-    return bool(rd.get('enabled') and rd.get('version')=='v2' and o['enabled'] and
+    return bool(_embedding_requested(rd) and
                 (feature is None or o[feature]) and not getattr(state,'_semantic_disabled',False))
+
+
+def strict_embedding_issue(direction, *, check_device=False, env_file=None):
+    """Check prerequisites locally, including an optional workbench .env file."""
+    embedding = {**DEFAULT, **direction.get('embedding', {})}
+    if not _embedding_requested(direction) or embedding['on_error'] != 'raise':
+        return None
+    if embedding['provider'] == 'ark':
+        key = os.environ.get('ARK_API_KEY')
+        if key is None and env_file and Path(env_file).is_file():
+            from dotenv import dotenv_values
+            key = dotenv_values(env_file).get('ARK_API_KEY')
+        if not (key or '').strip():
+            return '严格语义检索暂不可启动，请配置 ARK_API_KEY 后调用方舟向量模型。'
+        return None
+    folder = Path(embedding['model_path']).expanduser()
+    issues = []
+    if not (folder / 'config.json').is_file() or not any(
+        p.is_file() for pattern in ('*.safetensors', 'pytorch_model*.bin') for p in folder.rglob(pattern)
+    ):
+        issues.append(f'模型目录 {folder} 缺少配置或权重')
+    packages = ('torch', 'transformers', 'sentence_transformers', 'numpy')
+    missing = [name.replace('_', '-') for name in packages if find_spec(name) is None]
+    if missing:
+        issues.append('缺少依赖 ' + '、'.join(missing))
+    if check_device and not issues and embedding['device'].startswith('cuda'):
+        try:
+            import torch
+            device = torch.device(embedding['device'])
+            available = torch.cuda.is_available() and (device.index is None or device.index < torch.cuda.device_count())
+        except (ImportError, OSError, RuntimeError, ValueError):
+            available = False
+        if not available:
+            issues.append(f"设备 {embedding['device']} 不可用")
+    if issues:
+        return '严格语义检索暂不可启动，' + '，'.join(issues) + '。可先保存任务。'
+    return None
 
 
 class SemanticSession:
@@ -69,12 +123,21 @@ class SemanticSession:
         missing={k:t for k,t in zip(keys,texts) if known[k] is None}
         self.hits+=sum(known[k] is not None for k in keys); self.misses+=len(missing)
         if missing:
-            values=(self.provider.embed_documents(list(missing.values())) if instruction is None else
-                    self.provider.embed_queries(list(missing.values()),instruction=instruction))
-            if len(values)!=len(missing): raise ValueError('Embedding output count mismatch')
-            self.cache.upsert([VectorRecord(k,v) for k,v in zip(missing,values)])
-            known.update({k:self.cache.get(k) for k in missing})
-            self.cache.persist()
+            keys_to_encode = list(missing)
+            size = getattr(self.provider, 'request_batch_size', len(missing))
+            try:
+                for start in range(0, len(keys_to_encode), size):
+                    batch = keys_to_encode[start:start + size]
+                    inputs = [missing[k] for k in batch]
+                    values = (self.provider.embed_documents(inputs) if instruction is None else
+                              self.provider.embed_queries(inputs, instruction=instruction))
+                    if len(values) != len(batch):
+                        raise ValueError('Embedding output count mismatch')
+                    self.cache.upsert([VectorRecord(k, v) for k, v in zip(batch, values)])
+                    known.update({k: self.cache.get(k) for k in batch})
+            finally:
+                # A later request can fail after earlier vectors have been paid for.
+                self.cache.persist()
         return [known[k] for k in keys]
 
     def rank_many(self, records, queries, *, instruction=None, top_k=8):
@@ -91,24 +154,34 @@ class SemanticSession:
 
 def session(state):
     if not hasattr(state,'_semantic_session'):
-        from .embedding.local import LocalQwenEmbedding
         from .vector_store.numpy_store import NumPyVectorStore
         o=options(state)
-        provider=LocalQwenEmbedding(**{k:o[k] for k in ('model_path','device','dtype','batch_size','max_length')})
+        if o['provider'] == 'ark':
+            if not state.config.allow_network:
+                raise SearchConfigurationError('Enable external calls for this task before using Ark embedding.')
+            from .embedding.ark import ArkEmbedding
+            provider = ArkEmbedding(dimensions=o['dimensions'], timeout=state.config.timeout, trace=state.trace)
+            settings = dict(provider='ark', model=ARK_MODEL)
+        else:
+            from .embedding.local import LocalQwenEmbedding
+            settings = {k:o[k] for k in ('device','dtype','batch_size','max_length')}
+            provider = LocalQwenEmbedding(model_path=o['model_path'], **settings)
         path=state.run_dir/'semantic_memory'/ (provider.model_id.split(':')[-1]+'.npz')
         state._semantic_session=SemanticSession(provider,NumPyVectorStore(provider.model_id,provider.dimension,path))
-        state.trace(dict(action='embedding_session',model_id=provider.model_id,dimension=provider.dimension,
-                         device=o['device'],dtype=o['dtype'],max_length=o['max_length'],batch_size=o['batch_size']))
+        state.trace(dict(action='embedding_session',model_id=provider.model_id,dimension=provider.dimension,**settings))
     return state._semantic_session
 
 
 def handle_error(state, exc):
     # Explicit degradation: never silently label a lexical run as dense.
-    state.data['semantic_memory_status']={'mode':'lexical_fallback','error':type(exc).__name__,
+    strict = options(state)['on_error'] == 'raise'
+    state.data['semantic_memory_status']={'mode':'failed' if strict else 'lexical_fallback','error':type(exc).__name__,
                                           'detail':str(exc)[:300]}
     state.trace(dict(action='embedding_failed',**state.data['semantic_memory_status']))
     state.save()
-    if options(state)['on_error']=='raise':
+    if strict:
+        if isinstance(exc, SearchConfigurationError):
+            raise exc
         raise RuntimeError('Semantic memory failed: '+str(exc)) from exc
     state._semantic_disabled=True
 

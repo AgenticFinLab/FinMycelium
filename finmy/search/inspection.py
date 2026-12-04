@@ -6,16 +6,10 @@ explicitly shown ranges. Cached/read ranges alone never enter this ledger.
 """
 import json
 
-from .reading import unread_ranges, record_presented
+from .reading import passage_id, unread_ranges, record_presented
 from .sources import SourceStore
-from .state import digest
 
 LOCATION = ('source_id', 'version', 'block', 'start', 'end')
-
-
-def passage_id(source_id, version, span):
-    return 'p-' + digest(dict(source_id=source_id, version=version,
-                             **{k: span[k] for k in ('block', 'start', 'end')}))[:20]
 
 
 def context_passages(context):
@@ -84,6 +78,22 @@ def accept_presentation(state, context):
                                         **{k: r[k] for k in LOCATION}) for r in rows]))
         state.save()
     return new_chars
+
+
+def passage_id_covers(state, key, sid, version, block, start, end):
+    from .topic import POLICY
+    if not isinstance(key, str):
+        return False
+    source = state.data['sources'][sid]
+    row = state.data.get('passage_reviews', {}).get(key) or source.get('shown_passages', {}).get(key)
+    if row is not None:
+        return (row.get('source_id', sid) == sid and row['version'] == version and row['block'] == block
+                and row['start'] <= start < end <= row['end'])
+    if 'shown_passages' in source or state.data.get('retrieval_plan', {}).get('policy') == POLICY:
+        return False
+    # Earlier document-selection checkpoints retained only merged presentation ranges.
+    return any(r['version'] == version and r['block'] == block and r['start'] <= start < end <= r['end']
+               and passage_id(sid, version, r) == key for r in source.get('presented_ranges', []))
 
 
 def excluded_ranges(state, source_id, version):

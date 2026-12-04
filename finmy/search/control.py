@@ -47,9 +47,7 @@ class SearchController:
         config=SearchConfig(**config) if isinstance(config,dict) else config
         task_id=uuid.uuid4().hex
         with task_lock(self.root,task_id):
-            state=SearchState(self.root,task_id,task=task,config=config)
-            state.data['mode']=mode
-            state.save()
+            SearchState(self.root, task_id, task=task, config=config, mode=mode)
         self._sync_records(task_id)
         return task_id
 
@@ -109,7 +107,7 @@ class SearchController:
             state.save()
         self._sync_records(task_id)
 
-    def reassemble(self, task_id, max_chars):
+    def reassemble(self, task_id, max_chars, *, expand_context=False):
         from .handoff import assemble, assemble_sources
         from .budget import BUDGET_POLICY
         with task_lock(self.root,task_id):
@@ -117,8 +115,13 @@ class SearchController:
             previous_revision = state.data.get('handoff_revision')
             old=json.loads((state.run_dir/'selection.json').read_text())
             complete_path=state.run_dir/'complete_material.json'
+            if expand_context and (old.get('mode') != 'sources' or not complete_path.exists()):
+                raise ValueError('Reassembling with source context requires a frozen v2 source manifest')
             if old.get('mode') == 'sources' and complete_path.exists():
                 complete = json.loads(complete_path.read_text())
+                if expand_context:
+                    from .handoff_context import revised_manifest
+                    complete = revised_manifest(state, complete)
                 # A budget change must retain the scoped task's evidence-selection rules.
                 policy = (complete.get('retrieval_plan') or {}).get('policy', BUDGET_POLICY)
                 payload = assemble_sources(state, old['source_ids'], complete_manifest=complete,
@@ -153,6 +156,12 @@ class SearchController:
             # Starting/resuming is explicit; no API is triggered by page rendering.
             if not self.dependencies and not state['config']['allow_network']:
                 raise ValueError('Enable external calls in task configuration before starting')
+            if state.get('mode', 'agent') == 'agent':
+                from .semantic_memory import strict_embedding_issue
+                issue = strict_embedding_issue(state['config'].get('research_direction', {}), check_device=True,
+                                               env_file=self.env_file)
+                if issue:
+                    raise SearchConfigurationError(issue)
             if not self.dependencies:
                 if state.get('mode','agent') == 'agent' and not state['config']['lm_name']:
                     raise ValueError('请先配置独立的搜索侧模型')

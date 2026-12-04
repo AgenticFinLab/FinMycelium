@@ -21,6 +21,7 @@ max_download_bytes: 20000000
 max_model_context_chars: 180000  # Conservative character guard, not a model token guarantee.
 # Select {mode: topic} to use the topic reader explicitly.
 retrieval: {mode: bm25}
+memory_mode: tiered
 # Independently switch off either research policy for paired evaluation.
 # v1 reproduces the preceding joint scheme. v2 flags support independent ablations.
 research_direction:
@@ -33,6 +34,7 @@ research_direction:
   question_driven: true  # separate durable gaps from tool intents; credit material task gain
   embedding:
     enabled: true
+    provider: local_qwen  # Select ark for hosted Doubao text vectors using ARK_API_KEY.
     model_path: models/Qwen3-Embedding-8B
     device: cuda
     dtype: float16

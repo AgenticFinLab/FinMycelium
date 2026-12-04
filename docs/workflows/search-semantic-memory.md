@@ -1,8 +1,27 @@
-# Semantic memory (increment after substantive gain)
+# Semantic memory in search
 
-The existing `EmbeddingProvider`, `VectorStore`, and `Retriever` contracts now have local Qwen3/Sentence Transformers, exact NumPy cosine, and DenseRetriever implementations. There are no downloads at runtime, no extra LLM calls, no new read/search limits, and no change to evidence selection, original coordinates or finalization. Install `requirements-embedding.txt` in the existing environment with a compatible CUDA PyTorch build. Default model path is relative to the process working directory (run from the repo root). Choose the GPU via `CUDA_VISIBLE_DEVICES`. FP16, batch size 4 and 2048 token truncation are initial defaults, not measured hardware capacity. The local model must already exist.
+Search can use semantic vectors to retrieve prior research memories, associate research directions and compare candidate facts. BM25 locates cached source passages. The search agent selects original evidence for the Builder.
 
-## Preflight / historical diagnostic
+The repository profile uses local Qwen3. Set `research_direction.embedding.enabled` to `false` to work with lexical search alone. Runs saved before the provider setting existed use local Qwen3 when embedding is enabled.
+
+**Local Qwen3** uses `provider: local_qwen`. Install `requirements-embedding.txt` in the existing environment with a compatible PyTorch build and make the model weights available at `model_path`. Paths are relative to the process working directory. The repository profile uses CUDA, FP16, batch size 4 and a 2048-token input limit.
+
+**Volcengine Ark** uses `provider: ark`. Enable the model on the Beijing Ark account and configure `ARK_API_KEY`. From the workbench choose **语义向量比较 → 火山方舟**. For the Python or evaluation profile use the following override.
+
+```yaml
+research_direction:
+  embedding:
+    enabled: true
+    provider: ark
+    model: doubao-embedding-vision-251215
+    dimensions: 2048
+```
+
+Ark accepts pure text at `/api/v3/embeddings/multimodal`. Each independent text gets one dense vector. The provider uses separate corpus and query instructions for retrieval. Supported dimensions are 2048 (default) and 1024. Model, dimensions and preprocessing identify the cache. Resume reuses saved vectors, including completed requests before a later failure. A saved task or settings preview makes no request. Ark usage is tracked separately from agent calls and provider searches in the trace and exported summary. [Ark embedding API](https://console.volcengine.com/ark/region%3Acn-beijing/docs/multimodal-vectorization-api)
+
+The model catalogue and retirement notice checked on 2026-12-03 list `251215` for new integrations. `250615` is restricted to existing customers, and the earlier text models have stopped accepting new deployments. The published price for text input is CNY 0.70 per million tokens. [Model catalogue](https://console.volcengine.com/ark/region%3Acn-beijing/docs/model-list) · [Deprecation notice](https://docs.volcengine.com/docs/ark/model-deprecation-notice?lang=zh) · [Pricing](https://console.volcengine.com/ark/region%3Acn-beijing/docs/model-pricing)
+
+## Local Qwen3 diagnostic
 
 ```bash
 python -m finmy.search.embedding_probe
@@ -13,7 +32,7 @@ The second command compares claims at the requested call to *earlier* accepted g
 
 ## Retrieval and storage
 
-A single lazily initialized session per SearchState reuses one provider. Vectors are normalized float32 in the store, exact cosine retrieval over current records. Cached vectors are keyed by model/preprocessing identity, encoding role/instruction and content; an immutable namespace includes small config/tokenizer hashes and shard metadata (size/mtime, not full shard checksums). Cache is saved atomically under the run directory, uses no pickle and is rebuildable. Stale record vectors cannot enter a current index. Query and document embeddings use different instructions/cache keys. Disable any feature independently via the nested `research_direction.embedding` options `memory`, `novelty`, `directions`; disable all with `enabled: false`. `on_error: lexical` traces degradation and disables embedding for this invocation; `raise` propagates an error (use preflight for strict evaluation). Do not mix fallback results into a dense experiment without recording the failure.
+A single lazily initialized session per SearchState reuses one provider. Vectors are normalized float32 in the store, exact cosine retrieval over current records. Cached vectors are keyed by model/preprocessing identity, encoding role/instruction and content. The local Qwen3 namespace includes config/tokenizer hashes and shard size/modification times. The Ark namespace records the service, region, pinned model version, text instruction version and dimension. Cache is saved atomically under the run directory, uses no pickle and is rebuildable. Stale record vectors cannot enter a current index. Query and document embeddings use different instructions/cache keys. Disable any feature independently via the nested `research_direction.embedding` options `memory`, `novelty`, `directions`; disable all with `enabled: false`. `on_error: lexical` traces degradation and disables embedding for this invocation; `raise` propagates an error (use preflight for strict evaluation). Do not mix fallback results into a dense experiment without recording the failure.
 
 The existing lexical/direct memory retriever gets a dense candidate list, fused by its existing rank fusion. Gain recall accepts `G-000011-002` (individual proposition) or the existing `G-000011` (entire call ledger). Normal hot-memory projection remains bounded; semantic comparisons are added after evidence presentation selection using the same global context ceiling. Direction association requires high similarity plus lexical anchors and no disjoint explicit years, only when no existing explicit/lexical direction was selected. It does not merge facts, questions, sources, or path identity.
 
@@ -31,4 +50,4 @@ Compare using the ordinary `information_gain` field; no extra model call, no new
 
 ## Validation
 
-Run `python -m pytest -q tests/test_search_semantic_memory.py tests/test_search_substantive_gain.py` and the existing search integration tests. Tests use injected deterministic embeddings and test the controller, persistence, and interfaces, not Qwen quality. The historical 11/68 gain pair is an evaluation example; no event-specific facts or evaluation answers are used in runtime. For paired experiments keep the existing model/budgets constant: embedding off vs all on; independently turn off novelty, memory, and directions if an effect is observed. Inspect `embedding_session`, `embedding_retrieval`, `embedding_failed`, `semantic_direction_association`, and `substantive_progress` traces. Compare actual original evidence coverage and model calls; verify cached query/record counts and latency. The comparison threshold .78 and conservative direction threshold .85 are provisional and require local calibration.
+Run `python -m pytest -q tests/test_search_semantic_memory.py tests/test_search_ark_embedding.py tests/test_search_substantive_gain.py` and the existing search integration tests. The offline tests cover the controller, retrieval, Ark request and response formats, interrupted requests and cache reuse. The historical 11/68 gain pair is an evaluation example; no event-specific facts or evaluation answers are used in runtime. For paired experiments keep the existing model/budgets constant: embedding off vs all on; independently turn off novelty, memory, and directions if an effect is observed. Inspect `embedding_session`, `embedding_retrieval`, `embedding_failed`, `semantic_direction_association`, and `substantive_progress` traces. Compare actual original evidence coverage and model calls; verify cached query/record counts and latency. The repository profile uses 0.65 as the trigger for the agent to compare candidate facts. The library fallback uses 0.78. Similarity scores depend on the encoder. Inspect the same decisions and original passages before interpreting an Ark score against the local Qwen3 baseline.

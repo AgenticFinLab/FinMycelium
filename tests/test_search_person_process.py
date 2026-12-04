@@ -13,6 +13,7 @@ from finmy.search.sources import SourceStore
 from finmy.search.state import SearchConfig, SearchState
 from finmy.search.tools import SearchTools
 from dataset_fixture import fixture_dataset
+from search_review_fixture import review_sources, save_unscoped_run
 
 
 @pytest.fixture(autouse=True)
@@ -61,6 +62,7 @@ def test_catalog_automatically_carries_person_goal_without_changing_scope(tmp_pa
 def test_short_query_read_keeps_qualifications_even_without_lexical_match(tmp_path):
     config = SearchConfig(max_read_chars=1000, retrieval={'mode': 'topic'})
     state = SearchState(tmp_path, 'case', task=task(), config=config)
+    save_unscoped_run(state)
     text = 'She agreed to fund the schools.\n\nThe promise depended on local consent.\n\nNo precise day was reported.'
     sid, doc = source(state, 'interview', text, partial=True)
     original = {p.name:p.read_bytes() for p in (state.root/'sources'/sid/doc['version']).iterdir()}
@@ -144,6 +146,7 @@ def test_handoff_queries_use_only_successful_reads_of_retained_versions(tmp_path
 
 def test_actual_read_question_recovers_action_and_keeps_event_fact_and_provenance(tmp_path):
     state = SearchState(tmp_path, 'case', task=task(), config=SearchConfig(max_read_chars=600))
+    save_unscoped_run(state)
     paragraphs = ['Cedar education grant was announced.', 'The grant would fund school buildings.']
     paragraphs += ['Routine accounting inventory. ' * 120 + str(i) for i in range(3)]
     action = 'She requested local consultation before authorizing disbursement.'
@@ -183,7 +186,8 @@ def test_final_call_retains_useful_context_with_unattempted_gap_and_no_extra_cal
         assert c['finalization_reason'] == 'model_call_budget'
         return dict(action='finish', source_ids=[sid], reason='supported',
                     gaps=['Not attempted: who initiated the personal discussion.'],
-                    reason_detail='Model-call limit reached; grant announcement is supported, personal discussions remain unknown.')
+                    reason_detail='Model-call limit reached; grant announcement is supported, personal discussions remain unknown.',
+                    **review_sources(c, [sid]))
     run_agent(state, SearchTools(state), decide)
     assert state.data['usage'] == {'model':1, 'search':0} and state.data['status'] == 'finished'
     assert 'limit' in state.data['stop_detail']

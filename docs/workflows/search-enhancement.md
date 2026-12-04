@@ -168,6 +168,7 @@ span handoffs and explicit programmatic source lists retain their existing seman
 | `finmy/search/evidence.py` | Account for inspected sources and exclusions; validate passage priorities against saved originals |
 | `finmy/search/protocol.py` | Search model output settings and single-action JSON decoding |
 | `finmy/search/handoff.py` | Complete manifest, source provenance and existing Builder contract |
+| `finmy/search/handoff_context.py`, `finmy/search/handoff_units.py` | Allocate remaining characters to original context, complete short passages and bounded gaps between marked passages |
 | `finmy/search/budget.py` | Deterministic whole-block allocation with source quotas and priority passages; no model or network calls |
 | `finmy/search/assembly_windows.py` | Replay compatibility for saved window-policy manifests |
 | `finmy/search/control.py`, `pipeline.py`, `__main__.py` | Lifecycle, writer locks, Python and CLI entry points |
@@ -175,10 +176,15 @@ span handoffs and explicit programmatic source lists retain their existing seman
 | `finmy/runner/search_pipeline_runner.py` | Opt-in enhanced search alongside the original simple chain |
 | `configs/search.yml` | Search-only defaults, independent of Builder configuration |
 
-New tasks with an identified research entity save a scoped plan. The agent marks
-inspected original passages, and the program selects among them within the
-90,000-character limit. It checks question support against the ranges actually
-delivered. The workbench keeps the plan's selection policy when the budget changes.
+Every new agent search for a person Event uses `entity_attribute_windows_v2`.
+The catalog supplies the person and event scope, including events with no named
+counterparty. Other searches can acquire a scoped plan from an identified research
+entity. The agent marks inspected original passages. New scoped runs first select
+that core and spend the remaining portion of the same 90,000-character budget on
+complete short statements or exchanges, explanations between related marked passages,
+and nearby or question-matched passages from frozen sources. Only
+delivered core ranges count towards verified question support. The workbench
+keeps the saved revision when the budget changes.
 See [Passage retrieval and evidence selection](search-retrieval-selection.md).
 
 Tasks without a scoped plan use `evidence_priority_windows_v3`. This policy ranks
@@ -372,7 +378,8 @@ The handoff panel describes the recorded material allocation, and **设置 →
 接口与工作区** includes Ark, TokenHub, Baidu, Bocha and Exa configuration presence without displaying
 keys. Workbench simple mode runs fixed queries through the common providers and
 readers and delivers selected original spans. In enhanced mode, tasks with a scoped
-plan deliver marked passages. Tasks without a scoped plan use whole-block allocation
+plan deliver the marked core and any source context selected under their saved revision.
+Tasks without a scoped plan use whole-block allocation
 within the handoff budget.
 Material adoption into an event's review list is explicit
 and does not automatically approve evidence or launch a Builder. After confirming

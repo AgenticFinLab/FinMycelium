@@ -11,6 +11,7 @@ from finmy.search.sources import SourceStore, pdf_blocks, parse_document
 from finmy.search.metadata import publication_metadata
 from finmy.search.handoff import assemble_sources, prepare_complete_sources, derive_input
 from finmy.search.control import SearchController
+from finmy.search.evidence import record_passages
 from finmy.search.agent import context_for
 from finmy.person_epg.input import freeze_search_input
 from finmy.person_epg.event.records import evidence_samples, ground_quote, seed_facts
@@ -24,7 +25,7 @@ def offline(monkeypatch):
     monkeypatch.setattr(socket.socket, 'connect_ex', blocked)
 
 
-def state_and_source(tmp_path, text, *, discoveries=(), task=None):
+def state_and_source(tmp_path, text, *, discoveries=(), task=None, mark=False):
     task = task or dict(target_type='event', target_name='Aster acquisition',
                         query_text='Aster acquisition approval and closing')
     state = SearchState(tmp_path, 'case', task=task)
@@ -34,6 +35,9 @@ def state_and_source(tmp_path, text, *, discoveries=(), task=None):
         store.register('https://example.org/report', title='Official report', discovery=d)
     doc = store.save_raw(sid, text.encode(), 'txt')
     store.read(sid)
+    if mark:
+        assert record_passages(state, [dict(source_id=sid, version=doc['version'], block=0,
+                                            start=0, end=len(doc['blocks'][0]['text']))])['accepted'] == 1
     return state, store, sid, doc
 
 
@@ -143,7 +147,7 @@ def test_published_dates_reach_person_builder_and_stay_frozen(tmp_path):
                 research_scope=event['scope'], scope_confirmation=dict(scope_sha256=digest(event['scope'])),
                 catalog=dict(kind='person_event', **{k:event[k] for k in (
                     'person_id','person_name','storyline_id','storyline_name','event_id','event_name')}))
-    state, store, sid, _ = state_and_source(tmp_path, 'Aster approval was announced.', task=task,
+    state, store, sid, _ = state_and_source(tmp_path, 'Aster approval was announced.', task=task, mark=True,
         discoveries=[dict(provider='exa', published_at='2011-03-18T00:00:00Z')])
     assert context_for(state)['sources'][0]['published_at'] == '2011-03-18'
     payload = assemble_sources(state, [sid])
@@ -189,7 +193,7 @@ def test_csv_uses_the_same_frozen_publication_date(tmp_path):
     task = dict(target_type='event', target_name='Aster acquisition', query_text='Aster approval',
                 catalog=dict(root=str(dataset), kind='person_event'))
     root = dataset/'output/workbench/search'
-    state, store, sid, _ = state_and_source(root, 'Aster approval.', task=task,
+    state, store, sid, _ = state_and_source(root, 'Aster approval.', task=task, mark=True,
         discoveries=[dict(provider='exa', published_at='2011-03-18T10:00:00Z')])
     assemble_sources(state, [sid])
     store.register('https://example.org/report', discovery=dict(provider='baidu', published_at='2013-01-01'))

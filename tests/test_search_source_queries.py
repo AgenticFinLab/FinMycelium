@@ -3,6 +3,7 @@ from copy import deepcopy
 import socket
 
 import pytest
+from search_review_fixture import save_unscoped_run
 
 from finmy.generic import DataSample, UserQueryInput
 from finmy.search import budget
@@ -27,6 +28,7 @@ def setup(tmp_path, **task_options):
               research_scope=dict(include='The commitment and implementation',exclude='Astronomy'))
     task.update(task_options)
     state=SearchState(tmp_path,'case',task=task,config=SearchConfig(max_read_chars=4000))
+    save_unscoped_run(state)
     return state,SourceStore(state),SearchTools(state)
 
 

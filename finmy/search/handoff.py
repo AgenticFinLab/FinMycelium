@@ -197,6 +197,9 @@ def prepare_complete_sources(state, source_ids, *, gaps=None, reason='', version
     if state.data.get('retrieval_plan'):
         record['retrieval_plan'] = state.data['retrieval_plan']
         record['budget_policy'] = state.data['retrieval_plan']['policy']
+    if state.data.get('handoff_context_revision') and record['budget_policy'] == 'entity_attribute_windows_v2':
+        from .handoff_context import frozen_settings
+        record['context_selection'] = frozen_settings(state, record)
     record['complete_id'] = digest(record)
     return materialize_complete(state, record), record
 
@@ -227,6 +230,10 @@ def derive_input(state, complete, *, max_chars=None, budget_policy='balanced', a
     queries = complete.get('retrieval_queries', [query['query_text'], ' '.join(query.get('key_words', []))])
     policy = allocation_policy or complete.get('budget_policy', LEGACY_POLICY)
     payload, allocation = shared_input(state, complete, limit, queries, policy=policy)
+    verified_selection = allocation['selected']
+    if policy == 'entity_attribute_windows_v2' and 'context_selection' in complete:
+        from .handoff_context import expand
+        payload, allocation = expand(state, complete, payload, allocation, limit)
     entries = {e['source_id']: e for e in complete['selected']}
     selected = [dict(e, source_status=entries[e['source_id']]['source_status'],
                      **({'metadata':entries[e['source_id']]['metadata']} if 'metadata' in entries[e['source_id']] else {}))
@@ -263,7 +270,7 @@ def derive_input(state, complete, *, max_chars=None, budget_policy='balanced', a
         record['additional_sources'] = source_records(state, complete, selected)
     if complete.get('evidence_policy') in {'located_delivery_v1','located_support_v2','question_flow_v3'}:
         from .review import delivered_checks, delivered_person_evidence, check_gaps
-        record['fact_checks'],record['delivery_issues'] = delivered_checks(complete.get('fact_checks',[]),selected,state=state)
+        record['fact_checks'],record['delivery_issues'] = delivered_checks(complete.get('fact_checks',[]),verified_selection,state=state)
         if complete.get('evidence_policy') == 'question_flow_v3':
             record['gaps'] = check_gaps(record['fact_checks'],record['gaps'])
         if record['delivery_issues']:

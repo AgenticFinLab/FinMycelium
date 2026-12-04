@@ -4,6 +4,7 @@ import json
 import socket
 
 import pytest
+from search_review_fixture import save_unscoped_run
 
 from finmy.generic import DataSample, UserQueryInput
 from finmy.search.agent import SYSTEM_PROMPT, context_for, execute_action, run_agent
@@ -100,6 +101,7 @@ def test_priority_requires_contiguous_inspected_support_and_current_version(tmp_
 
 def test_priorities_preserve_original_action_context_under_budget(tmp_path):
     state,store,_=setup(tmp_path,max_read_chars=100000)
+    save_unscoped_run(state)
     paragraphs=['Education program operations. '*100+str(i) for i in range(12)]
     paragraphs += ['The interviewer asked about her participation.',
                    'She declined the invitation pending written consent.',
@@ -191,6 +193,7 @@ def test_interrupted_response_usage_is_recorded_once(tmp_path):
 
 def test_context_bound_and_no_unread_text_leakage(tmp_path):
     state,store,_=setup(tmp_path,max_model_context_chars=20000,max_read_chars=100)
+    save_unscoped_run(state)
     for i in range(10):
         sid,doc=saved(store,str(i),'She accepted the invitation. '*20+' UNREAD_TAIL_MARKER')
         store.read(sid)

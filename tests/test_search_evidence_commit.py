@@ -29,6 +29,60 @@ def check(sid, ref, **extra):
                 source_ids=[sid], detail='Ada required local consent.', evidence=[ref], **extra)
 
 
+@pytest.mark.parametrize('located', [True, False])
+def test_fact_check_can_keep_a_subquote_by_its_shown_passage_id(tmp_path, located):
+    from finmy.search.evidence import validate_passage
+    from finmy.search.inspection import passage_id
+    state, tools = setup(tmp_path)
+    if not located:
+        state.data.pop('retrieval_plan', None)
+    text = 'Ada required local consent. Funding followed.'
+    sid, doc = saved(tools, 'notice', text)
+    split = text.index('Funding')
+    spans = [dict(block=0, start=a, end=b, text=text[a:b]) for a, b in ((0, split), (split, len(text)))]
+    version = doc['version']
+    for i, span in enumerate(spans):
+        accept_presentation(state, dict(cached_evidence=[dict(source_id=sid, version=version, spans=[span])]))
+        if i == 0 and not located:
+            state.data['sources'][sid].pop('shown_passages')  # A pre-ID checkpoint before the second read.
+    assert len(state.data['sources'][sid]['presented_ranges']) == 1
+    state.save()
+    state = SearchState(tmp_path, 'case')
+    ref = dict(source_id=sid, version=version, block=0, start=4, end=split-2,
+               fact_id='consent', passage_id=passage_id(sid, version, spans[0]))
+    with pytest.raises(ValueError, match='passage_id'):
+        validate_passage(state, dict(ref, passage_id=passage_id(sid, version, spans[1])))
+    combined_id = passage_id(sid, version, dict(block=0, start=0, end=len(text)))
+    with pytest.raises(ValueError, match='passage_id'):
+        validate_passage(state, dict(ref, passage_id=combined_id))
+    commit_evidence(state, dict(fact_checks=[check(sid, ref)]))
+    assert state.data['evidence_feedback']['support_passages'] == {'accepted': 1, 'rejected': []}
+    assert state.data['priority_passages'][0]['fact_ids'] == ['consent']
+    if not located:
+        assert not pending_passages(state)
+    _, complete = prepare_complete_sources(state, [sid])
+    payload, selection = derive_input(state, complete)
+    assert text[ref['start']:ref['end']] in payload['samples'][0]['content']
+    assert selection['fact_checks'][0]['citation_status'] == 'delivered'
+
+
+def test_wrong_passage_id_cannot_confirm_even_a_delivered_interval(tmp_path):
+    from finmy.search.evidence import validate_passage
+    from finmy.search.review import delivered_checks
+    state, tools = setup(tmp_path)
+    sid, doc, key, ref = shown(tools, 'Ada required local consent before funding Orion.')
+    _, _, foreign, _ = shown(tools, 'Other interview with a similar fact.', 'other')
+    ref.update(passage_id=foreign)
+    with pytest.raises(ValueError, match='passage_id'):
+        validate_passage(state, ref)
+    entry = dict(source_id=sid, version=doc['version'], ranges=[ref])
+    checks, issues = delivered_checks([check(sid, ref)], [entry], state=state)
+    assert checks[0]['citation_status'] == 'not_delivered' and len(issues) == 1
+    ref.update(passage_id=key, version='stale')
+    with pytest.raises(ValueError, match='version'):
+        validate_passage(state, ref)
+
+
 @pytest.mark.parametrize('annotations', [
     dict(claim_id='orion-consent', evidence_role='personal'),
     dict(fact_ids=['consent']),
