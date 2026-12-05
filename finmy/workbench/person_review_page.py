@@ -7,14 +7,20 @@ from zipfile import ZipFile, ZIP_DEFLATED
 import streamlit as st
 
 from finmy.dataset import dataset_root
+from finmy.search.state import digest
 from finmy.workbench.build_tasks import BuildController
 from finmy.workbench.graph_collection import collect_package, parse_review, reviewed_artifacts, template_for_binding
-from finmy.workbench.review_package import read_package
+from finmy.workbench.review_package import make_package, read_package
+from finmy.workbench.review_record import check_recommendation, owner_decision
+from finmy.workbench.review_revision import saved_recommendation
 from finmy.workbench.review_selection import return_for_revision
 from finmy.workbench.workflow import navigate
 
 
-def _review_bundle(artifacts):
+def _review_bundle(artifacts, selection=None):
+    if selection is not None:
+        _, files = make_package(selection['catalog'], selection, artifacts)
+        return _zip(files)
     files = {name: artifacts[key] for key, name in [('epg', 'epg.json'), ('gantt', 'gantt.html'), ('input', 'input.json')]}
     files['review.md'] = template_for_binding(artifacts['binding']).encode()
     return _zip(files)
@@ -40,21 +46,42 @@ def _package_panel(root, item):
         for name in files:
             st.download_button(name, files[name], name, key='review-file-'+version+name, on_click='ignore')
     with st.expander('负责人审核'):
+        prepared = saved_recommendation(catalog, item)
+        if prepared is not None:
+            st.caption('Codex 已完成此版本的审核，可直接查看报告并作决定。')
         saved = st.file_uploader('上传已填写的 review.md', type=['md'], key='shared-review-'+version)
-        if saved is None:
+        raw = saved.getvalue() if saved is not None else prepared
+        if raw is None:
             return
-        raw = saved.getvalue()
         if len(raw) > 2*1024*1024:
             raise ValueError('审核记录过大')
         meta = parse_review(raw)
         if any(meta[k] != v for k, v in item['binding'].items()):
             raise ValueError('审核记录对应另一版本，请核对构建与哈希')
-        if meta['decision'] not in {'accepted', 'needs_revision'}:
-            raise ValueError('请填写 accepted 或 needs_revision，并记录内容与证据审核意见')
-        accept = meta['decision'] == 'accepted'
-        approved = st.checkbox('我已逐项核对本事件的内容、证据与审核结论', key='shared-confirm-'+version)
+        outcome = meta['decision']
+        key = version + '-' + digest(raw)
+        if outcome == 'pending':
+            check_recommendation(raw, item['binding'])
+            label = '建议收录' if meta['recommendation'] == 'accept' else '建议退修'
+            st.write(f"审核建议 · {label}")
+            with st.expander('查看审核记录'):
+                st.text(raw.decode('utf-8-sig'))
+            outcome = st.radio('负责人决定', ['accepted', 'needs_revision'], index=None, horizontal=True,
+                               format_func=lambda value: '收录' if value == 'accepted' else '退修',
+                               key='owner-outcome-'+key)
+            if outcome is None:
+                return
+        elif meta.get('recommendation') in {'accept', 'needs_revision'}:
+            raise ValueError('Codex 的报告须保留 decision: pending，由负责人选择正式结论')
+        elif outcome not in {'accepted', 'needs_revision'}:
+            raise ValueError('请填写有效的审核建议或负责人结论')
+        accept = outcome == 'accepted'
+        approved = (meta['decision'] == 'pending' or
+                    st.checkbox('我已逐项核对本事件的内容、证据与审核结论', key='shared-confirm-'+key+outcome))
         if st.button('正式收录' if accept else '退回此事件修订', disabled=not approved,
-                     key='shared-decision-'+version, type='primary'):
+                     key='shared-decision-'+key+outcome, type='primary'):
+            if meta['decision'] == 'pending':
+                raw = owner_decision(raw, item['binding'], outcome)
             action = collect_package if accept else return_for_revision
             action(catalog, item, raw, confirmed=True)
             st.session_state['notice'] = '本事件已正式收录' if accept else '本事件已退回修订'
@@ -85,9 +112,9 @@ def person_review_panel(store, item):
         artifacts = reviewed_artifacts(row)
         if artifacts['binding'] != binding or Path(row['body']['catalog']['root']).resolve() != Path(root).resolve():
             raise ValueError('本机产物与送审版本不符，请到「数据集 → 人物事件」核对版本。')
-        st.download_button('下载审核包', _review_bundle(artifacts), task_id+'-review.zip',
+        st.download_button('下载审核包', _review_bundle(artifacts, item), task_id+'-review.zip',
                            mime='application/zip', on_click='ignore')
-        st.caption('压缩包内含事件图、Gantt、固定输入和 review.md 模板。完成内容审核后，在构建任务中提交审核记录。')
+        st.caption('压缩包内含事件图、Gantt、生效输入、原生检查和审核模板。完成后在构建任务中上传 review.md。')
     except (ValueError, OSError, KeyError) as exc:
         st.warning(str(exc))
     if st.button('打开送审构建'):

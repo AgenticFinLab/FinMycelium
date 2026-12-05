@@ -9,6 +9,7 @@ from finmy.search.summary import atomic_text, directory_lock
 from .graph_collection import FIELDS, _registry_text, graph_collection, parse_review, registry, reviewed_artifacts
 from .records import pick, save
 from .review_package import selection_path as _path, make_package, store_package, version_directory
+from .review_record import decision_record
 
 IDENTITY = ('person_id', 'storyline_id', 'event_id')
 
@@ -90,6 +91,11 @@ def nominate_batch(controller, choices):
                         binding=binding, material_sha256=row['body']['input_hash'], selected_at=now(),
                         handoff_revision=row['body'].get('provenance', {}).get('handoff_revision'))
             version, files = make_package(catalog, item, artifacts)
+            if _path(catalog).with_suffix('').is_dir() and not version_directory(catalog, version).exists():
+                # A template upgrade must preserve the identity of an earlier submission or return.
+                legacy_version, legacy_files = make_package(catalog, item, artifacts, format_version=1)
+                if version_directory(catalog, legacy_version).exists():
+                    version, files = legacy_version, legacy_files
             item['package_version'] = version
             if decision_path(catalog, version).exists():
                 raise ValueError('这一版本已退回修订，请选择修订后的版本')
@@ -153,7 +159,7 @@ def return_for_revision(catalog, item, review_bytes, *, confirmed=False):
     from .review_package import read_package
     if not confirmed:
         raise ValueError('请确认退回修订')
-    meta = parse_review(review_bytes)
+    meta = decision_record(review_bytes, selected=item)
     if meta['decision'] != 'needs_revision' or any(meta[k] != v for k, v in item['binding'].items()):
         raise ValueError('退修意见须绑定当前版本，并填写 decision: needs_revision')
     read_package(catalog, item)

@@ -3,38 +3,14 @@ import csv
 import io
 import json
 from pathlib import Path
-import re
-
-import yaml
 
 from finmy.dataset import DatasetCatalog, accepted_artifact_paths, catalog_event_directory, within
 from finmy.search.state import digest
 from finmy.search.summary import atomic_text, directory_lock
 from .catalog_actions import folder_files, replace_folder, action_record, save_action
+from .review_record import FIELDS, decision_record, parse_review, template_for_binding
 
 FILES = ('epg.json', 'gantt.html', 'review.md')
-FIELDS = ('event_id', 'build_task_id', 'graph_sha256', 'input_sha256', 'gantt_sha256')
-
-
-def parse_review(raw):
-    text = raw.decode('utf-8-sig') if isinstance(raw, bytes) else raw
-    match = re.match(r'\A---\s*\n(.*?)\n---\s*\n(.*)\Z', text, re.S)
-    if not match:
-        raise ValueError('review.md 需要模板中的 YAML 元信息及审核正文')
-    try:
-        node = yaml.compose(match[1])
-        if not isinstance(node, yaml.MappingNode): raise ValueError()
-        keys = [k.value for k, _ in node.value]
-        if len(keys) != len(set(keys)): raise ValueError()
-        meta = yaml.load(match[1], Loader=yaml.BaseLoader)
-    except (yaml.YAMLError, ValueError) as exc:
-        raise ValueError('审核元信息格式无效或字段重复') from exc
-    if not all(isinstance(meta.get(k), str) and meta[k].strip() for k in (*FIELDS, 'reviewer', 'reviewed_at', 'decision')):
-        raise ValueError('请填写审核人、时间、结论及完整版本绑定')
-    if not all(re.fullmatch(r'[a-f0-9]{64}', meta[k]) for k in ('graph_sha256', 'input_sha256', 'gantt_sha256')):
-        raise ValueError('审核哈希无效')
-    if not match[2].strip(): raise ValueError('请保留内容与证据审核结论，不能只提供元信息')
-    return meta
 
 
 def registry(catalog):
@@ -138,7 +114,8 @@ def reviewed_artifacts(row):
             or digest(payload) != state['input_sha256'] or digest(html) != render.get('html_sha256')
             or report.get('graph_sha256') != state['graph_sha256']
             or report.get('input_sha256') != state['input_sha256']
-            or report.get('summary', {}).get('errors') != 0):
+            or report.get('summary', {}).get('errors') != 0
+            or report.get('result_status', 'draft') != 'draft' or report.get('unresolved_tasks')):
         raise ValueError('图、输入、检查或 Gantt 的版本不一致或存在结构错误')
     _identity(body['catalog'], json.loads(graph))
     return dict(epg=graph, gantt=html, input=payload, checks=checks, **extra, binding=dict(event_id=row['event_id'], build_task_id=row['id'],
@@ -149,17 +126,10 @@ def review_template(row):
     return template_for_binding(reviewed_artifacts(row)['binding'])
 
 
-def template_for_binding(binding):
-    meta = dict({key: binding[key] for key in FIELDS}, decision='pending', reviewer='', reviewed_at='')
-    return '---\n'+yaml.safe_dump(meta, sort_keys=False)+'---\n\n# Content and evidence review\n\n'+\
-        'Review subject attribution, actions, time and phases, relationships, and supporting evidence.\n'+\
-        'Record findings, remaining uncertainties and the acceptance conclusion here.\n'
-
-
 def collect_graph(controller, task_id, review_bytes, *, confirmed=False):
     from .build_tasks import worker_lock
     if not confirmed: raise ValueError('请确认审核结论后收录')
-    meta = parse_review(review_bytes)
+    meta = decision_record(review_bytes)
     if meta['decision'] != 'accepted': raise ValueError('审核结论尚未通过')
     with worker_lock(controller.root, task_id, blocking=False):
         row = controller.inspect(task_id)
@@ -174,7 +144,7 @@ def collect_package(catalog, item, review_bytes, *, confirmed=False):
     from .review_package import read_package
     if not confirmed:
         raise ValueError('请确认审核结论后收录')
-    meta = parse_review(review_bytes)
+    meta = decision_record(review_bytes, selected=item)
     if meta['decision'] != 'accepted':
         raise ValueError('审核结论尚未通过')
     files = read_package(catalog, item)
@@ -208,8 +178,12 @@ def _collect_checked(catalog, items, review_bytes, meta, *, expected=None):
             raise ValueError('目录身份或路径已变化，请先核对')
         if entry['status'] == 'accepted' or any(entry[k] for k in accepted_artifact_paths(catalog)):
             raise ValueError('主表已有成果登记，请先核对或撤回')
-        receipt = action_record(catalog, 'epg', 'collected', files, reviewer=meta['reviewer'])
+        delegated = meta.get('executed_by') == 'supervisor-codex'
+        receipt = action_record(catalog, 'epg', 'collected', files, reviewer=meta.get('decided_by', meta['reviewer']),
+                                action_id=meta['collection_id'] if delegated else None)
         receipt['build_task_id'] = meta['build_task_id']
+        if delegated:
+            receipt.update({k: meta[k] for k in ('executed_by', 'authorization', 'package_version', 'recommendation_sha256')})
         entry.update(status='accepted', **accepted_artifact_paths(catalog))
         with replace_folder(parent/'epg', files), retire_selection(catalog):
             try:

@@ -8,6 +8,7 @@ from .graph_collection import graph_collection
 from .records import find_build_record
 from .review_package import IDENTITY, read_package, selection_path, version_directory
 from .review_selection import selected_review
+from .review_revision import recommendation_path, saved_recommendation
 
 
 def delivery_files(root, items):
@@ -45,6 +46,9 @@ def delivery_files(root, items):
         folder = version_directory(catalog, item['package_version'])
         for name, raw in read_package(catalog, item).items():
             include(folder/name, raw)
+        if item.get('recommendation_sha256'):
+            include(recommendation_path(catalog, item['package_version'], item['recommendation_sha256']),
+                    saved_recommendation(catalog, item))
         # Serialize the validated snapshot, independent of later edits to the pointer.
         include(pointer, (json.dumps(item, ensure_ascii=False, sort_keys=True, indent=2)+'\n').encode())
         build_record(item['binding']['build_task_id'], catalog, item['material_sha256'])
