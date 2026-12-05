@@ -38,16 +38,41 @@ def test_cited_answer_wins_same_labels_without_another_call(tmp_path,monkeypatch
     assert state.data['status']=='finished' and state.data['usage']=={'model':1,'search':0}
     assert len(calls)==1
     body=json.loads((state.run_dir/'builder_input.json').read_text())['samples'][0]['content']
-    assert answer in body and question not in body
+    assert question in body and answer in body
     selection=json.loads((state.run_dir/'selection.json').read_text())
+    source, = selection['selected']
+    checked, = selection['fact_checks']
+    assert checked['citation_status'] == 'delivered'
+    assert checked['evidence'] == [dict(source_id=sid, version=source['version'], block=1, start=0, end=len(answer))]
+    answer_range, = [r for r in source['sample_ranges'] if r['block'] == 1]
+    assert (answer_range['start'], answer_range['end']) == (0, len(answer))
+    assert body[answer_range['sample_start']:answer_range['sample_end']] == answer
     assert not selection['delivery_issues']
     assert state.data['fact_checks']==selection['fact_checks']
     assert state.data['person_evidence']==selection['person_evidence']
     assert state.data['person_evidence']['detail']==fact['detail']
     assert tools.sources.document(sid)==doc
 
-    # Previously frozen manifests keep their original selection behavior.
     frozen=json.loads((state.run_dir/'complete_material.json').read_text())
+    assert frozen['coverage_policy'] == 'semantic_coverage_v1'
+    # When both marked originals cannot fit, keep the cited answer.
+    limited, report = derive_input(state, frozen, max_chars=len(body) - 1)
+    limited_body = limited['samples'][0]['content']
+    assert answer in limited_body and question not in limited_body
+    assert not report['delivery_issues']
+
+    # Before semantic coverage, same-label originals used the marginal selector.
+    frozen.pop('coverage_policy')
+    frozen.pop('substantive_gains')
+    frozen.pop('complete_id')
+    frozen['complete_id'] = digest(frozen)
+    prior, report = derive_input(state, frozen)
+    prior_body = prior['samples'][0]['content']
+    assert answer in prior_body and question not in prior_body
+    assert not report['delivery_issues']
+
+    # The earlier delivery policy selected the question and reported the missing answer.
+    frozen.pop('context_selection')
     frozen['evidence_policy']='located_delivery_v1'
     frozen.pop('complete_id');frozen['complete_id']=digest(frozen)
     old,report=derive_input(state,frozen)
