@@ -81,9 +81,13 @@ def test_material_confirmation_rejects_exclusion_stale_revision_and_manual_chang
 def draft(setup):
     root, store, _, _ = setup
     catalog = DatasetCatalog(root).select('PERSON-EVENT-TEST', 'PERSON-TEST')
+    return make_draft(root, store, catalog, 'PBUILD-offline')
+
+
+def make_draft(root, store, catalog, bid):
     fixture = Path(__file__).parent/'fixtures/person_event'
-    replacements = {'DEMO-PERSON-0001': 'PERSON-TEST', 'DEMO-STORYLINE-01': 'STORY-TEST',
-                    'DEMO-EVENT-01': 'PERSON-EVENT-TEST'}
+    replacements = {'DEMO-PERSON-0001': catalog['person_id'], 'DEMO-STORYLINE-01': catalog['storyline_id'],
+                    'DEMO-EVENT-01': catalog['event_id']}
     def read(name):
         text = (fixture/name).read_text()
         for old, new in replacements.items(): text = text.replace(old, new)
@@ -93,7 +97,6 @@ def draft(setup):
     from finmy.person_epg.event.validation import check_graph
     from finmy.person_epg.rendering import save_gantt
     from finmy.workbench.store import now
-    bid = 'PBUILD-offline'
     directory = root/'output/builds'/bid
     out = directory/'attempts/0001'; out.mkdir(parents=True)
     gbytes, pbytes = json_bytes(graph), json_bytes(payload)

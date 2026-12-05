@@ -1,0 +1,16 @@
+# Python dependencies for the team workbench. Install CPU torch and add the sibling
+# lmbase source as shown in ENVIRONMENT.md for hosted Search and Build.
+streamlit==1.51.0
+pandas==2.2.3
+plotly==6.6.0
+numpy==2.2.6
+python-dotenv==1.0.1
+openai==2.8.1
+httpx[socks]==0.28.1
+requests==2.32.5
+beautifulsoup4==4.14.2
+trafilatura==2.3.1
+PyPDF2==3.0.1
+PyYAML
+jsonschema
+openpyxl

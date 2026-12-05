@@ -1,1 +1,2 @@
 include description.txt requirements.txt
+include requirements-workbench.txt

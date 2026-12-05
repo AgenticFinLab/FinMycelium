@@ -12,8 +12,17 @@ def get_long_description():
 
 
 def get_requirements():
-    with open("requirements.txt") as f:
-        return f.read().splitlines()
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent
+    requirements = []
+    for line in (root / "requirements.txt").read_text().splitlines():
+        if line.startswith("-r "):
+            included = (root / line[3:].strip()).read_text().splitlines()
+            requirements.extend(item for item in included if item and not item.startswith("#"))
+        elif line and not line.startswith("#"):
+            requirements.append(line)
+    return requirements
 
 
 def get_version():
