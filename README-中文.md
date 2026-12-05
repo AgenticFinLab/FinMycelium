@@ -60,6 +60,8 @@ https://github.com/user-attachments/assets/edd7d0f4-4c0f-4429-96b3-9a8846e2c270
 
 ## 快速开始
 
+参与人物事件构建的成员可从本机工作台配置服务、连接 GitHub 并批量送审。[环境配置与工作台启动](ENVIRONMENT.md)
+
 ### 前置要求
 - Python 3.11+
 - LLM 服务的 API 密钥（OpenAI、DeepSeek 等）
@@ -69,7 +71,7 @@ https://github.com/user-attachments/assets/edd7d0f4-4c0f-4429-96b3-9a8846e2c270
 git clone https://github.com/AgenticFinLab/FinMycelium.git
 cd FinMycelium
 pip install -r requirements.txt
-cp .env.example .env
+test -f .env || cp .env.example .env
 ```
 
 编辑 `.env` 文件，填入您的 API 密钥和配置设置。

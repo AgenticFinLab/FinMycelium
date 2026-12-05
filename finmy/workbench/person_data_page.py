@@ -14,7 +14,7 @@ from finmy.workbench.catalog_actions import search_collection
 from finmy.workbench.dataset_page import catalog_searches
 from finmy.workbench.graph_collection import graph_collection, reviewed_artifacts
 from finmy.workbench.person_build_page import person_build_form
-from finmy.workbench.review_selection import select_for_review, selected_review, withdraw_selection
+from finmy.workbench.review_selection import revision_feedback, select_for_review, selected_review, withdraw_selection
 from finmy.workbench.ui import empty, local_timestamp
 from finmy.workbench.workflow import SEARCH_STATUS, navigate
 
@@ -151,7 +151,7 @@ def _graph_section(store, ref, rows, material, accepted):
         header = versions[task_id]
         st.caption(f"输入 {header['input_hash'][:12]} · 图 {binding['graph_sha256'][:12]} · "
                    f"交接版本 {header['handoff_revision'] or '未记录'}")
-        if selected and selected['binding'] == binding:
+        if selected and selected['binding'] == binding and selected.get('package_version'):
             st.caption('可在任务中心的「待处理」领取这一版。')
         else:
             key = 'select-review-'+digest([binding, selected])
@@ -179,6 +179,8 @@ def _show_person(store, catalog, person):
     plan = within(catalog.root / 'person-epg', person['research_plan'])
     rows = catalog.events(pid)
     stories = {r['storyline_id']: r['storyline_name'] for r in rows}
+    if st.button('批量送审', icon=':material/outbox:'):
+        navigate('任务', **{'ui-task-view': '批量送审', 'batch-person': pid})
     st.caption(f"{pid} · {len(stories)} 条 storyline · {len(rows)} 个 event")
     if person.get('coverage'):
         st.write(person['coverage'])
@@ -211,6 +213,8 @@ def _show_person(store, catalog, person):
         graph_fallback = _build_label(build[0]) if build else '待构建'
         if _drafts(build):
             graph_fallback = LABELS['completed']
+        if row['status'] == 'needs_revision':
+            graph_fallback = '需修订'
         try:
             if selected_review(ref):
                 graph_fallback = '已选稿，待内容审核'
@@ -251,6 +255,11 @@ def _show_person(store, catalog, person):
         st.warning(material_error)
     material = search_collection(ref) if current['检索材料'] == '已收录' else None
     _material_section(store, ref, material, search, scope)
+    if current['事件图'] == '需修订':
+        with st.expander('负责人退修意见', expanded=True):
+            for meta, raw in revision_feedback(ref):
+                st.download_button(meta['reviewed_at']+' · '+meta['build_task_id'], raw, 'review.md',
+                                   key='feedback-'+digest(raw), on_click='ignore')
     if graph_error:
         st.warning(graph_error)
     else:

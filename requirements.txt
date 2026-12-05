@@ -1,17 +1,7 @@
-streamlit==1.51.0
+-r requirements-workbench.txt
 streamlit-option-menu==0.4.0
 streamlit_input_box==0.0.3
-openai==2.8.1
-python-dotenv==1.0.1
 loguru==0.7.3
-pandas==2.2.3
-plotly==6.6.0
-numpy==2.2.6
-requests==2.32.5
-httpx==0.28.1
-beautifulsoup4==4.14.2
-trafilatura==2.3.1
-PyPDF2==3.0.1
 spacy==3.8.11
 langgraph
 pydantic==2.12.5
@@ -27,5 +17,3 @@ fastapi==0.110.2
 uvicorn==0.29.0
 llama-index==0.14.10
 llama-index-llms-openai-like==0.5.3
-httpx[socks]
-openpyxl

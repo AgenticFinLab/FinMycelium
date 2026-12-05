@@ -381,9 +381,11 @@ class BuildController:
                 directory = Path(body.get('artifact_directory') or task_path(self.root, task_id))
                 directory.mkdir(parents=True, exist_ok=True)
                 with (directory / "worker.log").open("ab") as log:
+                    from finmy.local_environment import build_environment
                     worker = subprocess.Popen([sys.executable, "-m", "finmy.workbench.build_tasks",
                         "--root", str(self.store.root), "--task", task_id], cwd=ROOT,
-                        stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+                        stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
+                        env=build_environment(ROOT/'.env'))
                 body["pid"] = worker.pid
                 self.save(task_id, "queued", body)
             except Exception as exc:

@@ -26,6 +26,7 @@ FinMycelium maintains these lightweight records for Git review and collaboration
 - events/<event_id>/: workbench edits/history, source and graph indexes, and review decisions.
 - `collections/`: material/graph collection and withdrawal receipts; bodies stay in output/.
 - `review/<person_id>/<storyline_id>/<event_id>.json`: the draft currently selected for content review.
+- `review/`: one selected draft per event, versioned evidence, graph, checks and review template.
 - plans/<task_id>.json: historical task plans, explicitly separate from executed tasks.
 
 These are generated records, not graph acceptance or commands to start a task.
@@ -35,7 +36,7 @@ are collected into event-epg/ or person-epg/ after review.
 
 SQLite, source bodies, raw responses, checkpoints and logs remain under ignored
 output/. These records support inspection and provenance, not complete runtime
-restoration without the original workspace. No Git commit or push is automatic.
+restoration without the original workspace. Use Tasks → 批量送审 to push only the selected materials on a review branch and open a PR.
 """
 
 SEARCH_KEYS = ('providers', 'max_results', 'max_search_requests', 'max_read_sources',

@@ -124,9 +124,13 @@ def reviewed_artifacts(row):
     html = within(root, render['output']).read_bytes()
     report = json.loads(checks)
     original = json.loads(payload)
+    extra = {}
     if state.get('original_input_sha256'):
-        from finmy.person_epg.event.supplement_record import read_artifact
-        original = read_artifact(root, 'base-input', state['original_input_sha256'])
+        base = within(root, 'supplement/base-input.json').read_bytes()
+        if digest(base) != state['original_input_sha256']:
+            raise ValueError('追加前的冻结输入与版本绑定不一致')
+        extra['base_input'] = base
+        original = json.loads(base)
         if state['supplement']['files']['effective-input'] != state['input_sha256']:
             raise ValueError('最终输入与追加材料绑定不一致')
     if (digest(original) != body['input_hash']
@@ -137,7 +141,7 @@ def reviewed_artifacts(row):
             or report.get('summary', {}).get('errors') != 0):
         raise ValueError('图、输入、检查或 Gantt 的版本不一致或存在结构错误')
     _identity(body['catalog'], json.loads(graph))
-    return dict(epg=graph, gantt=html, input=payload, binding=dict(event_id=row['event_id'], build_task_id=row['id'],
+    return dict(epg=graph, gantt=html, input=payload, checks=checks, **extra, binding=dict(event_id=row['event_id'], build_task_id=row['id'],
                 graph_sha256=digest(graph), input_sha256=digest(payload), gantt_sha256=digest(html)))
 
 
@@ -146,7 +150,7 @@ def review_template(row):
 
 
 def template_for_binding(binding):
-    meta = dict(binding, decision='pending', reviewer='', reviewed_at='')
+    meta = dict({key: binding[key] for key in FIELDS}, decision='pending', reviewer='', reviewed_at='')
     return '---\n'+yaml.safe_dump(meta, sort_keys=False)+'---\n\n# Content and evidence review\n\n'+\
         'Review subject attribution, actions, time and phases, relationships, and supporting evidence.\n'+\
         'Record findings, remaining uncertainties and the acceptance conclusion here.\n'
@@ -154,7 +158,6 @@ def template_for_binding(binding):
 
 def collect_graph(controller, task_id, review_bytes, *, confirmed=False):
     from .build_tasks import worker_lock
-    from .review_selection import retire_selection, selected_review
     if not confirmed: raise ValueError('请确认审核结论后收录')
     meta = parse_review(review_bytes)
     if meta['decision'] != 'accepted': raise ValueError('审核结论尚未通过')
@@ -164,39 +167,58 @@ def collect_graph(controller, task_id, review_bytes, *, confirmed=False):
         root = Path(body['artifact_directory'])
         with directory_lock(root):
             items = reviewed_artifacts(row)
-            if any(meta[k] != v for k, v in items['binding'].items()):
-                raise ValueError('审核对应另一构建任务、图、输入或 Gantt，请重新检查')
-            files = {'epg.json': items['epg'], 'gantt.html': items['gantt'], 'review.md': review_bytes}
-            table = registry(catalog)[0]
-            parent = catalog_event_directory(catalog)
-            parent.mkdir(parents=True, exist_ok=True)
-            with directory_lock(table.parent), directory_lock(parent):
-                old = folder_files(parent/'epg', FILES)
-                if old:
-                    existing = graph_collection(catalog)
-                    if existing['files'] == files: return existing['review']
-                    raise ValueError('事件已收录其他版本；请明确撤回后再收录')
-                nominated = selected_review(catalog)
-                if nominated and nominated['binding'] != items['binding']:
-                    raise ValueError('当前送审的是另一版本，请在「数据集 → 人物事件」更换或撤回送审')
-                path, original, fields, rows, entry = registry(catalog)
-                # Re-resolve identity and destination; catalog edits cannot redirect a saved task.
-                selected = DatasetCatalog(catalog['root']).select(catalog['event_id'], catalog.get('person_id'))
-                if catalog_event_directory(selected) != parent:
-                    raise ValueError('目录身份或路径已变化，请先核对')
-                if entry['status'] == 'accepted' or any(entry[k] for k in accepted_artifact_paths(catalog)):
-                    raise ValueError('主表已有成果登记，请先核对或撤回')
-                receipt = action_record(catalog, 'epg', 'collected', files, reviewer=meta['reviewer'])
-                receipt['build_task_id'] = task_id
-                entry.update(status='accepted', **accepted_artifact_paths(catalog))
-                with replace_folder(parent/'epg', files), retire_selection(catalog):
-                    try:
-                        atomic_text(path, _registry_text(fields, rows))
-                        save_action(catalog, receipt, files)
-                    except Exception:
-                        path.write_bytes(original)
-                        raise
-                return receipt
+            return _collect_checked(catalog, items, review_bytes, meta)
+
+
+def collect_package(catalog, item, review_bytes, *, confirmed=False):
+    from .review_package import read_package
+    if not confirmed:
+        raise ValueError('请确认审核结论后收录')
+    meta = parse_review(review_bytes)
+    if meta['decision'] != 'accepted':
+        raise ValueError('审核结论尚未通过')
+    files = read_package(catalog, item)
+    items = dict(epg=files['epg.json'], gantt=files['gantt.html'], binding=item['binding'])
+    return _collect_checked(catalog, items, review_bytes, meta, expected=item)
+
+
+def _collect_checked(catalog, items, review_bytes, meta, *, expected=None):
+    from .review_selection import retire_selection, selected_review
+    if any(meta[k] != v for k, v in items['binding'].items()):
+        raise ValueError('审核对应另一构建任务、图、输入或 Gantt，请重新检查')
+    files = {'epg.json': items['epg'], 'gantt.html': items['gantt'], 'review.md': review_bytes}
+    table = registry(catalog)[0]
+    parent = catalog_event_directory(catalog)
+    parent.mkdir(parents=True, exist_ok=True)
+    with directory_lock(table.parent), directory_lock(parent):
+        old = folder_files(parent/'epg', FILES)
+        if old:
+            existing = graph_collection(catalog)
+            if existing['files'] == files: return existing['review']
+            raise ValueError('事件已收录其他版本；请明确撤回后再收录')
+        nominated = selected_review(catalog)
+        if expected is not None and digest(nominated) != digest(expected):
+            raise ValueError('当前送审版本已变化，请刷新队列')
+        if nominated and nominated['binding'] != items['binding']:
+            raise ValueError('当前送审的是另一版本，请在「数据集 → 人物事件」更换或撤回送审')
+        path, original, fields, rows, entry = registry(catalog)
+        # Re-resolve identity and destination; catalog edits cannot redirect a saved task.
+        selected = DatasetCatalog(catalog['root']).select(catalog['event_id'], catalog.get('person_id'))
+        if catalog_event_directory(selected) != parent:
+            raise ValueError('目录身份或路径已变化，请先核对')
+        if entry['status'] == 'accepted' or any(entry[k] for k in accepted_artifact_paths(catalog)):
+            raise ValueError('主表已有成果登记，请先核对或撤回')
+        receipt = action_record(catalog, 'epg', 'collected', files, reviewer=meta['reviewer'])
+        receipt['build_task_id'] = meta['build_task_id']
+        entry.update(status='accepted', **accepted_artifact_paths(catalog))
+        with replace_folder(parent/'epg', files), retire_selection(catalog):
+            try:
+                atomic_text(path, _registry_text(fields, rows))
+                save_action(catalog, receipt, files)
+            except Exception:
+                path.write_bytes(original)
+                raise
+        return receipt
 
 
 def withdraw_graph(catalog, *, expected_review, reviewer, reason):

@@ -1,7 +1,6 @@
 """Run: python -m streamlit run finmy/workbench/app.py --server.address 127.0.0.1"""
 
 import copy
-import os
 import sys
 from datetime import timedelta
 from pathlib import Path
@@ -547,12 +546,15 @@ def tasks_page(store):
             focused_task(store, focused)
     else:
         modes, tools = st.columns([3, 1], vertical_alignment='center')
-        view = modes.radio('任务视图', ['运行记录', '待处理'], horizontal=True,
+        view = modes.radio('任务视图', ['运行记录', '待处理', '批量送审'], horizontal=True,
                            label_visibility='collapsed', key='ui-task-view')
         if tools.button('独立与批量检索', icon=':material/search:', width='stretch'):
             navigate('任务', **{'task-tool': 'search', 'ui-search-history': False})
         if view == '待处理':
             pending_reviews(store)
+        elif view == '批量送审':
+            from finmy.workbench.batch_review_page import batch_review_panel
+            batch_review_panel(store)
         else:
             task_workspace(store)
 
@@ -733,7 +735,7 @@ def pending_reviews(store):
 
 def settings_page(store):
     heading("设置", "配置新任务的默认值。已经创建的任务保留各自的配置。")
-    search, build, workspace = st.tabs(['搜索默认配置', '构建默认配置', '接口与工作区'])
+    search, build, workspace, github = st.tabs(['搜索默认配置', '构建默认配置', '接口与工作区', 'GitHub'])
     with search:
         from finmy.workbench.search_settings import search_settings
         search_settings(store)
@@ -753,19 +755,15 @@ def settings_page(store):
     with workspace:
         from finmy.workbench.dataset_page import dataset_settings
         dataset_settings(store)
-        from dotenv import dotenv_values
-        envfile = ROOT / '.env'
-        env = dotenv_values(envfile) if envfile.is_file() else {}
-        rows = []
-        for name,key in [('Ark','ARK_API_KEY'),('TokenHub','HUNYUAN_API_KEY'),('Bocha','BOCHA_API_KEY'),('Baidu','BAIDUSEARCH_API_KEY'),('Exa','EXA_API_KEY')]:
-            configured = bool(os.environ.get(key,env.get(key)))
-            rows.append({'服务':name,'密钥配置':'已配置' if configured else '未配置','连接':'未检查'})
-        st.subheader('接口状态')
-        st.dataframe(rows,hide_index=True,width='stretch')
-        st.caption('密钥通过 .env 维护。这里仅显示配置是否存在，不会发起连接或模型请求。')
+        from finmy.workbench.team_settings import services_panel
+        services_panel(ROOT)
         st.subheader('本地工作目录')
         st.code(str(store.root),language=None)
         st.caption('运行记录与数据库保存在本地工作区；自动批量构建调度尚未接入。')
+    with github:
+        from finmy.workbench.team_settings import github_panel
+        github_panel(store)
+
 
 
 def main():

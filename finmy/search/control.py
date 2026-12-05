@@ -164,9 +164,9 @@ class SearchController:
             if not self.dependencies:
                 if state.get('mode','agent') == 'agent' and not state['config']['lm_name']:
                     raise ValueError('请先配置独立的搜索侧模型')
-                if self.env_file and self.env_file.is_file():
-                    from dotenv import load_dotenv
-                    load_dotenv(self.env_file, override=False)
+                if self.env_file:
+                    from finmy.local_environment import load_search_environment
+                    load_search_environment(self.env_file)
             (task_path(self.root,task_id)/'pause_requested').unlink(missing_ok=True)
             thread=threading.Thread(target=self._worker,args=(task_id,steps),daemon=True)
             self.threads[task_id]=thread

@@ -172,6 +172,16 @@ def check(chromium, output):
                                 if toggle.is_visible():
                                     toggle.click()
                                     page.wait_for_timeout(400)
+                            if name == "设置":
+                                page.get_by_role("tab", name="GitHub").click()
+                                expect(page.get_by_role("button", name="连接 GitHub")).to_be_visible()
+                                expect(page.get_by_role("button", name="同步数据集 main")).to_be_visible()
+                                page.get_by_role("tab", name="接口与工作区").click()
+                                expect(page.get_by_label("新 API Key")).to_have_attribute("type", "password")
+                            if name == "任务中心":
+                                page.get_by_text("批量送审", exact=True).click()
+                                expect(page.get_by_text("当前筛选下没有可送审的完整草稿。", exact=True)).to_be_visible()
+                                page.get_by_text("运行记录", exact=True).click()
                             assert page.locator('[data-testid="stException"]').count() == 0
                             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2")
                             filename = f"{size['width']}-{name}.png"

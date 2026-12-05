@@ -1,4 +1,6 @@
 import csv
+
+import pytest
 from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
@@ -232,7 +234,10 @@ def test_build_bound_collection_reuses_frozen_payload_without_republishing(setup
     assert calls == ['search']
 
 
-def test_team_queue_in_checkout_without_original_build(draft, tmp_path, monkeypatch):
+@pytest.mark.parametrize("legacy", [True, False])
+def test_team_queue_in_checkout_without_original_build(draft, tmp_path, monkeypatch, legacy):
+    import json
+    from finmy.workbench.review_package import selection_path
     import shutil
     from finmy.search.state import digest
     from finmy.workbench.graph_collection import reviewed_artifacts
@@ -244,10 +249,15 @@ def test_team_queue_in_checkout_without_original_build(draft, tmp_path, monkeypa
     other = tmp_path/'colleague'
     for folder in ('person-epg', 'event-epg', 'workbench/review'):
         shutil.copytree(root/folder, other/folder)
+    if legacy:
+        pointer = selection_path(dict(ref, root=str(other)))
+        record = json.loads(pointer.read_text())
+        record.pop('package_version')
+        pointer.write_text(json.dumps(record))
     colleague = Store(select_workspace(tmp_path/'reviewer-code', other))
     app = open_people(colleague, monkeypatch)
     next(b for b in app.button if b.label == '查看待处理').click().run()
     assert not app.exception and not app.error
-    assert any('只有共享送审记录' in info.value for info in app.info)
+    assert any('只有共享送审记录' in info.value for info in app.info) == legacy
     assert app.selectbox(key='ui-review-selected').value == bid
-    assert not any(b.label == '下载审核包' for b in app.get('download_button'))
+    assert any(b.label == '下载审核包' for b in app.get('download_button')) != legacy
