@@ -10,7 +10,7 @@ The ordinary AgentEventBuilder and SparseRagBuilder paths retain their own proto
 2. Inspect retained material, actual builder input and gaps. Under **构建本条人物 event**, choose the independent build model, output mode and limits, then confirm the material. **保存人物构建任务** freezes the task without model calls.
 3. In **任务中心**, explicitly allow calls and select **开始人物构建**.
 4. Inspect JSON, the interactive event graph, checks, source handoff and cumulative calls. Execution, completeness and rendering have separate statuses. A draft still requires content and evidence review.
-5. To assign a shared review, select this draft under **数据集 → 人物事件 → 事件图**. The reviewer takes the ZIP from **任务中心 → 待处理 → 图审核**. Upload its completed review in the original build task and confirm collection. [Review and collection](../workflow/4-review-and-collection.md)
+5. For team review, use **任务中心 → 批量送审** to select a build per event and push one PR. After that PR is merged, the owner syncs the dataset, opens **待处理 → 图审核**, and records each decision under **负责人审核**. [Review and collection](../workflow/4-review-and-collection.md)
 
 Choose the model service and its console model ID separately. TokenHub uses
 `lm_name="tokenhub/<console-model-id>"`, with local `HUNYUAN_API_KEY` and
@@ -282,8 +282,9 @@ to recover it. Without an injected offline model, execution requires
 `allow_network=True`; saving a task grants no such permission.
 
 No build writes to the accepted `person-epg/` catalog, changes CSV execution status,
-performs Git operations or invokes a content-review Skill. Formal collection and
-whole-person aggregation remain separate work.
+performs Git operations or invokes a content-review Skill. Members can submit a batch
+from the workbench after their builds finish. The owner reviews and collects each
+event before whole-person aggregation. [Review workflow](../workflow/4-review-and-collection.md)
 
 ## Gantt and historical graphs
 

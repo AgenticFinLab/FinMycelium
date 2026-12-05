@@ -43,11 +43,13 @@ Choose a draft and click **将此版本送审**. **改送此版本** replaces th
 
 Open **任务中心 → 待处理** and select **图审核** to find a nominated person draft. Each person event has at most one pending version. Its shared record lives at
 `workbench/review/<person_id>/<storyline_id>/<event_id>.json` and binds the build
-ID to the graph, Gantt and frozen input hashes. On the machine holding the build,
-**下载审核包** provides those three files and a pending `review.md` template.
-Teammates can review that ZIP on another machine. Submit the completed review
-in the build task on the machine holding the original artifacts. Collection and
-discard remove the pending choice. All other experiments remain in task history.
+ID to the graph, Gantt and effective input hashes. In **任务中心 → 批量送审** select one
+draft per event and push the batch. One dataset PR carries the selected pointers,
+versioned packages and corresponding records. After the PR is merged, the owner
+syncs the dataset, downloads the materials from **图审核** and opens **负责人审核**.
+The package carries the native checks and any pre-supplement input. Older pointer-only
+records still require the source build to generate a portable package. [Team setup](../../ENVIRONMENT.md)
+
 
 ## Discard a draft
 
@@ -59,7 +61,7 @@ graph first if it must then be discarded.
 
 ## Collect a reviewed person Event
 
-1. From a completed draft, download **本图审核记录模板**. Review the graph and
+1. From the shared review queue, download the package and fill out a copy of `review.md`. Local build tasks also offer **本图审核记录模板**. Review the graph and
    evidence outside the interface and complete `review.md`. The unified content
    review step is designed for Codex with a dedicated Skill. That Skill is pending.
    The current workbench accepts an external review tied to the selected artifacts.
@@ -91,4 +93,4 @@ Lightweight receipts in `workbench/collections/<operation_id>.json` record the
 action, identity, file hashes, time, confirmer and reason. Source bodies are not
 included in receipts. Unknown files, symlinks, modified collected artifacts and
 stale versions are protected. File and registry changes roll back on write errors.
-No commit, push or destructive deletion of experiment records is automatic.
+Members explicitly submit a batch from **批量送审**. The owner commits the resulting per-event review decisions and catalog updates.

@@ -1,5 +1,7 @@
 # Person-EPG 人物事件文档
 
+成员首次参与构建，先配置本机工作台与 GitHub 账号。[环境配置与启动](../../ENVIRONMENT.md)
+
 人物目录按 Person → Storyline → Event 组织。一次检索、构建和审核对应一条 Event。首次操作从[数据集工作流](workflow/0-overview.md)开始，汇报可使用[可编辑流程图](workflow/person-epg-workflow.pptx)。
 
 | 要做什么 | 文档入口 |

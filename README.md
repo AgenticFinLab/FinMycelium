@@ -64,6 +64,8 @@ https://github.com/user-attachments/assets/590a0f93-fe37-4ff1-b7f8-b5cf7c613a52
 
 ## Quick Start
 
+Team members building Person-EPGs locally can configure services, connect GitHub and submit a review batch from the workbench. [Team environment and setup](ENVIRONMENT.md)
+
 ### Prerequisites
 - Python 3.11+
 - API Keys for LLM services (OpenAI, DeepSeek, etc.)
@@ -73,7 +75,7 @@ https://github.com/user-attachments/assets/590a0f93-fe37-4ff1-b7f8-b5cf7c613a52
 git clone https://github.com/AgenticFinLab/FinMycelium.git
 cd FinMycelium
 pip install -r requirements.txt
-cp .env.example .env
+test -f .env || cp .env.example .env
 ```
 
 Edit `.env` with your API keys and configuration settings.

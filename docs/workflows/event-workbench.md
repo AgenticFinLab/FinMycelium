@@ -37,7 +37,8 @@ For a person Event, follow these controls in order:
 | Search task → 资料与交接 | Inspect the delivered passages and open questions. **确认并收录检索材料** records the handoff. A saved collection containing the frozen payload can later be reopened via **用已收录材料创建构建**. |
 | Person build task | Save the selected material and configuration, then **开始人物构建**. Inspect the graph, checks and Gantt. A `partial` can be inspected and, where supported, revised under **检查与收尾**. A complete `draft` is eligible for content review. |
 | 数据集 → 人物事件 → 事件图 | **将此版本送审** names one draft for this Event. **任务中心 → 待处理 → 图审核 → 下载审核包** provides the graph, HTML, actual input and review template. |
-| Original build task | Upload the completed external `review.md`, confirm and select **收录审核通过的图**. Collection writes the three reviewed files and the `accepted` catalog entry. The dedicated post-build Codex review Skill is pending. |
+| 任务中心 → 批量送审 | Select one draft per event, then **送审并推送** to open one dataset PR for the batch. |
+| 任务中心 → 待处理 → 图审核 | After merging the submission PR, sync the dataset and upload the completed external `review.md` in **负责人审核**. Choose **正式收录** or **退回此事件修订**. Collection writes the three reviewed files and the `accepted` catalog entry. The dedicated post-build Codex review Skill is pending. |
 
 For a standalone question or a batch of local ordinary events, open **任务中心 → 独立与批量检索**.
 Selecting several events with confirmed scopes saves one task per event. Per-task overrides are available under **调整配置**.
@@ -232,7 +233,7 @@ model and do not force partial output into draft or accepted status.
   construction. Saved configuration uses `provider/model`; bare IDs in older
   settings still mean Ark. TokenHub reads `HUNYUAN_API_KEY` and `HUNYUAN_BASE_URL`
   from the local environment. No key or endpoint is written to task settings.
-  The interface shows credential presence without querying models or starting calls.
+  Settings → **接口与工作区** shows where each service key comes from and lets members save new keys to the local `.env`. Saving a key issues no model request.
 - Build inputs and approval are checked again before execution. If source code
   changed after task creation, create a new task against that version.
 - Builds currently support cancelling an unstarted task, not pausing a running
@@ -379,7 +380,7 @@ and their index reflect the same decision; no additional review action is requir
 Export failures preserve saved work and appear in Settings. Shared records support
 inspection and provenance; they are not a full runtime backup or instructions to
 start/approve work. They omit source bodies, raw responses, credentials and absolute
-machine paths. Git commits and pushes remain explicit actions.
+machine paths. The **送审并推送** button commits the selected review files on a dedicated dataset branch, pushes the branch and opens a PR. [Team setup and GitHub connection](../../ENVIRONMENT.md)
 
 For a legacy workspace, close the service before moving its entire runtime tree.
 Preserve the SQLite file and task directories together, verify any saved absolute
@@ -394,8 +395,7 @@ appears only after current scope, evidence and graph approval. Exported run path
 point to local artifacts; back up the entire workspace separately to retain raw
 responses and complete native traces. Stop active runs before backing up.
 
-Credentials remain in `.env` or process environment variables and must not be
-included in source control. Local databases, raw evidence, responses, runs and
+Model and search keys are read from the local `.env` or the launching shell. GitHub CLI manages the member’s GitHub authorization. Local databases, raw evidence, responses, runs and
 machine-specific notes stay ignored. This is a single-user local workbench, not an
 authenticated shared-server service.
 
