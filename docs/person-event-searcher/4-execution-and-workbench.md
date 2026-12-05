@@ -13,6 +13,8 @@
 | 模型上下文 | 180,000 字符 | 序列化决策上下文与系统提示的字符上限 |
 | 文内检索与语义比较 | BM25、Ark `doubao-embedding-vision-251215`，2,048 维 | 默认阈值 0.65 用于提出比较候选。也可显式选择本地 Qwen3 或关闭向量 |
 | 工作记忆与阅读 | 分层记忆、v2 问题驱动、自适应阅读 | 研究方向、原文原址及事实判断各自留存 |
+| 停滞后的策略 | `research_direction.context_reset: reflexion` | 连续三次无实质增量时，在同一决策中重置视图并允许简短反思。配置还支持 `reset` 和 `"off"` |
+| 交接选材 | `entity_attribute_windows_v2` + `semantic_coverage_v1`，再用 `source_context_v2` | 前两者选择有位置的核心原文，后者从已有核心的同一来源补足上下文 |
 | Builder 正文交接 | 90,000 字符 | 所有来源的核心与扩展合计 |
 
 仓库配置、人物目录任务的 Python 入口、评估入口及新工作台均可使用同一套参数。工作区明确保存的偏好和单次覆盖优先，已保存的任务按自身快照恢复。`SearchConfig` 实例可以携带一套完整的显式配置。新工作台在保存和预览时只写本地。启动真实检索前须在任务中允许外部调用。默认 Ark 向量与搜索模型使用 `ARK_API_KEY`。[仓库配置](../../configs/search.yml) · [搜索入口](../../finmy/search/pipeline.py) · [工作台偏好](../../finmy/workbench/search_defaults.py)

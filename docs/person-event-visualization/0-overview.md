@@ -10,7 +10,7 @@
 | [人物 Event 构建器](../person-event-builder/0-overview.md) | 事实、时间、关系、归属和支持记录怎样保存在图中 | 决定可以读取哪些字段，遇到缺失或冲突时保留什么 |
 | 本目录 | 同一份图应当怎样分页、排卡、连线和追溯 | 决定时间位置、行、线、图例与交互的可检验行为 |
 
-日常预览、导出和命令行操作见[交互图使用说明](../workflows/person-event-visualization.md)。图对象及字段以[图数据协议](../person-event-builder/2-graph-contract.md)为准。
+绘图使用本次构建保存的图，核对引文位置时同时读取冻结输入。选定草稿后，审核包绑定该版 HTML 的哈希。[预览与导出](../workflows/person-event-visualization.md) · [图数据协议](../person-event-builder/2-graph-contract.md) · [送审与收录](../person-epg-workflow/4-review-and-collection.md)
 
 遇到布局取舍时，按三个层次决定。第一，保留原图对象、方向、证据和未知。第二，让读者能分辨已知先后、实际持续和可能发生的范围。第三，才在可行位置中缩短连线、减少交叉和空白。像素、字号和具体折线路径可以优化，前两层是验收约束。
 

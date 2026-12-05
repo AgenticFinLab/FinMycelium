@@ -4,7 +4,7 @@ A local, single-user workspace for the event dataset workflow:
 
 **Confirm scope → Search → Review material and freeze input → Build draft EPG → Review and revise → Accept and export.**
 
-For searches opened from the person catalog, the [person Event search design](../person-event-searcher/0-overview.md) describes the default settings and how to trace a passage from a source to the confirmed Builder input.
+For a catalogued person, start with the [Chinese Person-EPG walkthrough](../person-epg-workflow/0-overview.md). Codex prepares the research plan outside the workbench. The workbench takes over at Event selection and receives the signed-off content review after construction.
 
 ## Start
 
@@ -29,12 +29,27 @@ requires a separate start action and permission to use external interfaces.
 | 任务中心 (Tasks) | **运行记录** lists search and build tasks with their progress and results. **待处理** opens the next scope, material or graph review for local ordinary events and the specific person drafts selected for content review. |
 | 设置 (Settings) | Select the local dataset, set reusable search and build defaults, and check which credentials are configured. |
 
+For a person Event, follow these controls in order:
+
+| Where | Action and result |
+| --- | --- |
+| 数据集 → 人物事件 | Select the person, filter by storyline and open an Event. Under **准备检索** (or **重新检索**), confirm the period, included and excluded scope. Saving creates a task. Starting retrieval requires permission for external calls. |
+| Search task → 资料与交接 | Inspect the delivered passages and open questions. **确认并收录检索材料** records the handoff. A saved collection containing the frozen payload can later be reopened via **用已收录材料创建构建**. |
+| Person build task | Save the selected material and configuration, then **开始人物构建**. Inspect the graph, checks and Gantt. A `partial` can be inspected and, where supported, revised under **检查与收尾**. A complete `draft` is eligible for content review. |
+| 数据集 → 人物事件 → 事件图 | **将此版本送审** names one draft for this Event. **任务中心 → 待处理 → 图审核 → 下载审核包** provides the graph, HTML, actual input and review template. |
+| Original build task | Upload the completed external `review.md`, confirm and select **收录审核通过的图**. Collection writes the three reviewed files and the `accepted` catalog entry. The dedicated post-build Codex review Skill is pending. |
+
 For a standalone question or a batch of local ordinary events, open **任务中心 → 独立与批量检索**.
 Selecting several events with confirmed scopes saves one task per event. Per-task overrides are available under **调整配置**.
 
 New Agent searches in the workbench and the evaluation CLI read `configs/search.yml`.
 The current profile uses v2 question-driven research, tiered memory, adaptive reading
-and Ark Doubao text embeddings (2,048 dimensions) for semantic comparisons at a threshold of 0.65.
+and Ark Doubao text embeddings (2,048 dimensions) to propose comparisons at a threshold of 0.65.
+After three consecutive reviews with no substantive gain, the default `reflexion` setting
+offers a task-level reorientation inside the next ordinary decision. It preserves the
+evidence, pending work and budgets. The handoff protects cited ranges and accepted gains,
+then adds same-source context within a shared 90,000-character ceiling.
+See [research and handoff settings](../person-event-searcher/4-execution-and-workbench.md).
 The default Ark DeepSeek V4.1 Flash search uses high reasoning, JSON output, 16,384 output tokens per request,
 30 shared provider requests and 96 search model requests per task.
 BM25 locates passages in the cached documents. **查看检索策略** shows the effective

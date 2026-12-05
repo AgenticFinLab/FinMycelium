@@ -17,13 +17,16 @@
 
 本篇给出层级模型与边界判据；动作图、上下文、证据分别在后续文档展开。
 
-## 1.1 五层结构
+## 1.1 描述层级与目录分组
+
+数据集用 Storyline 将一个人物的相关事项编组。工作台从组内选择一条 Event，图中保留该组的 ID 和名称。下图展开单条事件内部的层级。Stage 与 Phase 都在 Event 内定义。
 
 ```mermaid
 flowchart TB
-    P["Person 人物"] --> E1["Event 1"]
-    P --> E2["Event 2"]
-    P --> E3["Event ..."]
+    P["Person 人物"] --> L["Storyline 目录分组"]
+    L --> E1["Event 1"]
+    L --> E2["Event 2"]
+    L --> E3["Event ..."]
     E1 --> S1["Stage 1"]
     E1 --> S2["Stage 2"]
     S1 --> PH1["Phase 1.1"]

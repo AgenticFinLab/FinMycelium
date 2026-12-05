@@ -23,4 +23,6 @@
 
 问题记录采用 `supported`、`planned`、`missing`、`conflicting`。材料可以提供有用背景，即使它没有增加一个新的核心事实。相同命题被另一处转载时，系统保留出处关系。需要判断语义是否等价时，模型须能核对对应原文。多个网站转发同一声明，独立性仍然有限。[增量判断](../../finmy/search/research_gain.py) · [重复来源记录](../../finmy/search/redundant_sources.py)
 
+默认分层 v2 策略连续三次没有被采纳的实质增量时，在下一次常规决策中让模型回看原任务和未解问题。模型可随下一步动作附至多 500 字符的策略反思。同一段停滞最多触发一次，原文、事实判断和累计用量继续保留。进入收尾时，收尾优先。[触发条件与三种配置](../workflows/search-memory.md#stagnation-triggered-context-reset-and-lightweight-reflexion)
+
 模型可主动结束，系统也可因调用余额、上下文、连续低收益或重复路径而进入收尾。停止原因说明这次研究为什么结束。某个问题搜索后仍无可靠材料时，记录尝试和缺口。无法据此断言该行动没有发生。[工作台状态与交接](4-execution-and-workbench.md)

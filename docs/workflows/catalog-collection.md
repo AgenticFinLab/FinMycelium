@@ -61,8 +61,8 @@ graph first if it must then be discarded.
 
 1. From a completed draft, download **本图审核记录模板**. Review the graph and
    evidence outside the interface and complete `review.md`. The unified content
-   review Skill remains separate work; the template is a binding record, not an
-   automatic content audit.
+   review step is designed for Codex with a dedicated Skill. That Skill is pending.
+   The current workbench accepts an external review tied to the selected artifacts.
 2. Upload the completed record and explicitly confirm collection. The YAML header
    binds `event_id`, `build_task_id`, `graph_sha256`, `input_sha256`, and
    `gantt_sha256`; complete `reviewer`, `reviewed_at` and `decision: accepted`.

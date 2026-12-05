@@ -1,9 +1,6 @@
 # 0 · 总览：人物—事件描述结构（设计层）
 
-> **这份文档讨论的是“结构设计”，不是实现。**
-> 结构 = 描述**一个人物**及其**一系列 events**时，内容应该如何组织；其中**每一个 event 要有一份完整、深入的描述**。
-> 不讨论字段/schema/JSON、代码、存储、生产流程、模型、benchmark、评测。
-> 版本：`v0.1`（设计稿，2026-11-12）。
+> 本系列说明一条人物 Event 中，阶段、行动、背景和证据各自表达什么。数据集按 **Person → Storyline → Event** 登记，独立构建和审核的单位为一条 Event。下文的 `G(e)` 表示这条 Event 的动作图。[数据集工作流](../person-epg-workflow/0-overview.md) · [原生图协议](../person-event-builder/2-graph-contract.md)
 
 ---
 
@@ -30,7 +27,8 @@
 ```mermaid
 flowchart TB
     P["Person"]
-    P -->|e₁ … eₙ| E["Event"]
+    P --> L["Storyline · 目录分组"]
+    L -->|e₁ … eₙ| E["Event"]
     E --> S["Stage"]
     S --> PH["Phase"]
     PH --> G["Phase 动作图 G(p)"]
@@ -156,9 +154,9 @@ flowchart LR
 
 | 不讨论 | 去哪里讨论 |
 |---|---|
-| 字段名、类型、JSON、schema、ID 格式 | 后续实现规范 |
-| 代码模块、接口、存储、文件组织 | 项目架构/实现文档 |
-| 模型、prompt、蒸馏流程、人工复核流程 | 生产/流程文档 |
+| 字段名、类型、JSON、schema、ID 格式 | [原生图协议](../person-event-builder/2-graph-contract.md) |
+| 代码模块、接口、存储、文件组织 | [构建器](../person-event-builder/0-overview.md)与[工作台](../workflows/event-workbench.md) |
+| 人物规划、检索、构建、复核与收录 | [逐步工作流](../person-epg-workflow/0-overview.md) |
 | benchmark、评测指标、训练集切分 | 评测/数据集文档 |
 | 具体项目代码（EventCascade / person-epg）的映射 | 单独的技术映射文档 |
 
@@ -232,8 +230,7 @@ flowchart LR
 
 ## 0.7 版本与状态
 
-- 当前：`v0.1` 设计稿（2026-11-12）。
-- 状态：讨论中；确认后冻结设计基线。
+- 概念设计源自 2026-11-12 的 `v0.1`。当前人物工作台实现 `person-event-1.0`，其字段级支持、引文与缺口见[构建输入与事实](../person-event-builder/1-input-and-facts.md)。
 - 变更记录：
   - `2026-11-12`：确立“人物 → 一系列 events → 每个 event 完整行为描述”的设计层定位；后续文档围绕该定位展开。
   - `2026-11-12`：补充顶级框架图与设计规范（7-specification）；明确 phase 内是动作图，而非单个 action。
