@@ -8,7 +8,7 @@ algorithms, EPG schemas or visualization formats.
 The original full runner still defaults to `simple`; enhanced search is opt-in with
 `search_config.mode: agent`. Event, person and company research tasks share acquisition.
 Ordinary events can use AgentEventBuilder or SparseRagBuilder. A catalog person event
-uses the person Event Builder with a confirmed, frozen search handoff. The [person Event search design](../person-event-searcher/0-overview.md) defines the scope, evidence ledger, assembly rules and handoff to that Builder.
+uses the person Event Builder with a confirmed, frozen search handoff. The [person Event search design](../person-epg/search/0-overview.md) defines the scope, evidence ledger, assembly rules and handoff to that Builder.
 
 ## Workflow and code layout
 

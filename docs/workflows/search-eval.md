@@ -39,7 +39,7 @@ The repository profile enables BM25 passage reading. Confirm the effective mode
 in `output.json` under `search_config.retrieval`, and inspect `passage_retrieval`
 events in the saved trace to confirm execution. For a topic-reader comparison,
 pass an override containing only `retrieval: {mode: topic}` to retain the same
-evaluation model. See [搜索功能演进与效果对比](../experiments/search-feature-comparison.md)
+evaluation model. See [搜索功能演进与效果对比](../person-epg/experiments/search-feature-comparison.md)
 for the feature-level comparison, repeated-run results and current retained fixes.
 
 ## Output, cache and recovery

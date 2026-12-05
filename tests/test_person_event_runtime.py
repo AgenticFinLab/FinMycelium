@@ -148,7 +148,7 @@ def test_changed_external_execution_code_refuses_resume_without_new_calls(tmp_pa
 
 
 @pytest.mark.parametrize('dependency', ['finmy/person_epg/event/rendering.py',
-    'finmy/person_epg/rendering.py', 'docs/person-event-builder/0-overview.md'])
+    'finmy/person_epg/rendering.py', 'docs/person-epg/builder/0-overview.md'])
 def test_rendering_and_document_edits_do_not_invalidate_semantic_results(tmp_path, payload, monkeypatch, dependency):
     from finmy.person_epg.event.runtime import code_identity
     model = Model([{'ok': True}])

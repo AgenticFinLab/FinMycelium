@@ -22,7 +22,7 @@ With the default question-driven policy, the agent receives relevant details and
 lightweight indices. During research, it can page through earlier records with a
 local `recall` action. Pending decisions and original excerpts share the existing
 excerpt allowance. See [search working memory](search-memory.md) for the full-view
-compatibility mode and [person Event search](../person-event-searcher/0-overview.md)
+compatibility mode and [person Event search](../person-epg/search/0-overview.md)
 for the path into the Builder.
 
 ## Defaults and separate comparisons
@@ -65,7 +65,7 @@ are rejected explicitly. Existing `topic`, `bm25` and empty-config checkpoints
 remain resumable with their saved configuration.
 
 Feature-level results and the decision to retain default BM25 are recorded in
-[搜索功能演进与效果对比](../experiments/search-feature-comparison.md).
+[搜索功能演进与效果对比](../person-epg/experiments/search-feature-comparison.md).
 
 ## Baidu and Bocha original bodies
 

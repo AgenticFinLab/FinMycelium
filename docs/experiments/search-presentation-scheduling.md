@@ -109,8 +109,8 @@ python tests/replay_search_presentation.py .
 故本 patch **没有新的端到端质量、Token、耗时结果，亦没有真实 51 组的逐项变化判定**。
 
 以下旧版数值仅转录自本 base 的两份既有文档，并非本次重新运行或独立核验：
-[搜索功能对比](search-feature-comparison.md#latest-20261129-state-compaction)、
-[人物事件对比](person-search-three-event-comparison.md#latest-20261129-state-compaction)。
+[搜索功能对比](../person-epg/experiments/search-feature-comparison.md#latest-20261129-state-compaction)、
+[人物事件对比](../person-epg/experiments/person-search-three-event-comparison.md#latest-20261129-state-compaction)。
 
 | 指标 | 既有 `eval-f904c823640dc16d` | 本 patch |
 |---|---:|---|

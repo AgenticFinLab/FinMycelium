@@ -1,6 +1,6 @@
 # Search working memory
 
-The research agent reads a working view of the persisted `SearchState` and versioned source texts. A question can span several decisions and sources. The working view keeps the active question and recent originals available, with local recall for earlier records. Evidence decisions and the final handoff use the persisted positions. See the [person Event search design](../person-event-searcher/0-overview.md).
+The research agent reads a working view of the persisted `SearchState` and versioned source texts. A question can span several decisions and sources. The working view keeps the active question and recent originals available, with local recall for earlier records. Evidence decisions and the final handoff use the persisted positions. See the [person Event search design](../person-epg/search/0-overview.md).
 
 ## Layers
 

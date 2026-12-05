@@ -46,5 +46,5 @@ rubric limitations still apply; no Judge labels are consulted by the algorithm.
 BM25 reading and marginal-value delivery are described in
 [search-retrieval-selection.md](search-retrieval-selection.md). The repository
 profile enables BM25; empty retrieval settings and existing topic checkpoints
-retain the topic reader. The [feature comparison](../experiments/search-feature-comparison.md)
+retain the topic reader. The [feature comparison](../person-epg/experiments/search-feature-comparison.md)
 records the observed quality and cost of these configurations.

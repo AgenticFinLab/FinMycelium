@@ -4,7 +4,7 @@ A local, single-user workspace for the event dataset workflow:
 
 **Confirm scope → Search → Review material and freeze input → Build draft EPG → Review and revise → Accept and export.**
 
-For a catalogued person, start with the [Chinese Person-EPG walkthrough](../person-epg-workflow/0-overview.md). Codex prepares the research plan outside the workbench. The workbench takes over at Event selection and receives the signed-off content review after construction.
+For a catalogued person, start with the [Chinese Person-EPG walkthrough](../person-epg/workflow/0-overview.md). Codex prepares the research plan outside the workbench. The workbench takes over at Event selection and receives the signed-off content review after construction.
 
 ## Start
 
@@ -49,7 +49,7 @@ After three consecutive reviews with no substantive gain, the default `reflexion
 offers a task-level reorientation inside the next ordinary decision. It preserves the
 evidence, pending work and budgets. The handoff protects cited ranges and accepted gains,
 then adds same-source context within a shared 90,000-character ceiling.
-See [research and handoff settings](../person-event-searcher/4-execution-and-workbench.md).
+See [research and handoff settings](../person-epg/search/4-execution-and-workbench.md).
 The default Ark DeepSeek V4.1 Flash search uses high reasoning, JSON output, 16,384 output tokens per request,
 30 shared provider requests and 96 search model requests per task.
 BM25 locates passages in the cached documents. **查看检索策略** shows the effective
@@ -157,8 +157,8 @@ search creates another task; it does not erase earlier originals or approvals.
 5. An ordinary catalog event shows its latest task under **继续工作** and offers **新建另一项检索**. A person event shows its collected material, graph status and run history together. Open a task for details, or use **重新检索** to prepare another search. Ordinary event tasks have local workbench scope records
    separate from their catalog IDs and can use the existing material-review path.
    Person tasks retain their person/storyline/event identity and can prepare a
-   separate [native single-event build](person-event-build.md) after material
-   confirmation. Each saved native draft has a [scrollable event graph](person-event-visualization.md)
+   separate [native single-event build](../person-epg/builder/usage.md) after material
+   confirmation. Each saved native draft has a [scrollable event graph](../person-epg/visualization/usage.md)
    that can be regenerated from the JSON without model calls. Content review remains
    pending; no review Skill or automatic final acceptance is introduced.
 
@@ -239,7 +239,7 @@ model and do not force partial output into draft or accepted status.
   model workflow. Page changes do not stop the worker. Failed/interrupted tasks are
   never automatically replayed. Ordinary event builds require a fresh task;
   native person-event builds support explicit checkpoint recovery with cumulative
-  usage retained, as described in [person event construction](person-event-build.md).
+  usage retained, as described in [person event construction](../person-epg/builder/usage.md).
 - Batch search preparation is supported. Automatic batch build scheduling and its
   concurrency controls are not connected. Legacy task plans remain in a separate
   history section for inspection or cancellation, never treated as actual executions.
@@ -310,7 +310,7 @@ Unlisted model IDs retain their supplied sampling configuration, or service
 defaults when no sampling parameters are supplied.
 The direct adapter falls back to 8192 output tokens. For new Kimi person Event
 tasks, the builder selects low effort for extraction and high effort for the
-remaining stages. See the [person Event build settings](person-event-build.md).
+remaining stages. See the [person Event build settings](../person-epg/builder/usage.md).
 
 For TokenHub Kimi K3.1 Pro, the adapter sends the configured output limit as
 `max_completion_tokens`. It uses `reasoning_effort` for optional thinking-depth
