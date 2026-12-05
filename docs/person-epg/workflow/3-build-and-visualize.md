@@ -11,5 +11,5 @@
 
    以上是工作台预设。直接调用 Python、切换模型或恢复旧任务时，查看相应配置及运行记录。[额度与恢复](../builder/4-execution-and-recovery.md)
 
-3. **判断是草稿还是部分图。** 对照 `state.json`、`checks.json` 及尚未完成的具体任务。`partial` 可查看或绘图。先在「检查与收尾」处置该界面支持的事项，或按待办补材料、恢复或重建。离线处置留下后继修订。只有满足完整性检查的 `draft` 才能送审，有据的未知和冲突可保留供审核。[检查与结果](../builder/5-validation-and-output.md) · [高盛部分图实查](5-verification.md)
+3. **按尚缺的工作交接。** 分别看 `state.json` 的执行、结果和绘图状态，再查 `checks.json` 的具体待办。完整 `draft` 可直接交给 Codex 修订和审核，或由成员批量送审。对 `partial`，原文和已有回执足以解决的事项由 Codex 离线收尾。必要抽取或关系审查中断、尚无可用结果时，从原任务的可用检查点续建。两类并存时，先保留原任务的恢复条件，在独立副本准备修订。只差 Gantt 时可离线重绘。[原生检查](../builder/5-validation-and-output.md) · [Builder 恢复条件](../builder/4-execution-and-recovery.md) · [Codex 收尾方法](../../../skills/review-person-epg/references/partial-closeout.md) · [真实样例](5-verification.md)
 4. **读同一版 Gantt。** 在「交互式人物事件图」按 Stage 进入 Phase，选 Action、Context 或关系，点字段 → Evidence → Source，核对说话者、日期、范围及原文。也可离线从保存的图和输入导出。重新绘图后，送审须绑定实际 HTML。[图例](../visualization/4-visual-legend.md) · [导出命令](../visualization/usage.md#export-from-a-saved-json-file) · [送审与收录](4-review-and-collection.md)

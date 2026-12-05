@@ -1,21 +1,36 @@
-# 5 · 接通前验收记录
+# 5 · 工程验收与真实样例
 
-2026-12-05，人物分支 `person-epg-muhan`，工程基线 `d1cfc3a`。核对范围从研究计划的来源索引，到人物工作台的检索、构建、绘图、送审和收录。验收使用已有档案和临时测试目录。
+2026-12-05 的验收覆盖部分构建离线收尾、内容审核与修订，以及主管按负责人决定登记、回读正式文件。真实归档用于审核复测，收录和退修在独立的临时数据集中演练。
 
-| 核对项 | 实际结果 |
+## 两份真实样例的结果
+
+两份归档都是巴菲特的高盛危机投资 `PERSON-0001-E0034`。原始运行保存在 EPG-work 的试跑区。复测窗口使用 `gpt-6.2-sol` 和 `high`，在各自冻结材料上复用了第一轮提案。原始运行保持 `partial`，两个离线后继都通过了 `draft` 和内容审核。本轮新增 Builder 及检索调用均为零。
+
+| 原始构建 | 冻结输入与待办 | 最终审核包 |
+| --- | --- | --- |
+| 12 月 4 日 `PBUILD-10cccd589d5d` | 22 份材料、41,707 字符，53 条任务回执均已处置 | `369d5666afe0…`。101 条引文逐字匹配，0 个结构错误、19 项警告。 |
+| 12 月 1 日 `PBUILD-ad60efad2d0b` | 25 份材料、89,916 字符。先处理 1 条，再处理 92 条 | `c0dd2e361632…`。105 条引文逐字匹配，0 个结构错误、16 项警告。 |
+
+两份 Gantt 均与最终图一致，两份报告都是 `recommendation: accept` 和 `decision: pending`。两个样例共用事件身份，实际采用需要指定一个版本。这组试跑验证了有依据的离线修订，尚未覆盖全新事件中确需 Builder 补做步骤的分流。
+
+主管入口另在两个独立的临时数据集副本中演练。12 月 4 日版登记为 `26024ad7547a…`，用于验证收录与三份正式文件；12 月 1 日版登记为 `eff489d0bed2…`，用于验证退修与对应版本的退修记录。相同指令重试读回相同回执，错误报告指纹被拒绝。这里的两个决定仅用于隔离验收，正式 EPG-dataset 的事件仍待选版。[主管命令与文件布局](supervisor-collection.md)
+
+**与旧项目主管窗口对照。** 11 月 23 日的数据集快照 `EPG-dataset@16fe021` 有 26 个高盛任务，其中 14 份达到 `draft`，11 份草稿的图路径指向后继修订。旧窗口既用过工作台快捷收尾，也针对个案编写过离线脚本。11 月 16 日的 `PBUILD-2459ce9ac5cb` 从保存的响应中恢复 5 个 Action 和 7 个 Context。11 月 23 日的 `PBUILD-4baacc3b053d` 逐组核对五组归并，保留原事实和各自出处，原图与后继图字节相同。两例均未追加模型或搜索调用。当前两份构建在原窗口结束时已是 `partial`。[历次构建](../experiments/person-build-timeline.md) · [模型与收尾对照](../experiments/person-build-models.md)
+
+## 已通过的工程验收
+
+| 环节 | 核对结果 |
 | --- | --- |
-| 研究计划 → 目录 | 巴菲特计划的来源索引通过 `export_sources.py --check`，共 63 条。工作台能读取 7 条 storyline、68 条 Event 及全部 68 份带冻结输入的检索收录。人物进度表中 67 条 `planned`、1 条 `in_progress`，正式图为 0 份。 |
-| Search → Builder | 本机新任务加载出的模型、预算、语义向量和 `reflexion` 与仓库配置相符。同一对访谈问答在额度充足时可以一起交付，预算不足时优先交付答句。用旧清单回放可复现当时的取舍。支持事实的答句逐字对应冻结样本的位置。[检索回归用例](../../../tests/test_search_evidence_routing.py) |
-| 输入 → 图 → HTML | 高盛 `PERSON-0001-E0034` 的历史构建 `PBUILD-10cccd589d5d` 使用 22 份材料、41,707 字符。输入、原图、检查和 HTML 的文件哈希均吻合，当前绘图器离线重绘与已存 HTML 逐字节一致。101 条引文均可按样本偏移取回，其中 3 条跨省略处，内容审核仍须分段回查。该次运行有 0 个结构错误、23 项警告、13 项未决任务，结果为 `partial`，实际送审校验拒绝接收。[同输入构建对照](../experiments/person-event-handoff-assembly.md#真实构建用到了哪些增量) |
-| 草稿 → 外部审核 → 收录 | 在临时人物目录贯通计划导出、范围确认、模拟来源检索、材料收录、原生 Builder 与绘图、送审和 ZIP 下载。用测试审核记录完成收录后，三条登记路径均能打开，撤回后回到 `in_review`。此例使用模拟模型回答和审核结论。[构建入口用例](../../../tests/test_person_event_workbench.py) · [送审与审核包用例](../../../tests/test_person_data_page.py) · [收录及撤回用例](../../../tests/test_catalog_actions.py) |
+| 研究、检索与冻结 | 较早基线 `d1cfc3a` 的巴菲特目录能读取 7 条 storyline、68 条 Event 和 68 份冻结材料，63 条研究来源通过索引校验。当时为 67 条 `planned`、1 条 `in_progress`，正式图为 0 份。工作台新任务中的模型、预算、语义向量与 `reflexion` 配置符合预设。Search 在预算允许时交付完整问答，受限时优先答句。答句能按偏移回查，旧清单可回放当时的取舍。[检索回归](../../../tests/test_search_evidence_routing.py) |
+| 输入、图与 Gantt | 12 月 4 日高盛图的 101 条引文均能按偏移定位，其中 3 条跨省略处，须分段回查。图、输入、检查与 Gantt 的哈希吻合，离线重绘与所存 HTML 逐字节相同，送审入口按原生状态拒绝了该 `partial`。[构建对照](../experiments/person-event-handoff-assembly.md#真实构建用到了哪些增量) |
+| 收尾、修订与内容审核 | Mina Lee 合成用例走通 `partial → draft`。Codex 据冻结原文修正公开回应所指的简报日期，保存后继、重绘、自审报告，最终建议 `accept`，决定保留 `pending`。旧报告在新图上校验失败。[审核回归](../../../tests/test_person_review_skill.py) |
+| 团队送审、负责人决定与撤回 | 从模拟检索和冻结材料到原生构建、绘图和 ZIP 下载已在临时目录走通。另用两个独立检出和本地 Git 远端交接一批两个事件，推送后创建 PR 中断，重试复用原分支。负责人在没有成员运行文件的机器上可逐事件收录或退修。已退修的版本可接续，负责人可采纳或改判 Codex 的建议。收录后的三条成果路径可读取，撤回后回到 `in_review`。GitHub 授权与 PR 响应使用模拟服务。[批量交接](../../../tests/test_team_delivery.py) · [审核包](../../../tests/test_person_data_page.py) · [收录与撤回](../../../tests/test_catalog_actions.py) |
 
-跨机器交接用两个独立的数据集检出和本地 Git 远端验收。成员批量提交两个事件，模拟推送后创建 PR 中断，重试复用同一分支。负责人在空运行目录中收录一个事件并退回另一个，篡改输入会被拒绝。GitHub 的账号授权和 PR 响应在该用例中模拟。[批量交接回归](../../../tests/test_team_delivery.py)
-
-**接通前仍需完成的工作。** 专用的建图后 Codex 内容审核 Skill 待实现。工作台已能交付审核包和接收外部审核记录，仍需用真实完整草稿走完首次内容审核和正式收录。最近两份独立高盛 Search 交接分别交付 46,603 和 60,268 字符，目前实验记录到材料交接，成图质量尚待验证。[最新检索实验](../experiments/person-event-handoff-assembly.md#latest-20261204-semantic-coverage-reflexion)
-
-接通前基线有 1,832 项常规测试通过。加入成员工作台后的离线回归有 1,838 项通过，另有 82 个子测试通过。常规运行跳过的 8 项人物图浏览器用例已用本地 Chromium 单独通过。工作台桌面与手机尺寸的 16 项操作检查也已通过。可在 FinMycelium 根目录运行以下关键用例。人物图浏览器验收通过 `FINMY_TEST_CHROMIUM` 指定本地 Chromium。
+本次合并前使用本地 Chromium 运行全量离线回归，1,858 项测试和 82 个子测试通过。包含人物图浏览器用例、旧审核包兼容、主管按版本收录和退修。可在 FinMycelium 根目录运行 `python -m pytest -q` 复跑全套，或运行下面两组重点用例。先将 `FINMY_TEST_CHROMIUM` 设为本机 Chromium 可执行文件的完整路径。
 
 ```bash
 python -m pytest -q tests/test_person_research_sources.py tests/test_search_evidence_routing.py tests/test_search_semantic_coverage.py tests/test_search_context_reset.py
-python -m pytest -q tests/test_person_event_workbench.py tests/test_person_data_page.py tests/test_catalog_actions.py tests/test_team_delivery.py tests/test_person_event_rendering.py
+python -m pytest -q tests/test_person_event_workbench.py tests/test_person_data_page.py tests/test_catalog_actions.py tests/test_team_delivery.py tests/test_person_review_skill.py tests/test_person_event_rendering.py
 ```
+
+另有两次独立 Search 实验分别交付 46,603 和 60,268 字符，实验记录止于材料交接。核对上述两张历史图时，应使用各自绑定的 41,707 和 89,916 字符输入。[检索交接实验](../experiments/person-event-handoff-assembly.md#latest-20261204-semantic-coverage-reflexion)

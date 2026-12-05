@@ -4,7 +4,7 @@ A local, single-user workspace for the event dataset workflow:
 
 **Confirm scope → Search → Review material and freeze input → Build draft EPG → Review and revise → Accept and export.**
 
-For a catalogued person, start with the [Chinese Person-EPG walkthrough](../person-epg/workflow/0-overview.md). Codex prepares the research plan outside the workbench. The workbench takes over at Event selection and receives the signed-off content review after construction.
+For a person event, the owner confirms the research scope. Members select the event, freeze the evidence, build a draft and submit it from the workbench. Codex reviews the version against the evidence. The owner decides whether to accept it or return it for revision. [Chinese Person-EPG walkthrough](../person-epg/workflow/0-overview.md)
 
 ## Start
 
@@ -38,7 +38,7 @@ For a person Event, follow these controls in order:
 | Person build task | Save the selected material and configuration, then **开始人物构建**. Inspect the graph, checks and Gantt. A `partial` can be inspected and, where supported, revised under **检查与收尾**. A complete `draft` is eligible for content review. |
 | 数据集 → 人物事件 → 事件图 | **将此版本送审** names one draft for this Event. **任务中心 → 待处理 → 图审核 → 下载审核包** provides the graph, HTML, actual input and review template. |
 | 任务中心 → 批量送审 | Select one draft per event, then **送审并推送** to open one dataset PR for the batch. |
-| 任务中心 → 待处理 → 图审核 | After merging the submission PR, sync the dataset and upload the completed external `review.md` in **负责人审核**. Choose **正式收录** or **退回此事件修订**. Collection writes the three reviewed files and the `accepted` catalog entry. The dedicated post-build Codex review Skill is pending. |
+| 任务中心 → 待处理 → 图审核 | After merging the submission PR, sync the dataset. The [Codex review Skill](../../skills/review-person-epg/SKILL.md) applies supported repairs, rechecks the revised draft and prepares its recommendation. Open the prepared report or upload `review.md` in **负责人审核**. The owner chooses **正式收录** or **退回此事件修订** here, or instructs the supervisor to record that decision locally. [Supervisor procedure](../person-epg/workflow/supervisor-collection.md) |
 
 For a standalone question or a batch of local ordinary events, open **任务中心 → 独立与批量检索**.
 Selecting several events with confirmed scopes saves one task per event. Per-task overrides are available under **调整配置**.
@@ -160,8 +160,7 @@ search creates another task; it does not erase earlier originals or approvals.
    Person tasks retain their person/storyline/event identity and can prepare a
    separate [native single-event build](../person-epg/builder/usage.md) after material
    confirmation. Each saved native draft has a [scrollable event graph](../person-epg/visualization/usage.md)
-   that can be regenerated from the JSON without model calls. Content review remains
-   pending; no review Skill or automatic final acceptance is introduced.
+   that can be regenerated from the JSON without model calls. Members can then select that version for batch submission. Codex checks a submitted draft against its frozen evidence and prepares a recommendation for the owner.
 
 Saving task-specific edits never modifies the source CSV or research plan. Later
 catalog changes do not change existing task snapshots. Catalog status values do
@@ -211,16 +210,9 @@ Original source downloads and unselected bodies remain ignored;
 retries and reassembly never silently replace a collection.
 
 Completed person drafts can be marked **舍弃** and later restored without changing
-their execution status. After external content review, upload the version-bound
-`review.md` and confirm collection of `epg.json`, `gantt.html`, and `review.md` to
-`epg/`. The registry and the interface then recognize that accepted version.
-Search and graph collections can be withdrawn with a reason; their exact bytes
-are archived locally and lightweight receipts are retained.
+their execution status. Submit complete drafts from **任务中心 → 批量送审**. After the dataset PR is merged, Codex can review the shared package, apply supported corrections and prepare a version-bound `review.md` with `decision: pending`. For a local partial build, the review Skill can close evidence-backed items offline or identify the checkpoint that needs further Builder work. [Person-EPG review workflow](../person-epg/workflow/4-review-and-collection.md)
 
-See [Catalog collection and withdrawal](catalog-collection.md) for the controls,
-review binding, protected files and distinction between collection and execution.
-The content review Skill remains separate work. These actions never launch a
-model and do not force partial output into draft or accepted status.
+The owner chooses a version and gives the supervisor a decision to record, or uses **负责人审核** in the workbench. Acceptance files `epg.json`, `gantt.html` and `review.md` under the event’s `epg/` and updates the registry. A return records feedback against the reviewed version. Search and graph collections can be withdrawn with a reason, preserving their exact bytes locally and a receipt in the dataset. [Supervisor commands](../person-epg/workflow/supervisor-collection.md) · [Catalog collection and withdrawal](catalog-collection.md)
 
 ## Execution and recovery boundaries
 
