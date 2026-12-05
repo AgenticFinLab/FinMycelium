@@ -1,16 +1,16 @@
 # 环境配置与工作台启动
 
-本手册供在自己电脑上参与 Person-EPG 构建的成员使用。负责人准备人物研究计划。成员选择事件，完成检索、冻结材料、构建和送审。负责人收到送审包后逐事件审核、正式收录。
+本手册供在自己电脑上参与 Person-EPG 构建的成员使用。负责人用 Codex 准备人物研究计划并确认范围。成员选择已确认的事件，完成检索、冻结材料、构建和送审。Codex 按版本给出审核建议，负责人逐事件决定收录或退修。
 
 ## 首次启动
 
 使用 Linux 或 Windows 的 WSL2，在同一个 Linux 环境中安装 Python 3.12、Git 和 GitHub CLI（`gh`）。工作台使用 POSIX 文件锁。GitHub CLI 用于送审前的账号授权和创建 PR。[GitHub CLI 安装说明](https://cli.github.com/)
 
-将 FinMycelium、EPG-dataset 和 lmbase 克隆到同一父目录。已有检出可以直接使用。合并到主分支前，请使用团队提供的、包含本手册的 FinMycelium 分支。成员需要 FinMycelium 和 lmbase 的读取权限，以及 EPG-dataset 的送审分支写权限。若私有仓库在首次克隆时提示登录，可先运行 `gh auth login --hostname github.com --git-protocol https --web`，然后用 `gh auth setup-git --hostname github.com` 配置 Git 凭据。工作台会复用这个账号。
+将 FinMycelium、EPG-dataset 和 lmbase 克隆到同一父目录。团队使用 FinMycelium 的 `person-epg-muhan` 分支和 EPG-dataset 的 `main`。已有 FinMycelium 检出可先在该仓库运行 `git fetch`、`git switch person-epg-muhan` 和 `git pull --ff-only`。成员需要 FinMycelium 和 lmbase 的读取权限，以及 EPG-dataset 的送审分支写权限。若私有仓库在首次克隆时提示登录，可先运行 `gh auth login --hostname github.com --git-protocol https --web`，然后用 `gh auth setup-git --hostname github.com` 配置 Git 凭据。工作台会复用这个账号。
 
 ```bash
-git clone https://github.com/AgenticFinLab/FinMycelium.git
-git clone https://github.com/AgenticFinLab/EPG-dataset.git
+git clone --branch person-epg-muhan https://github.com/AgenticFinLab/FinMycelium.git
+git clone --branch main https://github.com/AgenticFinLab/EPG-dataset.git
 git clone https://github.com/AgenticFinLab/lmbase.git
 cd FinMycelium
 python3.12 -m venv .venv
@@ -50,6 +50,6 @@ PYTHONPATH=../lmbase python -m finmy.workbench --dataset-root ../EPG-dataset --p
 | 在「数据集 → 人物事件」选择人物、故事线和 Event，核对研究范围后启动 Search。 | 检索任务中能看到来源、原文片段和仍待解决的问题。 |
 | 核对本次交接材料并冻结，准备并启动人物 Build。 | 构建使用可追溯的输入版本。完整草稿具备结构检查与同版本 Gantt。 |
 | 在「任务中心 → 批量送审」勾选一个或多个事件，每个事件指定一个构建版本。可展开「本次提交文件」核对清单。 | 点击「送审并推送」后得到一个 PR 链接。推送中断时重新选择同一批版本，工作台复用原分支与 PR。 |
-| 负责人合并送审 PR，在自己的工作台点「设置 → GitHub → 同步数据集 main」，打开「任务中心 → 待处理 → 图审核」。 | 在另一份检出中也能下载审核包、读实际证据，逐事件收录或退修。成员通过同一入口同步，在人物事件详情的「负责人退修意见」下载反馈。 |
+| 负责人合并送审 PR，将本地 EPG-dataset 同步到 `main` 最新提交。可在数据集检出运行 `git pull --ff-only origin main`，也可在工作台点「设置 → GitHub → 同步数据集 main」。 | [Codex 审核 Skill](skills/review-person-epg/SKILL.md) 读取同步后的送审包，对照原文修订、复审，并在本地备好最终版本和报告。负责人可在主管窗口逐事件确认版本和决定，由主管执行并回读回执，也可在「负责人审核」办理。[主管操作手册](docs/person-epg/workflow/supervisor-collection.md) |
 
 每个送审包位于数据集的 `workbench/review/`，正式成果写入对应事件的 `epg/`。负责人把审核产生的目录、登记表和回执按项目 Git 流程提交。GitHub 上采纳送审 PR 只登记待审材料。审核标准、退修和收录见[人物工作流](docs/person-epg/workflow/4-review-and-collection.md)。

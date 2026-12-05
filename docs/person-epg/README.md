@@ -11,7 +11,7 @@
 | 检索原文，确认并冻结构建输入 | [工作流中的检索交接](workflow/2-search-and-handoff.md) · [检索器设计](search/0-overview.md) |
 | 构建草稿，检查输出或恢复任务 | [工作台构建操作](builder/usage.md) · [构建器设计](builder/0-overview.md) |
 | 阅读和导出事件图，沿引文回查来源 | [交互图操作](visualization/usage.md) · [可视化设计](visualization/0-overview.md) |
-| 审核内容、处理待办并正式收录 | [审核与收录](workflow/4-review-and-collection.md) · [接通前验收记录](workflow/5-verification.md) |
+| 审核内容、处理待办并正式收录 | [审核 Skill](../../skills/review-person-epg/SKILL.md) · [审核与收录](workflow/4-review-and-collection.md) · [接通前验收记录](workflow/5-verification.md) |
 
 [人物实验记录](experiments/README.md)按研究问题索引结果。早期设计笔记包括[术语映射](notes/glossary-and-mapping.md)、[生产复核设想](notes/production-review.md)和[训练与评测设想](notes/benchmark-and-dataset.md)。
 

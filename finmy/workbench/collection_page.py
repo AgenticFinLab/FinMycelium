@@ -1,9 +1,11 @@
 """Small explicit collection controls in the existing task panels."""
 import streamlit as st
+from finmy.search.state import digest
 
 from .catalog_actions import collected_search, confirm_search, search_collection, withdraw_search
 from .graph_collection import (build_collection, collect_graph, graph_collection,
-                               review_template, withdraw_graph)
+                               reviewed_artifacts, withdraw_graph)
+from .review_record import check_recommendation, owner_decision, parse_review, template_for_binding
 
 
 def search_collection_panel(controller, task_id, data, *, active=False, read_only=False):
@@ -79,16 +81,34 @@ def graph_collection_panel(controller, row):
             st.caption('完成 draft 并恢复待审核后，才可提交内容审核记录。')
             return
         try:
-            template = review_template(row)
+            binding = reviewed_artifacts(row)['binding']
+            template = template_for_binding(binding)
         except (ValueError, OSError, KeyError) as exc:
             st.error(str(exc)); return
         st.download_button('下载本图审核记录模板', template, 'review.md', key='review-template-'+row['id'])
         review = st.file_uploader('已完成的 review.md', type=['md'], key='review-upload-'+row['id'])
-        approved = st.checkbox('确认此版本已通过内容与证据审核，允许正式收录', key='accept-graph-'+row['id'])
+        raw = review.getvalue() if review is not None else b''
+        pending = False
+        if review is not None:
+            try:
+                if len(raw) > 2*1024*1024: raise ValueError('审核记录过大')
+                meta = parse_review(raw)
+                pending = meta['decision'] == 'pending'
+                if not pending and meta.get('recommendation') in {'accept', 'needs_revision'}:
+                    raise ValueError('Codex 的报告须保留 decision: pending，由负责人决定正式收录')
+                if pending:
+                    check_recommendation(raw, binding)
+                    st.write('审核建议 · ' + ('建议收录' if meta['recommendation'] == 'accept' else '建议退修'))
+                    with st.expander('查看审核记录'):
+                        st.text(raw.decode('utf-8-sig'))
+            except (ValueError, KeyError) as exc:
+                st.error(str(exc))
+                return
+        approved = st.checkbox('确认此版本已通过内容与证据审核，允许正式收录', key='accept-graph-'+row['id']+digest(raw))
         if st.button('收录审核通过的图', key='collect-graph-'+row['id'], disabled=not approved or review is None):
             try:
-                raw = review.getvalue()
-                if len(raw) > 2*1024*1024: raise ValueError('审核记录过大')
+                if pending:
+                    raw = owner_decision(raw, binding, 'accepted')
                 collect_graph(controller, row['id'], raw, confirmed=True)
                 st.rerun()
             except (ValueError, OSError, KeyError) as exc: st.error(str(exc))

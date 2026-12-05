@@ -41,7 +41,8 @@ setuptools.setup(
     long_description=get_long_description(),
     long_description_content_type="text/markdown",
     url="https://github.com/AgenticFinLab/FinMycelium",
-    packages=setuptools.find_packages(exclude=["tests"]),
+    packages=setuptools.find_packages(exclude=["tests"]) + ["finmy.workbench.review_assets"],
+    package_dir={"finmy.workbench.review_assets": "skills/review-person-epg/assets"},
     python_requires=">=3.11",
     install_requires=get_requirements(),
     extras_require={"tests": ["pytest"]},
@@ -49,6 +50,7 @@ setuptools.setup(
     package_data={
         "configs": ["*.yml", "uTEST/builder/*.yml"],
         "finmy.workbench": ["style.css"],
+        "finmy.workbench.review_assets": ["review-template.md"],
         "finmy.person_epg": ["schema.json", "schema_model.json", "gantt.html"],
         "finmy.person_epg.event": ["graph.html", "graph_authored.html", "graph_inspector.js"],
     },

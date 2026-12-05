@@ -281,10 +281,7 @@ An explicit directory may be supplied. Use the same directory and `resume=True`
 to recover it. Without an injected offline model, execution requires
 `allow_network=True`; saving a task grants no such permission.
 
-No build writes to the accepted `person-epg/` catalog, changes CSV execution status,
-performs Git operations or invokes a content-review Skill. Members can submit a batch
-from the workbench after their builds finish. The owner reviews and collects each
-event before whole-person aggregation. [Review workflow](../workflow/4-review-and-collection.md)
+A build saves its run artifacts. Members submit complete drafts in a batch from the workbench. Codex checks each selected version against its evidence and recommends acceptance or revision. The owner decides per event and can authorize the supervisor to file and verify that decision. [Review workflow](../workflow/4-review-and-collection.md)
 
 ## Gantt and historical graphs
 

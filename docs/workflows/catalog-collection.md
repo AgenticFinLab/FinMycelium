@@ -1,7 +1,6 @@
 # Catalog collection and withdrawal
 
-Collection is an explicit workbench action, separate from retrieval, construction
-and content review. It does not start a model or search request.
+Members confirm search material in the workbench. For person graphs, the owner decides on a reviewed version and can authorize the supervisor to file that decision. Collection uses the saved artifacts and runs offline.
 
 ## Confirm search material
 
@@ -45,11 +44,9 @@ Open **任务中心 → 待处理** and select **图审核** to find a nominated
 `workbench/review/<person_id>/<storyline_id>/<event_id>.json` and binds the build
 ID to the graph, Gantt and effective input hashes. In **任务中心 → 批量送审** select one
 draft per event and push the batch. One dataset PR carries the selected pointers,
-versioned packages and corresponding records. After the PR is merged, the owner
-syncs the dataset, downloads the materials from **图审核** and opens **负责人审核**.
+versioned packages and corresponding records. After the PR is merged, sync the dataset’s `main` branch and open the versioned package directly or download its ZIP from **图审核**.
 The package carries the native checks and any pre-supplement input. Older pointer-only
 records still require the source build to generate a portable package. [Team setup](../../ENVIRONMENT.md)
-
 
 ## Discard a draft
 
@@ -61,17 +58,9 @@ graph first if it must then be discarded.
 
 ## Collect a reviewed person Event
 
-1. From the shared review queue, download the package and fill out a copy of `review.md`. Local build tasks also offer **本图审核记录模板**. Review the graph and
-   evidence outside the interface and complete `review.md`. The unified content
-   review step is designed for Codex with a dedicated Skill. That Skill is pending.
-   The current workbench accepts an external review tied to the selected artifacts.
-2. Upload the completed record and explicitly confirm collection. The YAML header
-   binds `event_id`, `build_task_id`, `graph_sha256`, `input_sha256`, and
-   `gantt_sha256`; complete `reviewer`, `reviewed_at` and `decision: accepted`.
-   The body records findings, remaining uncertainties and the acceptance conclusion.
-3. The workbench verifies the frozen input, draft/checks/Gantt bindings, catalog
-   identity and review. It copies the exact `epg.json`, `gantt.html`, `review.md`
-   to the event's `epg/`, then sets `events.csv` to `accepted` with relative paths.
+1. Give Codex the selected package. It checks the draft against the effective input, applies supported corrections, regenerates the Gantt and reviews the final version. The report records the findings, remaining uncertainty and recommendation. Its header binds the event and build IDs to the graph, input and Gantt hashes. [Review Skill](../../skills/review-person-epg/SKILL.md) · [Shared report template](../../skills/review-person-epg/assets/review-template.md)
+2. Prepare the reviewed version in the owner’s dataset checkout with `--prepare-for-owner`. Codex leaves `decision: pending` with a recommendation of `accept` or `needs_revision`. Independent archives can enter the queue with a verified native parent. [Versioned corrections](../../skills/review-person-epg/references/revising-drafts.md)
+3. The owner identifies the version and chooses acceptance or revision. The supervisor records that instruction using `python -m finmy.workbench.person_decision` and reads back the result. The owner can also use **负责人审核** with the prepared report or a matching upload. Both paths preserve the recommendation. Acceptance files `epg.json`, `gantt.html` and `review.md` in the event’s `epg/` and records their relative paths in `events.csv`. A return saves the feedback against the reviewed version. [Supervisor procedure](../person-epg/workflow/supervisor-collection.md)
 
 Refresh derives **已收录** and download links from intact files, review bindings,
 the current task's graph/input hashes and the matching catalog row. The same
