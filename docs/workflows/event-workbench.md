@@ -236,11 +236,18 @@ The owner chooses a version and gives the supervisor a decision to record, or us
 - Batch search preparation is supported. Automatic batch build scheduling and its
   concurrency controls are not connected. Legacy task plans remain in a separate
   history section for inspection or cancellation, never treated as actual executions.
-- Provider-reported usage is retained; missing token or monetary information is not
-  represented as zero. Credential presence is not a connectivity check.
+- Task details show provider-reported usage and a per-service cost breakdown.
 - Catalog-linked person events use the native single-event construction path.
   Choosing a person/company target in a standalone search does not by itself
   create that catalog association or change the ordinary event Builder.
+
+## Task costs
+
+Open **任务中心 → 运行记录**, select a Search or Build and expand **任务费用**. The list and the portable `summary.json` use the same breakdown. Existing tasks can be priced from saved usage offline. Each task owns its external calls, including retries and public searches launched inside a person Build. A frozen handoff, a reused checkpoint, a search-cache hit or a local embedding adds no new external call.
+
+- **服务商回报** uses the USD total on each Exa search response. **估算** applies the displayed reference price version to observed token counts or successful requests. CNY and USD are listed separately. The provider invoice accounts for free quotas, promotions and negotiated rates. [Exa search response](https://exa.ai/docs/reference/search)
+- Text model estimates use uncached input, cached input and output for each call. Output includes reasoning tokens. The default Ark Kimi, DeepSeek Flash and Doubao Seed Pro use their own rates, including applicable time bands and input tiers. TokenHub estimates use the mainland Guangzhou online list, and direct DeepSeek Flash uses its USD list. Missing cache splits or rate bands produce a range. [Ark pricing](https://docs.volcengine.com/docs/ark/model-pricing?lang=zh) · [TokenHub pricing](https://cloud.tencent.com/document/product/1823/130055/) · [DeepSeek pricing](https://api-docs.deepseek.com/quick_start/pricing/)
+- Ark text embeddings use reported input tokens. Standard Baidu Web Search and Bocha Web Search use their per-request price. An unsupported model, a missing receipt or an unconfirmed failed call is shown as **待计价** alongside any known subtotal. Research and content review run outside the workbench and have separate billing. [Baidu pricing](https://cloud.baidu.com/doc/qianfan/s/nmweljpt3) · [Bocha pricing](https://docs.bocha.cn/pricing)
 
 ## Model selection
 

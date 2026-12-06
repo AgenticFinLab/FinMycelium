@@ -9,6 +9,7 @@ import os
 import re
 import tempfile
 import time
+from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -373,6 +374,7 @@ class SparseRagBuilder(BaseBuilder):
                 raise RuntimeError("Configured model call limit reached")
             record = {
                 "agent": agent_name, "attempt": attempt, "save_name": savename,
+                "started_at": datetime.now(timezone.utc).isoformat(),
                 "status": "pending", "prompt_tokens": None, "completion_tokens": None,
                 "reasoning_tokens": None, "cached_tokens": None, "elapsed_seconds": None,
             }

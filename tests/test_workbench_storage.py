@@ -151,7 +151,7 @@ def test_ready_and_finished_search_records_are_automatic_and_private(workspace):
     assert summary['source_count'] == summary['input_source_count'] == 1
     assert summary['token_usage']['attempted_model_calls'] == 0
     assert summary['token_usage']['total_tokens'] == 0
-    assert summary['monetary_cost'] is None
+    assert summary['monetary_cost']['totals']['estimated'] == {'CNY': {'low': '0.036', 'high': '0.036'}}
     rows = list(csv.DictReader((folder / 'sources.csv').open()))
     assert rows[0]['in_input'] == 'True' and rows[0]['url'] == 'https://example.org/test'
     assert calls == ['search']

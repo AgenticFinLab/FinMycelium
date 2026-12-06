@@ -16,6 +16,7 @@ from finmy.dataset import DatasetCatalog, component, dataset_root, within
 from finmy.search.state import now, digest
 from finmy.search.summary import atomic_text, directory_lock
 from finmy.workbench.material_status import confirmations, saved_confirmations, matching_builds, disposition
+from finmy.workbench.task_cost import search_cost, build_cost
 
 README = """# Workbench records
 
@@ -457,7 +458,7 @@ def export_search(search_root, task_id):
                        for stage in selection.get('allocation', {}).get('threshold_stages', [])],
                    'complete_material_characters': selection.get('complete_material_chars'),
                    'gaps': selection.get('gaps', []), 'token_usage': token_usage,
-                   'monetary_cost': None, 'content_review': 'not_implied_by_execution',
+                   'monetary_cost': search_cost(run, data), 'content_review': 'not_implied_by_execution',
                    'handoff': input_manifest(payload) if payload else None}
         if embedding_batches:
             from finmy.search.embedding import usage_summary
@@ -546,6 +547,7 @@ def export_database(workspace):
             save(folder, 'summary.json', {'task_id': tid, 'status': row['status'],
                 **pick(body, ('finished', 'error_type', 'elapsed_seconds', 'graph_id', 'disposition', 'disposition_history')),
                 'usage': build_usage(body.get('usage')),
+                'monetary_cost': build_cost(workspace, {**row, 'body': body}),
                 'run_state': pick(body.get('run_state', {}), (
                     'execution_status', 'result_status', 'render_status', 'output', 'checks', 'facts',
                     *(('input_sha256', 'original_input_sha256', 'supplement')

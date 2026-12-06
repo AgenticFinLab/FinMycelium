@@ -47,6 +47,9 @@ def build_panel(store, task_id, row=None):
         return person_build_panel(store, controller, row, LABELS)
     st.subheader(display_name(body["event"]))
     status(build_status(row)[1], "构建 · " + task_id)
+    from .cost_panel import cost_panel
+    from .task_cost import build_cost
+    cost_panel(build_cost(store.root, row))
     st.write(body["config"]["builder_type"] + " · " + body["config"]["lm_name"])
     st.caption('构建输出：' + str(body.get('artifact_directory') or controller.root / task_id))
     if not controller.current(row):
@@ -82,4 +85,3 @@ def build_panel(store, task_id, row=None):
     with st.expander("本次配置、输入和追溯记录"):
         st.json({k:v for k,v in body.items() if k not in {"input", "event"}}, expanded=False)
         st.download_button("下载本次实际输入", encoded(body["input"]), task_id+"-input.json", key="build-input-"+task_id)
-    st.caption("调用与 token 以运行记录为准；未提供的金额不按零费用显示。")
