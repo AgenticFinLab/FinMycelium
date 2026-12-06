@@ -128,7 +128,10 @@ def test_workbench_confirm_save_and_view_without_model(setup,tmp_path,monkeypatc
     def find(items,label):return next(x for x in items if x.label==label)
     find(app.sidebar.button,'任务中心').click().run()
     assert not app.exception
+    fees = next(f.value['费用'] for f in app.dataframe if '费用' in f.value)
+    assert '估算' in fees.iloc[0]
     find(app.button, '打开任务').click().run()
+    assert any(e.label == '任务费用 · ' + fees.iloc[0] for e in app.expander)
     assert find(app.expander, '调整构建配置')
     supplement = find(app.checkbox, '逐份抽取后，用完整交接正文补读一次')
     assert supplement.value is True
@@ -149,6 +152,7 @@ def test_workbench_confirm_save_and_view_without_model(setup,tmp_path,monkeypatc
     assert (config['max_calls'], config['max_new_tokens'], config['max_context_chars'],
             config['max_read_calls'], config['max_read_chars']) == (60, 65536, 240000, 60, 160000)
     assert find(app.button,'开始人物构建').disabled
+    assert any(e.label == '任务费用 · 尚无外部调用' for e in app.expander)
     assert not store.events()
 
 

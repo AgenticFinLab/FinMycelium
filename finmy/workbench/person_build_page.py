@@ -87,6 +87,9 @@ def person_build_panel(store, controller, row, labels):
     st.subheader(event['event_name']+' — '+event['person_name'])
     from .build_page import build_status
     status(build_status(row)[1], '人物 event 构建 · '+tid)
+    from .cost_panel import cost_panel
+    from .task_cost import build_cost
+    cost_panel(build_cost(store.root, row))
     st.caption(event['storyline_name']+' · '+event['event_id']+' · '+body['person_config']['lm_name'])
     st.caption('模型输出模式：' + ('API JSON 模式' if body['person_config'].get('api_json_mode', False)
                                  else '普通（提示词约定 JSON）'))

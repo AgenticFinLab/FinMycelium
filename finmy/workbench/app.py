@@ -585,6 +585,8 @@ def focused_task(store, task_id):
 
 
 def task_workspace(store):
+    from finmy.workbench.cost_panel import cost_label
+    from finmy.workbench.task_cost import search_cost, build_cost
     controller = get_controller(str(store.root / "search"))
     builds = BuildController(store)
     events = {e["event_id"]:e for e in store.events()}
@@ -639,6 +641,13 @@ def task_workspace(store):
                and (state_filter == "全部状态" or r["code"] in buckets[state_filter])]
     records.sort(key=lambda r:r["created"], reverse=True)
     if records:
+        for record in records:
+            if record['kind'] == '检索':
+                cost = search_cost(controller.root / record['id'] / 'runs/initial', record['data'],
+                                   active=controller.active(record['id']))
+            else:
+                cost = build_cost(store.root, record['data'])
+            record['cost'] = cost_label(cost)
         keys = [r["id"] for r in records]
         table_key = "tasks-" + digest(keys)[:12]
         def select_task():
@@ -647,7 +656,7 @@ def task_workspace(store):
                 st.session_state["task-selected"] = keys[selected_rows[0]]
                 st.session_state["task-detail-id"] = keys[selected_rows[0]]
         st.dataframe([{"研究对象":r["name"], "类型":r["kind"], "状态":table_status(r["status"]),
-                       "创建时间（北京时间）":local_timestamp(r["created"]), "任务 ID":r["id"][:12]} for r in records],
+                       "费用":r["cost"], "创建时间（北京时间）":local_timestamp(r["created"]), "任务 ID":r["id"][:12]} for r in records],
                      hide_index=True, width="stretch", height=min(240, 38*len(records)+40), row_height=38,
                      on_select=select_task, selection_mode="single-row", key=table_key,
                      column_config={"研究对象":st.column_config.TextColumn(width="large"), "状态":st.column_config.TextColumn(width="medium")})
