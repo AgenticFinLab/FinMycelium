@@ -4,9 +4,16 @@
 
 ## 首次启动
 
-使用 Linux 或 Windows 的 WSL2，在同一个 Linux 环境中安装 Python 3.12、Git 和 GitHub CLI（`gh`）。工作台使用 POSIX 文件锁。GitHub CLI 用于送审前的账号授权和创建 PR。[GitHub CLI 安装说明](https://cli.github.com/)
+### 1. 准备工具
 
-将 FinMycelium、EPG-dataset 和 lmbase 克隆到同一父目录。团队使用 FinMycelium 的 `person-epg-muhan` 分支和 EPG-dataset 的 `main`。已有 FinMycelium 检出可先在该仓库运行 `git fetch`、`git switch person-epg-muhan` 和 `git pull --ff-only`。成员需要 FinMycelium 和 lmbase 的读取权限，以及 EPG-dataset 的送审分支写权限。若私有仓库在首次克隆时提示登录，可先运行 `gh auth login --hostname github.com --git-protocol https --web`，然后用 `gh auth setup-git --hostname github.com` 配置 Git 凭据。工作台会复用这个账号。
+- **Linux（含 Windows WSL2）**　在 Linux 终端安装 Python 3.12、`venv`、Git 和 GitHub CLI（`gh`）。例如在 Ubuntu 24.04 上可运行 `sudo apt update` 和 `sudo apt install python3.12 python3.12-venv git gh`。使用 WSL2 时，后续命令都在同一个 Linux 终端执行。
+- **macOS（M 系列）**　建议使用 macOS 14 或更高版本。在 Mac 终端安装原生 arm64 的 Python 3.12、Git 和 GitHub CLI。已使用 Homebrew 的成员可运行 `brew install python@3.12 git gh`。运行 `python3.12 -c "import platform; print(platform.machine())"`，确认输出 `arm64` 后再创建虚拟环境。[Homebrew 的 Python 3.12](https://formulae.brew.sh/formula/python@3.12) · [PyTorch 对较早 macOS 的兼容记录](https://github.com/pytorch/pytorch/issues/177140)
+
+### 2. 克隆三个仓库，创建虚拟环境
+
+成员需要 FinMycelium 和 lmbase 的读取权限，以及 EPG-dataset 的送审分支写权限。若首次克隆时提示登录，运行 `gh auth login --hostname github.com --git-protocol https --web`，再用 `gh auth setup-git --hostname github.com` 配置 Git 凭据。工作台送审时会复用这个账号。[GitHub CLI 安装说明](https://cli.github.com/)
+
+从准备用来存放项目的父目录开始。已有检出可直接复用，确认三个仓库并列，FinMycelium 在 `person-epg-muhan`，EPG-dataset 在 `main`。已有 FinMycelium 检出可运行 `git fetch`、`git switch person-epg-muhan` 和 `git pull --ff-only` 更新。
 
 ```bash
 git clone --branch person-epg-muhan https://github.com/AgenticFinLab/FinMycelium.git
@@ -15,15 +22,51 @@ git clone https://github.com/AgenticFinLab/lmbase.git
 cd FinMycelium
 python3.12 -m venv .venv
 source .venv/bin/activate
+```
+
+### 3. 按系统安装 PyTorch
+
+人物 Search 和 Build 通过 lmbase 调用托管模型，适配器需要导入 PyTorch，使用 CPU 即可。在刚激活的虚拟环境中执行对应系统的一条命令。[PyTorch 官方安装说明](https://pytorch.org/get-started/previous-versions/)
+
+**Linux（含 Windows WSL2）**
+
+```bash
 python -m pip install torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+```
+
+**macOS（M 系列）**
+
+```bash
+python -m pip install torch==2.10.0
+```
+
+### 4. 安装其余依赖并检查环境
+
+两个平台从这里起使用相同命令。在 FinMycelium 根目录联网安装依赖，再运行下面的离线自检，确认模型适配器可导入、数据集目录可加锁且人物主表可读。
+
+```bash
 python -m pip install -r requirements-workbench.txt
 python -m pip check
+PYTHONPATH=../lmbase python - <<'PY'
+from finmy.dataset import DatasetCatalog
+from finmy.model_api import ModelAPIInference
+from finmy.search.summary import directory_lock
+
+catalog = DatasetCatalog("../EPG-dataset")
+with directory_lock(catalog.root):
+    print("可用人物", ", ".join(person["name"] for person in catalog.people()))
+PY
+```
+
+`pip check` 应显示 `No broken requirements found.`，自检应列出人物主表中的名字。普通事件 Sparse/Agent Builder 的完整环境和本地向量模型的可选依赖另见[普通事件环境](docs/workflows/sparse-rag-build.md#install-and-configure)与[本地向量依赖](requirements-embedding.txt)。
+
+### 5. 启动工作台
+
+```bash
 PYTHONPATH=../lmbase python -m finmy.workbench --dataset-root ../EPG-dataset --port 8537
 ```
 
-在浏览器打开 `http://127.0.0.1:8537`。从「设置 → 接口与工作区」核对数据集根目录。工作台记住这次选择。下次从 FinMycelium 根目录激活环境，运行 `PYTHONPATH=../lmbase python -m finmy.workbench` 即可。开发演练可通过 `--dataset-root` 选择独立的开发数据集。
-
-人物 Search 和 Builder 共用 lmbase 的托管 API 适配器。适配器导入 PyTorch，使用 CPU 版即可。`PYTHONPATH=../lmbase` 让工作台和构建子进程读取相邻仓库的适配器源码。可在启动前运行 `PYTHONPATH=../lmbase python -c "from finmy.model_api import ModelAPIInference"`，离线检验适配器依赖。普通事件 Sparse/Agent Builder 使用完整环境。本地向量模型有单独的可选依赖。[PyTorch CPU 安装](https://pytorch.org/get-started/previous-versions/) · [普通事件环境](docs/workflows/sparse-rag-build.md#install-and-configure) · [本地向量依赖](requirements-embedding.txt)
+在浏览器打开 `http://127.0.0.1:8537`，在「设置 → 接口与工作区」核对本机 EPG-dataset 路径，再打开「数据集 → 人物事件」查看事件列表。工作台会记住数据集位置。下次从 FinMycelium 根目录激活虚拟环境，运行 `PYTHONPATH=../lmbase python -m finmy.workbench` 即可。`PYTHONPATH=../lmbase` 让工作台和构建子进程都能读取相邻仓库的适配器。开发演练可用 `--dataset-root` 选择独立的开发数据集。
 
 ## 配置模型与检索
 
