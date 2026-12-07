@@ -11,6 +11,8 @@ Use the [launch prompts and session settings](references/launch-template.md). Th
 
 ## 1. Establish exactly what is under review
 
+For a member batch, use the [supervisor runbook](../../docs/person-epg/workflow/supervisor-collection.md) and the [batch prompt](references/launch-template.md). Inspect the original PR branch before merge. Copy an intake run to the review workspace for repairs; retain the member snapshot. Return each reviewed package and report, or its actionable closeout, on the original branch. The owner confirms the list and merges before formal collection.
+
 Start with the native run directory, the version directory from the dataset, or the ZIP downloaded from the workbench. In a batch, keep each event's evidence and report separate. Use the FinMycelium checkout and its Python environment.
 
 ```bash

@@ -13,6 +13,12 @@ Select the model and reasoning effort in the Codex window, or start from the Fin
 codex -m gpt-6.2-sol -c 'model_reasoning_effort="high"'
 ```
 
+### Review a member batch PR
+
+```text
+Follow skills/review-person-epg/SKILL.md and the supervisor collection runbook for AgenticFinLab/EPG-dataset PR #{{number}}. Check out its head in {{pr_dataset_checkout}} and work in {{independent_review_directory}}. Use the files in that PR. Review each original version separately. For a partial, preserve the native input, work on a copy, close supported items offline, and identify or resume the necessary Builder step within the authorized scope. Review verified drafts against the frozen evidence, apply supported corrections, and self-check each final review.md. Prepare the exact reviewed versions and recommendations, or a closeout.md for events needing further work. Commit and push the event summary and review files to this same PR branch. Give me the head commit and the event list. I will confirm the outcomes and merge. Formal collection follows my version-specific decision on the merged dataset.
+```
+
 ### Review a partial build or a draft
 
 ```text

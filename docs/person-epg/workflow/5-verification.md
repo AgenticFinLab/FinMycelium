@@ -2,7 +2,15 @@
 
 2026-12-05 的验收覆盖部分构建离线收尾、内容审核与修订，以及主管按负责人决定登记、回读正式文件。真实归档用于审核复测，收录和退修在独立的临时数据集中演练。
 
-## 两份真实样例的结果
+## 2026-12-07 · 在原 PR 审核混合批次
+
+发布前在带本机 Chromium 的环境执行 `python -m pytest -q`，1,869 项测试和 82 个子测试通过。
+
+同一批送一份 draft、两份 partial。移开成员运行目录后，主管从新 Git 检出打开全部材料。一份部分图在工作副本中离线收尾成 draft，另一份保留待续建记录，并在单独副本中用离线模型从原生检查点走完关系阶段。成员重试仍返回原 PR。模拟负责人合并后，从新的 main 检出按版本办理一条收录、一条退修，第三条保留收尾记录。测试使用真实本地 Git 远端，GitHub 接口用模拟响应。[混合批次、旧 PR 与工作台测试](../../../tests/test_member_pr_review.py)
+
+两份 E0034 历史归档按同一规则导出并重开。12 月 4 日版本共 11 个文件、约 4.02 MiB，Skill 读到 13 项未完成任务；12 月 1 日版本共 11 个文件、约 4.26 MiB，读到 22 项。两份裁剪归档均未保留原生检查点，覆盖的是冻结材料与收尾待办的可读性。成员报告的 36 项待复核属于另一运行，须从该成员实际 PR 核对。
+
+## 两份真实样例的内容审核结果
 
 两份归档都是巴菲特的高盛危机投资 `PERSON-0001-E0034`。原始运行保存在 EPG-work 的试跑区。复测窗口使用 `gpt-6.2-sol` 和 `high`，在各自冻结材料上复用了第一轮提案。原始运行保持 `partial`，两个离线后继都通过了 `draft` 和内容审核。本轮新增 Builder 及检索调用均为零。
 
@@ -26,7 +34,7 @@
 | 收尾、修订与内容审核 | Mina Lee 合成用例走通 `partial → draft`。Codex 据冻结原文修正公开回应所指的简报日期，保存后继、重绘、自审报告，最终建议 `accept`，决定保留 `pending`。旧报告在新图上校验失败。[审核回归](../../../tests/test_person_review_skill.py) |
 | 团队送审、负责人决定与撤回 | 从模拟检索和冻结材料到原生构建、绘图和 ZIP 下载已在临时目录走通。另用两个独立检出和本地 Git 远端交接一批两个事件，推送后创建 PR 中断，重试复用原分支。负责人在没有成员运行文件的机器上可逐事件收录或退修。已退修的版本可接续，负责人可采纳或改判 Codex 的建议。收录后的三条成果路径可读取，撤回后回到 `in_review`。GitHub 授权与 PR 响应使用模拟服务。[批量交接](../../../tests/test_team_delivery.py) · [审核包](../../../tests/test_person_data_page.py) · [收录与撤回](../../../tests/test_catalog_actions.py) |
 
-本次合并前使用本地 Chromium 运行全量离线回归，1,858 项测试和 82 个子测试通过。包含人物图浏览器用例、旧审核包兼容、主管按版本收录和退修。可在 FinMycelium 根目录运行 `python -m pytest -q` 复跑全套，或运行下面两组重点用例。先将 `FINMY_TEST_CHROMIUM` 设为本机 Chromium 可执行文件的完整路径。
+2026-12-05 的合并前使用本地 Chromium 运行全量离线回归，1,858 项测试和 82 个子测试通过。包含人物图浏览器用例、旧审核包兼容、主管按版本收录和退修。可在 FinMycelium 根目录运行 `python -m pytest -q` 复跑全套，或运行下面两组重点用例。先将 `FINMY_TEST_CHROMIUM` 设为本机 Chromium 可执行文件的完整路径。
 
 ```bash
 python -m pytest -q tests/test_person_research_sources.py tests/test_search_evidence_routing.py tests/test_search_semantic_coverage.py tests/test_search_context_reset.py

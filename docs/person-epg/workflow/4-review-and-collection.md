@@ -9,9 +9,9 @@
 | 原生运行目录，完整 `draft` | Codex 直接做内容审核，按原文自行修订归属、时间、关系等问题，在最后一个版本自审 `review.md`。独立试跑交付到单独的工作目录。 |
 | 已有部分图，冻结原文和回执足以处理待办 | Codex 离线修订并复检。后继成为完整 `draft` 后，在同一次任务中继续内容审核。 |
 | 原生运行中断或只有部分结果，必要构建步骤缺少可用结果 | 定位尚未完成的步骤，核对原任务及可复用检查点。工作台「准备恢复构建」后，按该任务获准的调用范围启动。若原任务无法恢复，记录具体原因及所需输入。 |
-| 成员提交的完整 `draft` | 在「任务中心 → 批量送审」按人物或故事线勾选事件，每条选一版，再点「送审并推送」。同一批共用一个 EPG-dataset PR。负责人合并并同步数据集 main 后，把共享版本目录或「任务中心 → 待处理 → 图审核」下载的 ZIP 交给 Codex。[成员设置](../../../ENVIRONMENT.md) · [审核包内容](../../../finmy/workbench/review_package.py) |
+| 成员批量提交的 `partial` 或 `draft` | 在「任务中心 → 批量送审」每个事件选一个版本，一次推送一个 PR。主管检出原分支，从 partial 的 `intake/<版本>/run/` 或 draft 的版本目录进入审核，把收尾记录或最终报告回交原 PR。[成员设置](../../../ENVIRONMENT.md) · [主管操作手册](supervisor-collection.md) |
 
-在 FinMycelium 检出目录打开 Codex，选 `gpt-6.2-sol` 和 `high`。首次任务直接复制启动模板的 **Review a partial build or a draft**，填入运行目录或审核包、独立审核工作目录。团队送审时再填负责人的本地 EPG-dataset 路径。收到退修意见或要复核既有报告时，使用同一模板的 **Revisit a review**，指定原版本、报告和反馈。[审核启动模板](../../../skills/review-person-epg/references/launch-template.md) · [审核 Skill](../../../skills/review-person-epg/SKILL.md)
+在 FinMycelium 检出目录打开 Codex，选 `gpt-6.2-sol` 和 `high`。成员 PR 使用启动模板的 **Review a member batch PR**。对独立运行复制 **Review a partial build or a draft**，填入运行目录或审核包、独立审核工作目录。团队送审时再填负责人的本地 EPG-dataset 路径。收到退修意见或要复核既有报告时，使用同一模板的 **Revisit a review**，指定原版本、报告和反馈。[审核启动模板](../../../skills/review-person-epg/references/launch-template.md) · [审核 Skill](../../../skills/review-person-epg/SKILL.md)
 
 ## Codex 如何完成审核
 
@@ -20,11 +20,11 @@
 3. **按证据修订并复审。** Codex 自行修复原文足以解决的问题，保留父版本，记录对象、字段、原值、新值、理由及证据 ID。检查新图、重绘 Gantt、重新打开受影响的原文，复核关联对象和结论。仍缺证据时，写明缺口对判断的影响。[修订与复审](../../../skills/review-person-epg/references/revising-drafts.md)
 4. **自审最终的 `review.md`。** 用工作台和 Skill 共用的报告模板，复读决定结论的原文并检查反证。报告绑定 Event ID、构建任务 ID，以及图、生效输入、Gantt 的三份 SHA-256。Codex 填 `recommendation: accept` 或 `recommendation: needs_revision`，保留 `decision: pending`，再对最终版本运行 `--check-review`。[审核报告模板](../../../skills/review-person-epg/assets/review-template.md)
 
-独立试跑交付已校验的报告、对应版本及剩余限制。选用其中一版时，主管可用 `--archive-parent` 从已验证的原生草稿复演并登记，无需成员 PR。已有共享送审版本时，在最终校验命令上附加 `--prepare-for-owner` 和负责人本地 EPG-dataset 路径，将匹配的版本和建议放入待审队列。若负责人此前已正式退修，从退修记录指向的父版本准备后继。完整命令见[修订与交接说明](../../../skills/review-person-epg/references/revising-drafts.md)。
+独立试跑交付已校验的报告、对应版本及剩余限制。选用其中一版时，主管可用 `--archive-parent` 从已验证的原生草稿复演并登记，无需成员 PR。成员 PR 的最终版本和建议用 `--prepare-for-owner` 准备在该 PR 检出中。从交接的 partial 收尾成稿时同时指定 `--archive-parent` 和 `--from-intake`。若负责人此前已正式退修，从退修记录指向的父版本准备后继。完整命令见[修订与交接说明](../../../skills/review-person-epg/references/revising-drafts.md)。
 
 ## 负责人如何决定
 
-本地默认由负责人在主管对话中指明事件、版本和决定，主管 Codex 执行收录或退修、回读文件并交付回执。下一任主管可用相同入口查询或重试。初次登记独立归档时，同时保留原始包和数据集包之间的映射。[主管操作手册与命令](supervisor-collection.md)
+负责人看原 PR 的逐事件清单，明确各事件的版本和决定并亲自合并。主管同步 main，逐项办理获准的收录或退修，核对回执并提交正式变更。待续建事件保留其收尾记录。下一任主管可用相同入口查询或重试。初次登记独立归档时，同时保留原始包和数据集包之间的映射。[主管操作手册与命令](supervisor-collection.md)
 
 负责人也可打开「任务中心 → 待处理 → 图审核 → 负责人审核」，阅读建议或上传同版 `review.md` 后进行选择。两种入口沿用同一套收录与退修操作。
 

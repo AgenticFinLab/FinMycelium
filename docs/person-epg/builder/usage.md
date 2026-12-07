@@ -10,7 +10,7 @@ The ordinary AgentEventBuilder and SparseRagBuilder paths retain their own proto
 2. Inspect retained material, actual builder input and gaps. Under **构建本条人物 event**, choose the independent build model, output mode and limits, then confirm the material. **保存人物构建任务** freezes the task without model calls.
 3. In **任务中心**, explicitly allow calls and select **开始人物构建**.
 4. Inspect JSON, the interactive event graph, checks, source handoff and cumulative calls. Execution, completeness and rendering have separate statuses. A draft still requires content and evidence review.
-5. For team review, use **任务中心 → 批量送审** to select a build per event and push one PR. After that PR is merged, the owner syncs the dataset, opens **待处理 → 图审核**, and records each decision under **负责人审核**. [Review and collection](../workflow/4-review-and-collection.md)
+5. Select one saved build per event in **任务中心 → 批量送审**. A batch can mix stopped partial graphs and drafts. The supervisor reviews on the original PR branch, the owner confirms the event list and merges, then the supervisor files each authorized decision on the merged dataset. [Review and collection](../workflow/4-review-and-collection.md)
 
 Choose the model service and its console model ID separately. TokenHub uses
 `lm_name="tokenhub/<console-model-id>"`, with local `HUNYUAN_API_KEY` and
@@ -281,7 +281,7 @@ An explicit directory may be supplied. Use the same directory and `resume=True`
 to recover it. Without an injected offline model, execution requires
 `allow_network=True`; saving a task grants no such permission.
 
-A build saves its run artifacts. Members submit complete drafts in a batch from the workbench. Codex checks each selected version against its evidence and recommends acceptance or revision. The owner decides per event and can authorize the supervisor to file and verify that decision. [Review workflow](../workflow/4-review-and-collection.md)
+A build saves its run artifacts. Members can submit stopped partial graphs and complete drafts together in one workbench batch. Codex checks each selected version against its evidence and recommends acceptance or revision. The owner decides per event and can authorize the supervisor to file and verify that decision. [Review workflow](../workflow/4-review-and-collection.md)
 
 ## Gantt and historical graphs
 
