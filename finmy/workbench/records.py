@@ -35,9 +35,10 @@ Do not edit generated files to change a live run; use the workbench.
 Runtime status and catalog acceptance are separate. Accepted EPGs and Gantt files
 are collected into event-epg/ or person-epg/ after review.
 
-SQLite, source bodies, raw responses, checkpoints and logs remain under ignored
-output/. These records support inspection and provenance, not complete runtime
-restoration without the original workspace. Use Tasks → 批量送审 to push only the selected materials on a review branch and open a PR.
+A member batch PR can contain both saved partial graphs and drafts. A partial intake
+includes its frozen input, native results, task receipts and available checkpoints.
+SQLite, unselected downloads and worker logs stay in ignored output. Review on the
+member branch, merge after the owner confirms the event list, then collect authorized events on main.
 """
 
 SEARCH_KEYS = ('providers', 'max_results', 'max_search_requests', 'max_read_sources',

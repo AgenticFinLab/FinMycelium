@@ -5,12 +5,12 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+from urllib.parse import quote
 from threading import Thread
 
 from finmy.dataset import output_directory
-from finmy.search.state import digest
 from finmy.search.summary import directory_lock
-from .review_delivery import delivery_files
+from .review_delivery import batch_id, batch_index, delivery_files, incoming_relative
 from .review_package import selection_path
 from .review_selection import decision_path
 
@@ -97,15 +97,31 @@ def _blob(root, commit, path):
     return entry.split('\t', 1)[0].split(' ')[-1] if entry else None
 
 
+def _tree_blobs(root, commit, paths):
+    objects = {}
+    # A folder can contain hundreds of checkpoint files. Keep argument sizes bounded.
+    for offset in range(0, len(paths), 128):
+        entries = _command(['git', 'ls-tree', '-rz', commit, '--', *paths[offset:offset+128]], root).stdout
+        for entry in filter(None, entries.split(b'\0')):
+            meta, path = entry.split(b'\t', 1)
+            mode, kind, oid = meta.decode().split()
+            if mode != '100644' or kind != 'blob':
+                raise ValueError('送审路径须为常规文件')
+            objects[path.decode()] = oid
+    return objects
+
+
 def _new_commit(root, base, files, items, identity, local_ref):
     with tempfile.TemporaryDirectory() as temporary:
         env = {'GIT_INDEX_FILE': str(Path(temporary)/'index')}
         _git(root, 'read-tree', base, env=env)
         changes = []
+        base_tree = _tree_blobs(root, base, list(files))
+        local_tree = base_tree if _head(root, 'HEAD') == base else _tree_blobs(root, 'HEAD', list(files))
         for name, raw in sorted(files.items()):
             blob = _git(root, 'hash-object', '-w', '--stdin', data=raw)
-            upstream = _blob(root, base, name)
-            if upstream != blob and upstream != _blob(root, 'HEAD', name):
+            upstream = base_tree.get(name)
+            if upstream != blob and upstream != local_tree.get(name):
                 raise ValueError('远端材料或送审版本已变化，请先同步数据集再核对')
             changes.append(f'100644 {blob}\t{name}\0'.encode())
         _git(root, 'update-index', '-z', '--index-info', data=b''.join(changes), env=env)
@@ -133,7 +149,7 @@ def publish_batch(root, items):
     if who['permission'] not in {'ADMIN', 'MAINTAIN', 'WRITE'}:
         raise ValueError(f"{who['login']} 需要 EPG-dataset 的送审分支写权限")
     files = delivery_files(root, items)
-    batch = digest(sorted(i['package_version'] for i in items))[:24]
+    batch = batch_id(batch_index(items))
     branch = 'review/batch-' + batch
     local_ref = 'refs/finmy/review-batches/' + batch
     lock = output_directory(root, 'workbench', 'review-submissions')
@@ -144,16 +160,17 @@ def publish_batch(root, items):
         if previous:
             if previous['state'] == 'CLOSED':
                 raise ValueError('该批次的 PR 已关闭，请核对原 PR 后再送审')
-            if commit and previous['headRefOid'] != commit:
-                raise ValueError('该批次的远端提交已变化，请核对原 PR')
-            if not commit:
-                _git(root, *TRANSPORT, 'fetch', '--no-tags', 'origin', previous['headRefOid'])
+            if previous['headRefOid'] != commit:
+                # A supervisor may have appended a reviewed successor on the original branch.
+                head = previous['headRefOid']
+                _git(root, *TRANSPORT, 'fetch', '--no-tags', 'origin', head)
                 for item in items:
-                    catalog = dict(item['catalog'], root=str(root))
-                    name = selection_path(catalog).relative_to(root).as_posix()
-                    record = json.loads(_git(root, 'show', previous['headRefOid']+':'+name))
-                    if record.get('package_version') != item['package_version']:
-                        raise ValueError('远端 PR 与选择的送审版本不符')
+                    folder = incoming_relative(root, item).as_posix()
+                    incoming = {name: raw for name, raw in files.items() if name.startswith(folder+'/')}
+                    blobs = _tree_blobs(root, head, [folder])
+                    if blobs.keys() != incoming.keys() or any(
+                            blobs[n] != _git(root, 'hash-object', '--stdin', data=raw) for n, raw in incoming.items()):
+                        raise ValueError('原 PR 中的成员交接材料与本批版本不符')
             return dict(url=previous['url'], state=previous['state'], branch=branch)
         _git(root, *TRANSPORT, 'fetch', '--no-tags', 'origin', 'refs/heads/main:refs/remotes/origin/main')
         base = _git(root, 'rev-parse', 'refs/remotes/origin/main')
@@ -165,14 +182,25 @@ def publish_batch(root, items):
                 raise ValueError('远端已有正式成果或退修结论，请同步后选择新版本')
             pointer = selection_path(catalog).relative_to(root).as_posix()
             upstream = _blob(root, base, pointer)
-            if upstream != _blob(root, 'HEAD', pointer) and upstream != _git(root, 'hash-object', '--stdin', data=files[pointer]):
+            if upstream != _blob(root, 'HEAD', pointer) and (item.get('kind') == 'partial' or
+                    upstream != _git(root, 'hash-object', '--stdin', data=files[pointer])):
                 raise ValueError('远端已更换送审版本，请先同步数据集')
         if not commit:
             commit = _new_commit(root, base, files, items, who, local_ref)
         _git(root, *TRANSPORT, 'push', 'origin', commit+':refs/heads/'+branch)
         title = f'送审 {len(items)} 个人物事件'
-        lines = [f"- {i['catalog']['event_id']} · {i['binding']['build_task_id']}" for i in items]
-        body = '本批材料进入待审核队列，逐事件完成内容与证据审核后正式收录。\n\n'+'\n'.join(lines)
+        link = f'https://github.com/{REPOSITORY}/blob/{branch}/'
+        lines = ['| 事件 | 构建版本 | 交付状态 | 审核材料 |', '| --- | --- | --- | --- |']
+        for item in batch_index(items):
+            folder = incoming_relative(root, item)
+            partial = item['kind'] == 'partial'
+            path = folder/('run/state.json' if partial else 'manifest.json')
+            label = 'partial · 待收尾' if partial else 'draft · 待内容审核'
+            lines.append(f"| {item['catalog']['event_id']} | {item['binding']['build_task_id']} | {label} | "
+                         f"[打开材料]({link}{quote(path.as_posix())}) |")
+        body = ('主管从本 PR 检出材料审核，在原分支提交逐事件报告和清单。负责人确认版本并合并，主管再办理正式收录。\n\n'
+                + '\n'.join(lines) + f'\n\n[批次清单目录](https://github.com/{REPOSITORY}/tree/{branch}/workbench/review/batches)'
+                + f' · 主管回交文件 `{batch}.md`')
         with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8') as description:
             description.write(body)
             description.flush()

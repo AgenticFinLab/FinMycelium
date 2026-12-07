@@ -3,6 +3,8 @@ import json
 from pathlib import Path
 
 from finmy.dataset import component, within
+from finmy.search.state import digest
+from .review_intake import intake_directory
 from .catalog_actions import search_collection
 from .graph_collection import graph_collection
 from .records import find_build_record
@@ -41,16 +43,23 @@ def delivery_files(root, items):
     for item in items:
         catalog = dict(item['catalog'], root=str(root))
         pointer = selection_path(catalog)
-        if selected_review(catalog) != item or graph_collection(catalog):
-            raise ValueError('送审版本已变化或已正式收录')
-        folder = version_directory(catalog, item['package_version'])
-        for name, raw in read_package(catalog, item).items():
-            include(folder/name, raw)
-        if item.get('recommendation_sha256'):
-            include(recommendation_path(catalog, item['package_version'], item['recommendation_sha256']),
-                    saved_recommendation(catalog, item))
-        # Serialize the validated snapshot, independent of later edits to the pointer.
-        include(pointer, (json.dumps(item, ensure_ascii=False, sort_keys=True, indent=2)+'\n').encode())
+        if item.get('kind') == 'partial':
+            folder = intake_directory(root, item)
+            if graph_collection(catalog) or digest(item['files']['manifest.json']) != item['package_version']:
+                raise ValueError('部分图交接版本已变化或已收录')
+            for name, raw in item['files'].items():
+                include(folder/name, raw)
+        else:
+            if selected_review(catalog) != item or graph_collection(catalog):
+                raise ValueError('送审版本已变化或已正式收录')
+            folder = version_directory(catalog, item['package_version'])
+            for name, raw in read_package(catalog, item).items():
+                include(folder/name, raw)
+            if item.get('recommendation_sha256'):
+                include(recommendation_path(catalog, item['package_version'], item['recommendation_sha256']),
+                        saved_recommendation(catalog, item))
+            # Serialize the validated snapshot, independent of later edits to the pointer.
+            include(pointer, (json.dumps(item, ensure_ascii=False, sort_keys=True, indent=2)+'\n').encode())
         build_record(item['binding']['build_task_id'], catalog, item['material_sha256'])
         adopted = search_collection(catalog)
         if not adopted or adopted['manifest']['input_sha256'] != item['material_sha256']:
@@ -85,4 +94,28 @@ def delivery_files(root, items):
                     include(path, raw_task)
                     include(summary, raw_summary)
                     include(path.with_name('sources.csv'))
+    index = batch_index(items)
+    batch = batch_id(index)
+    include(root/'workbench/review/batches'/(batch+'.json'), packaged_json(index))
     return files
+
+
+def packaged_json(value):
+    return (json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2)+'\n').encode()
+
+
+def batch_index(items):
+    return sorted((dict(kind=item.get('kind', 'draft'), catalog={k: item['catalog'][k] for k in IDENTITY},
+                        binding=item['binding'], package_version=item['package_version']) for item in items),
+                  key=lambda entry: entry['package_version'])
+
+
+def batch_id(index):
+    # Preserve the original batch identity of already published draft-only PRs.
+    return digest(sorted(item['package_version'] for item in index))[:24]
+
+
+def incoming_relative(root, item):
+    folder = (intake_directory(root, item) if item.get('kind') == 'partial'
+              else version_directory(dict(item['catalog'], root=str(root)), item['package_version']))
+    return folder.relative_to(root)

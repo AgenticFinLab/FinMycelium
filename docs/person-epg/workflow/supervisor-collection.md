@@ -2,51 +2,82 @@
 
 负责人可以在主管 Codex 对话里决定收录或退修。主管执行决定、回读正式文件，并报告结果。成员继续通过 PR 送审，审核 Codex 继续交付绑定具体版本的 `review.md` 和建议。已有明确决定时，主管可直接执行。只有建议、或同一事件有两版而负责人尚未选定时，保留待审状态。工作台的「负责人审核」也可办理同一事项。
 
-## 1. 确认版本从哪里来
+## 1. 在成员原 PR 中接手
 
-| 情形 | 主管从哪里开始 |
-| --- | --- |
-| 成员通过 EPG-dataset PR 送审 | 先确认该 PR 已合并、本地检出已同步。当前选择在 `workbench/review/<人物ID>/<故事线ID>/<事件ID>.json`。使用该版本的审核包、或以它为父版本完成的内容修订包。 |
-| 独立归档，原始运行是 `partial` | 保留原始运行与离线收尾记录。找到**已通过原生校验的 draft 运行目录**、从它生成的最终版本和最终报告。主管可以把这套材料离线登记到待审队列。原始 partial、单份报告或提案预览都不足以登记。 |
-| 工作台已登记且在本机选送的 draft | 从当前送审包开始，操作同已合并的成员送审包。 |
-
-全程在 FinMycelium 根目录运行，使用项目的 Python 环境。令 `DATASET` 指向本机 EPG-dataset，`WORK` 为独立工作目录，`FINAL` 为审核选定的最终版本目录或 ZIP，`REPORT` 为已填写并自审的报告。包内的 `review.md` 是模板。下文命令使用 Bash。
+成员可以把多个事件的 `partial` 和 `draft` 放进一个 EPG-dataset PR，每个事件选一个构建版本。主管在原 PR 分支审核，负责人最后亲自合并。以下命令从可信的 FinMycelium 人物分支根目录运行，使用项目 Python。将 `PR` 设为成员的 PR 号，`DATASET` 指向平时使用的 EPG-dataset 的 `main` 检出，`WORK` 指向本批独立工作目录。
 
 ```bash
+mkdir -p "$WORK"
+PR_DATASET="$WORK/dataset-pr"
+BRANCH=$(gh pr view "$PR" --repo AgenticFinLab/EPG-dataset --json headRefName --jq .headRefName)
+git -C "$DATASET" fetch origin "refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" refs/heads/main:refs/remotes/origin/main
+git -C "$DATASET" worktree add --track -b "$BRANCH" "$PR_DATASET" "origin/$BRANCH"
+python -m finmy.workbench.pr_review "$PR_DATASET"
 REVIEW=skills/review-person-epg/scripts/review_event.py
-python "$REVIEW" "$FINAL" --check-review "$REPORT"
 ```
 
-## 2. 备好候选与审核建议
+接续同一批时使用已有的 PR 工作目录，在提交本地审核改动后用 `git pull --ff-only` 同步。清单按事件链接成员交付的原始版本；从旧版工作台送来的 draft 批次可按初始提交识别。审核指令见[英文启动模板](../../../skills/review-person-epg/references/launch-template.md)。
 
-对已送审的版本，在本机核对父版本并复演修订。若负责人此前退修，从退修记录所指的包接续。
+| PR 中的输入 | 主管操作 |
+| --- | --- |
+| `draft` | 打开事件版本目录，双向核对图与冻结证据，修订、重绘并复审。 |
+| `partial` | 将 PR 中该事件的 `intake/<版本>` 目录设为 `INTAKE`。复制其中的 `run/` 到 `$WORK/<构建ID>/` 后检查。保留 PR 原件，在工作副本按证据收尾。需要 Builder 时使用原配置、实际输入与检查点续建；原生代码指纹、当前阻碍和可复用记录均须核对。待批准的模型调用留在收尾记录中。[收尾与续建](../../../skills/review-person-epg/references/partial-closeout.md) |
+| 独立归档或本机已选草稿 | 从已有可信版本开始，按下节登记；正式决定仍由负责人作出。 |
+
+## 2. 把逐事件结果交回原 PR
+
+每个事件用单独的工作目录。以下 `FINAL` 是完成内容审核的最终版（原生运行、版本目录或 ZIP），`REPORT` 是自审完成的报告。报告记录 `recommendation`，正式决定保留 `pending`。
+
+**成员提交的是 draft。** 将最终版本和报告登记在 PR 检出中。
 
 ```bash
-python "$REVIEW" "$FINAL" --check-review "$REPORT" \
-  --prepare-for-owner "$DATASET" > "$WORK/prepared.json"
+python "$REVIEW" "$FINAL" --check-review "$REPORT" --prepare-for-owner "$PR_DATASET"
 ```
 
-对独立归档，仅在准备采用该样例时运行下面的命令。`PARENT` 指向步骤 1 中的原生 draft 目录。工具重新校验该运行，在原始材料上逐项重放修改，再用数据集的真实目录身份登记父包和最终包。归档未另作内容修订时，`FINAL`、`PARENT` 可以同指已审核的原生 draft。已有其他待审版本时，主管先核对冲突。工作台允许负责人明确撤回旧的送审选择。
+**成员提交的是 partial，现已收尾成稿。** 将 `PARENT` 指向工作副本中已通过原生校验的完整 draft。该命令核对成员原始产物、收尾前后状态和原生修订回执，保存归档与数据集包的对应关系。未再做内容修订时，`FINAL` 和 `PARENT` 可以指向同一目录。
 
 ```bash
-python "$REVIEW" "$FINAL" --check-review "$REPORT" \
-  --archive-parent "$PARENT" --prepare-for-owner "$DATASET" > "$WORK/prepared.json"
+python "$REVIEW" "$FINAL" --check-review "$REPORT" --archive-parent "$PARENT" \
+  --from-intake "$INTAKE" --prepare-for-owner "$PR_DATASET"
 ```
 
-两条命令均只准备待审。成功后 `prepared_version` 是数据集包的版本，`recommendation_sha256` 是审核建议指纹。独立包登记时，目录身份会改变包版本号，图、输入和 Gantt 必须逐字节一致。归档对照保存在事件送审目录的 `imports/<数据集版本>.json`，含原归档版本、归档父版本和已登记的父版本。首次登记归档无需成员 PR、运行数据库或新增模型调用。该步骤保存审核所用的冻结输入；检索材料单独收录到事件 `search/` 的操作见[材料收录](../../workflows/catalog-collection.md#confirm-search-material)。
+**事件仍需续建。** 在 `workbench/review/<人物ID>/<故事线ID>/<事件ID>/closeouts/<原始交接版本>/closeout.md` 记录已处理的事项、仍缺的步骤、检查点与接续条件。若已有可复演的离线处置，写明证据、具体处置和父版本，供续建后核对。保留原生运行供后续恢复。归档若裁剪过检查点，`manifest.json` 中的 `missing_checkpoint_tasks` 列出未随包交付的已接受任务检查点。
+
+**回交清单。** 主管在原 PR 分支生成并暂存已核验的包、报告、收尾记录和清单。检查暂存内容，提交并普通推送到同一分支。重复执行后若没有差异，直接复用已有提交。远端有新提交时，先核对差异及受影响的事件版本，再追加结果。
+
+```bash
+python -m finmy.workbench.pr_review "$PR_DATASET" --stage
+git -C "$PR_DATASET" diff --cached --name-status
+git -C "$PR_DATASET" diff --cached --check
+git -C "$PR_DATASET" commit -m 'feat: record person event review outcomes'
+git -C "$PR_DATASET" push origin "HEAD:refs/heads/$BRANCH"
+git -C "$PR_DATASET" rev-parse HEAD
+```
+
+把最后的提交号和 `workbench/review/batches/<批次>.md` 交给负责人。清单逐事件列出建议收录、建议退修、待续建或尚待审核，并链接对应版本和报告。负责人明确每个事件采用的版本和决定，亲自合并成员 PR。同批待续建事件可以保留到下一次，继续时从清单定位原件和 `closeout.md`，将新版本另交负责人确认。
+
+### 本机草稿与独立归档
+
+对本机已选草稿，以 `"$DATASET"` 为 `--prepare-for-owner` 的目标。对独立归档，以经过原生核验的完整 draft 为 `--archive-parent`，在最终校验时登记归档。工具输出 `prepared_version` 和 `recommendation_sha256`，归档映射在事件送审目录 `imports/<数据集版本>.json`。同一事件已有另一待审选择时，主管先核对两版。冻结输入随审核包保存，单独办理检索材料收录见[材料收录](../../workflows/catalog-collection.md#confirm-search-material)。
 
 ## 3. 按负责人决定办理
 
-确认事件、版本、报告和实际授权。负责人可以用能唯一对应版本的日期或简称。主管负责核对完整指纹。将 `PERSON`、`EVENT` 设为目录中的 ID，`OWNER` 设为作决定的人，`INSTRUCTION` 写入可共享的简短决定或可追溯的记录编号。退修时包含具体意见或其记录位置。审核建议和决定可以不同。
+成员 PR 合并后，回到数据集 main 检出执行下列命令。先核对 PR 已合并、分支同步成功，再按清单中的最终版本与报告指纹执行负责人的逐事件决定。
+
+```bash
+gh pr view "$PR" --repo AgenticFinLab/EPG-dataset --json state,mergeCommit
+git -C "$DATASET" pull --ff-only origin main
+```
+
+负责人可以用能唯一对应版本的日期或简称。主管负责核对完整指纹。将 `PERSON`、`EVENT` 设为目录中的 ID，`OWNER` 设为作决定的人，`INSTRUCTION` 写入可共享的简短决定或可追溯的记录编号。退修时包含具体意见或其记录位置。审核建议和决定可以不同。
 
 ```bash
 CASE=(--dataset "$DATASET" --person "$PERSON" --event "$EVENT")
 python -m finmy.workbench.person_decision status "${CASE[@]}"
-VERSION=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["prepared_version"])' "$WORK/prepared.json")
-REPORT_SHA=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["recommendation_sha256"])' "$WORK/prepared.json")
+# VERSION 取负责人确认的最终包版本。REPORT_SHA 是该行报告文件名去掉 .md 后的指纹。
 ```
 
-主管核对 `status` 中 `pending.version` 和 `pending.recommendation_sha256` 与上述两值一致。接手续办时也可直接从该状态读取，并与负责人确认的版本核对。将 `ACTION` 设为负责人指定的 `accept` 或 `return` 后执行。
+主管核对 `status` 中 `pending.version` 和 `pending.recommendation_sha256` 与批准的两值一致。接手续办时也可直接从该状态读取，并与负责人确认的版本核对。将 `ACTION` 设为负责人指定的 `accept` 或 `return` 后执行。
 
 ```bash
 python -m finmy.workbench.person_decision "$ACTION" "${CASE[@]}" \
@@ -71,3 +102,25 @@ git -C "$DATASET" diff --check
 ```
 
 任务包括 Git 同步时，主管按实际变更逐路径暂存事件成果、人物主表、该事件的送审选择变更、版本资料、审核建议及对应回执。用 `git diff --cached --name-status` 和 `git diff --cached --check` 核对范围，再按项目流程提交和同步，并记录提交号。本机 `output/` 运行目录与其他人的待提交修改留在各自工作区。
+
+对已合并成员 PR 的日常批次，主管可以把多条获准事件的正式决定放在一次收录提交中。以 `status` 返回的正式文件与回执路径为准，暂存相应的 `epg/` 或退修记录、人物 `events.csv`、已撤下的送审选择，以及本次回执。`TABLE` 是该人物的 `events.csv`，`SELECTION` 是本事件已撤下的送审选择 JSON，`FILED` 来自回读结果的 `official.path`。收录时 `RECEIPT` 取同一结果的 `official.collection_receipts[0]`。这些变量均使用相对数据集根目录的路径。对每个已办理事件分别暂存：
+
+```bash
+git -C "$DATASET" add -A -- "$TABLE" "$SELECTION" "$FILED"
+if [ "$ACTION" = accept ]; then
+  git -C "$DATASET" add -- "$(dirname "$FILED")/epg.json" "$(dirname "$FILED")/gantt.html" "$RECEIPT"
+fi
+```
+
+在 main 检出核对范围并发布本批正式变更：
+
+```bash
+git -C "$DATASET" diff --cached --name-status
+git -C "$DATASET" diff --cached --check
+git -C "$DATASET" commit -m 'feat: file approved person event decisions'
+git -C "$DATASET" push origin main
+git -C "$DATASET" rev-parse HEAD
+git -C "$DATASET" ls-remote origin refs/heads/main
+```
+
+向负责人报告各事件的决定、正式路径和可在远端查到的收录提交号。比如，负责人可以一次说明“按 PR 清单收录 E0034 的最终版，E0035 继续收尾”；主管逐条对照这份授权办理。

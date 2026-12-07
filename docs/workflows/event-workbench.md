@@ -37,7 +37,7 @@ For a person Event, follow these controls in order:
 | Search task → 资料与交接 | Inspect the delivered passages and open questions. **确认并收录检索材料** records the handoff. A saved collection containing the frozen payload can later be reopened via **用已收录材料创建构建**. |
 | Person build task | Save the selected material and configuration, then **开始人物构建**. Inspect the graph, checks and Gantt. A `partial` can be inspected and, where supported, revised under **检查与收尾**. A complete `draft` is eligible for content review. |
 | 数据集 → 人物事件 → 事件图 | **将此版本送审** names one draft for this Event. **任务中心 → 待处理 → 图审核 → 下载审核包** provides the graph, HTML, actual input and review template. |
-| 任务中心 → 批量送审 | Select one draft per event, then **送审并推送** to open one dataset PR for the batch. |
+| 任务中心 → 批量送审 | Select one saved partial graph or draft per event, then **送审并推送** to open one dataset PR for the batch. |
 | 任务中心 → 待处理 → 图审核 | After merging the submission PR, sync the dataset. The [Codex review Skill](../../skills/review-person-epg/SKILL.md) applies supported repairs, rechecks the revised draft and prepares its recommendation. Open the prepared report or upload `review.md` in **负责人审核**. The owner chooses **正式收录** or **退回此事件修订** here, or instructs the supervisor to record that decision locally. [Supervisor procedure](../person-epg/workflow/supervisor-collection.md) |
 
 For a standalone question or a batch of local ordinary events, open **任务中心 → 独立与批量检索**.
@@ -210,7 +210,7 @@ Original source downloads and unselected bodies remain ignored;
 retries and reassembly never silently replace a collection.
 
 Completed person drafts can be marked **舍弃** and later restored without changing
-their execution status. Submit complete drafts from **任务中心 → 批量送审**. After the dataset PR is merged, Codex can review the shared package, apply supported corrections and prepare a version-bound `review.md` with `decision: pending`. For a local partial build, the review Skill can close evidence-backed items offline or identify the checkpoint that needs further Builder work. [Person-EPG review workflow](../person-epg/workflow/4-review-and-collection.md)
+their execution status. Submit stopped partial graphs and drafts together from **任务中心 → 批量送审**. The supervisor opens the PR checkout, resolves evidence-backed work or identifies the native checkpoint, and returns version-bound recommendations or outstanding steps on that branch. The owner confirms the event list and merges. Formal collection follows on the merged dataset. [Person-EPG review workflow](../person-epg/workflow/4-review-and-collection.md)
 
 The owner chooses a version and gives the supervisor a decision to record, or uses **负责人审核** in the workbench. Acceptance files `epg.json`, `gantt.html` and `review.md` under the event’s `epg/` and updates the registry. A return records feedback against the reviewed version. Search and graph collections can be withdrawn with a reason, preserving their exact bytes locally and a receipt in the dataset. [Supervisor commands](../person-epg/workflow/supervisor-collection.md) · [Catalog collection and withdrawal](catalog-collection.md)
 

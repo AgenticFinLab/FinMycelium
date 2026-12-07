@@ -16,6 +16,20 @@ Locate the registered task and the last usable attempt. Name the earliest unfini
 
 In the workbench, **准备恢复构建** prepares the task. **开始人物构建** starts it after authorization for model calls. The Builder retains cumulative usage, limits and prior attempts. Check that any new model calls, retrieval or budget increase are covered by the authorization for this run. If authorization is missing, give the operator the run ID, missing stage and specific action to authorize. Supported compatibility migrations have their own preconditions. When the original task cannot resume and construction is still needed, record why and identify the confirmed input for a separate build. A changed scope or material set needs its own frozen version. [Builder recovery](../../../docs/person-epg/builder/4-execution-and-recovery.md) · [Workbench controls](../../../docs/person-epg/builder/usage.md#construction-and-recovery)
 
+For a member PR, inspect a working copy of the versioned `intake/<version>/run/`. The manifest lists transferred files, the member's Builder commit when recorded, and accepted tasks whose checkpoints are missing in an archive. Inspect the native state and the exact checks first. On a stopped native run awaiting another Builder step, `review_event.py` reports its stopping reason and remaining work. With explicit authorization, the native Python entry point can resume a compatible copy without the member's SQLite or workbench. Run it from a trusted FinMycelium checkout in the configured project environment:
+
+```python
+import json
+from pathlib import Path
+from finmy.person_epg.build import run_event
+
+run = Path("path/to/working-copy")
+evidence = json.loads((run / "input.json").read_bytes())
+state = run_event(evidence, run, resume=True, allow_network=True)
+```
+
+Keep the original run, especially if another working copy has offline revisions. Honor the cumulative call limit; to raise it, pass an explicitly authorized `config={"max_calls": approved_total}`. Check the native implementation fingerprint and the compatible recovery procedure for older builds. An unfinished public Search supplement retains its usage ledger. If it still needs downloaded source bytes, restore the exact URL/version referenced there or record that dependency in `closeout.md` before resuming. For a finished draft successor use `--archive-parent` and `--from-intake` in the [supervisor runbook](../../../docs/person-epg/workflow/supervisor-collection.md).
+
 **For a mixed case, preserve the resumable parent.** For example, adjudicate a duplicate candidate on a working copy while a required relation pass still needs Builder. Keep the decision and parent binding in the review directory. The workbench refuses to resume a task once an offline revision has been applied to that task. Resume the untouched original when authorized, then check the saved decision against the returned version and replay any change still applicable. If the registered task already has an offline revision and still needs model construction, use a new task from its confirmed input. [Resume rules](../../../finmy/workbench/build_tasks.py)
 
 ## Apply an offline revision

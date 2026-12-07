@@ -92,9 +92,9 @@ PYTHONPATH=../lmbase python -m finmy.workbench --dataset-root ../EPG-dataset --p
 | --- | --- |
 | 在「数据集 → 人物事件」选择人物、故事线和 Event，核对研究范围后启动 Search。 | 检索任务中能看到来源、原文片段和仍待解决的问题。 |
 | 核对本次交接材料并冻结，准备并启动人物 Build。 | 构建使用可追溯的输入版本。完整草稿具备结构检查与同版本 Gantt。 |
-| 在「任务中心 → 批量送审」勾选一个或多个事件，每个事件指定一个构建版本。可展开「本次提交文件」核对清单。 | 点击「送审并推送」后得到一个 PR 链接。推送中断时重新选择同一批版本，工作台复用原分支与 PR。 |
-| 负责人合并送审 PR，将本地 EPG-dataset 同步到 `main` 最新提交。可在数据集检出运行 `git pull --ff-only origin main`，也可在工作台点「设置 → GitHub → 同步数据集 main」。 | [Codex 审核 Skill](skills/review-person-epg/SKILL.md) 读取同步后的送审包，对照原文修订、复审，并在本地备好最终版本和报告。负责人可在主管窗口逐事件确认版本和决定，由主管执行并回读回执，也可在「负责人审核」办理。[主管操作手册](docs/person-epg/workflow/supervisor-collection.md) |
+| 在「任务中心 → 批量送审」选择一个或多个事件，每个事件选一个构建版本。完整草稿显示“待内容审核”，停止且已保存部分图的任务显示“待收尾”。可展开「本次提交文件」检查文件数、大小和路径。 | 点击「送审并推送」得到一个 EPG-dataset PR。已有 partial 可直接选送；同批次重试复用原 PR。成员拿到链接后即可继续构建其他事件。 |
+| 主管检出成员 PR，在原分支逐事件审核并交回报告或收尾记录。负责人看清单、确认各事件处理结果并亲自合并。 | 主管同步数据集 main，按获准的版本收录或退修，回报路径、回执及提交号。仍需续建的事件保留在待审区。[主管操作手册](docs/person-epg/workflow/supervisor-collection.md) |
 
 在「任务中心 → 运行记录」查看每次 Search 或 Build 的费用。打开任务并展开「任务费用」，可以看到各服务回报的金额、按用量估算的金额和待计价项。人物 Build 包含自己触发的补搜，前置 Search 单独列账。人民币和美元分开显示。[计价说明](docs/workflows/event-workbench.md#task-costs)
 
-每个送审包位于数据集的 `workbench/review/`，正式成果写入对应事件的 `epg/`。负责人把审核产生的目录、登记表和回执按项目 Git 流程提交。GitHub 上采纳送审 PR 只登记待审材料。审核标准、退修和收录见[人物工作流](docs/person-epg/workflow/4-review-and-collection.md)。
+成员交付和主管审核记录位于 `workbench/review/`。正式收录后，事件的 `epg/` 有同版图、Gantt 和正式报告。[审核与收录](docs/person-epg/workflow/4-review-and-collection.md)
