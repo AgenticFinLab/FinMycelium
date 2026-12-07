@@ -192,7 +192,7 @@ def _record_bytes(path, raw):
         raise
 
 
-def prepare_for_owner(root, files, raw, *, archive_parent=None):
+def prepare_for_owner(root, files, raw, *, archive_parent=None, intake=None):
     """Stage the reviewed candidate and its advice, preserving any existing decision."""
     manifest = verify_package(files)
     check_recommendation(raw, manifest['binding'])
@@ -200,6 +200,8 @@ def prepare_for_owner(root, files, raw, *, archive_parent=None):
     origin = None
     if archive_parent is not None:
         archive_parent, files, origin = _archive_packages(catalog, archive_parent, files)
+        if intake is not None:
+            origin['intake'] = intake
         manifest = verify_package(files)
     elif manifest['catalog']['event_dir'] is None:
         files = _from_native_copy(catalog, files, manifest)

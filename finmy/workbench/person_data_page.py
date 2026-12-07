@@ -155,7 +155,8 @@ def _graph_section(store, ref, rows, material, accepted):
             st.caption('可在任务中心的「待处理」领取这一版。')
         else:
             key = 'select-review-'+digest([binding, selected])
-            if st.button('将此版本送审' if not selected else '改送此版本', key=key, type='primary'):
+            if st.button('将此版本送审' if not selected else '改送此版本', key=key, type='primary',
+                         help='选择本机待审草稿。成员提交 PR 请用「批量送审」，可混选部分图与草稿。'):
                 select_for_review(controller, ref, binding, expected_selection=digest(selected))
                 st.rerun()
     except (ValueError, OSError, KeyError) as exc:

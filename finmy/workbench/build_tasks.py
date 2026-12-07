@@ -93,6 +93,8 @@ class BuildController:
             return db.execute("""
                 SELECT id, created, event_id, status, json_extract(body, '$.disposition') AS disposition,
                        json_extract(body, '$.input_hash') AS input_hash,
+                       json_extract(body, '$.artifact_directory') AS artifact_directory,
+                       json_extract(body, '$.run_state.output') IS NOT NULL AS has_graph,
                        json_extract(body, '$.catalog.storyline_id') AS storyline_id,
                        json_extract(body, '$.person_config.lm_name') AS model,
                        json_extract(body, '$.provenance.handoff_revision') AS handoff_revision

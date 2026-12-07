@@ -35,6 +35,18 @@ def inspect_run(directory):
             field: dict(Counter(row.get(field, 'unknown') for row in state['coverage']))
             for field in ('body_status', 'proposal_status')
         }
+    if state['execution_status'] != 'finished' and result == 'partial' and state.get('output'):
+        # The saved graph is inspectable even when the next native step still needs execution.
+        for field, sha in (('output', 'graph_sha256'), ('facts', 'facts_sha256'), ('checks', 'checks_sha256')):
+            if digest(within(directory, state[field]).read_bytes()) != state[sha]:
+                raise ValueError('中断运行的图、事实或检查已变化')
+        checks = json.loads(within(directory, state['checks']).read_bytes())
+        if (digest((directory/'input.json').read_bytes()) != state['input_sha256']
+                or any(checks[k] != state[k] for k in ('graph_sha256', 'input_sha256'))
+                or checks['run_id'] != state['run_id']):
+            raise ValueError('中断运行的输入、图与检查记录不一致')
+        info.update(input_sha256=state['input_sha256'], open_tasks=checks.get('unresolved_tasks', []),
+                    unresolved_tasks=len(checks.get('unresolved_tasks', [])), requires_resume=True)
     if state['execution_status'] != 'finished' or result not in ('draft', 'partial'):
         return info
     # The Builder can finish with facts and receipts before it has any focal Action to graph.
@@ -149,7 +161,10 @@ def main():
     parser.add_argument('--output', type=Path, help='working directory for immutable successor versions')
     parser.add_argument('--prepare-for-owner', type=Path, help='with --check-review, stage pending advice in a local dataset checkout')
     parser.add_argument('--archive-parent', type=Path, help='with --prepare-for-owner, verify an independent native draft and replay its reviewed version into the catalog')
+    parser.add_argument('--from-intake', type=Path, help='bind a PR partial intake directory to its native draft successor')
     args = parser.parse_args()
+    if args.from_intake and not args.archive_parent:
+        parser.error('--from-intake requires --archive-parent')
     if bool(args.output) != bool(args.apply_repairs) or (args.prepare_for_owner and not args.check_review):
         parser.error('--apply-repairs requires --output, and --prepare-for-owner requires --check-review')
     if args.archive_parent and not args.prepare_for_owner:
@@ -189,7 +204,11 @@ def main():
                         if 'binding' not in parent:
                             raise ValueError('请指定经过原生核验的完整归档 draft 父版本')
                         parent_files = native_files(parent_path, parent)
-                    item = prepare_for_owner(args.prepare_for_owner, files, raw, archive_parent=parent_files)
+                    intake = None
+                    if args.from_intake:
+                        from finmy.workbench.review_intake import closeout_lineage
+                        intake = closeout_lineage(args.from_intake, parent_path)
+                    item = prepare_for_owner(args.prepare_for_owner, files, raw, archive_parent=parent_files, intake=intake)
                     info.update(prepared_version=item['package_version'], recommendation_sha256=item['recommendation_sha256'])
         print(json.dumps(info, ensure_ascii=False, indent=2))
     except (OSError, ValueError, KeyError, TypeError, BadZipFile) as exc:

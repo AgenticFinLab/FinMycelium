@@ -19,7 +19,11 @@ def offline(monkeypatch):
 
 @pytest.fixture
 def partial(tmp_path, payload):
-    root=tmp_path/'run'; state=run_event(payload, root, model=SyntheticEventModel())
+    return make_partial(tmp_path/'run', payload)
+
+
+def make_partial(root, payload, model=None):
+    state=run_event(payload, root, model=model or SyntheticEventModel())
     graph=json.loads((root/state['output']).read_text()); facts=json.loads((root/state['facts']).read_text())
     checks=json.loads((root/state['checks']).read_text())
     context=next(c for c in graph['contexts'] if any(s['evidence_ids'] for s in c['support']))
