@@ -115,7 +115,7 @@ Before delivery, make one substantive review across four areas:
 - **Catalog and boundaries:** Check storyline groupings and events that may be duplicated, too broad, or unnecessarily fragmented.
 - **Sources and personal connection:** Check that recommended events and the person's connection have support in read material; do not substitute organizational actions for personal actions.
 - **Coverage and omissions:** Revisit the requested periods, roles, and topics. Check whether popular matters dominate the research or significant experiences remain unexplored. Use targeted follow-up research for important gaps, allowing new material to revise the initial interpretation.
-- **Delivery consistency:** Check that the master table, event descriptions, IDs, and source references agree, and that supported findings, research leads, and decisions awaiting confirmation are distinguishable.
+- **Delivery consistency:** Check that the master table, event descriptions, IDs, and source references agree, and that supported findings, research leads, and decisions awaiting confirmation are distinguishable. The workbench takes source leads from each event description. For every main source in the event’s master-table row, cite it beside the finding it supports or name it in that event’s Search leads. Remove it from the row if it does not support the event.
 
 Repair specific problems and recheck affected content as needed. Repeated full reviews or a fixed number of PASS results are not acceptance criteria.
 
@@ -195,5 +195,7 @@ This skill delivers the research plan, prepared directories, event progress CSV,
 ## Package resources and helper code
 
 Keep research guidance and decision rules in this file and the shared output format in the template. If repeated formatting, ID-reference, or handoff checks later justify code, add it under this skill's `scripts/`. Put substantial supporting methodological guidance in `references/` when needed.
+
+When maintaining the skill, test a change to the shared format against the plan that exposed the issue and, when available, a reviewed plan for another person. Compare the affected fields and citation placement. If the change affects the workbench handoff, verify offline that it reads the intended event and scope. Use the next new person to check that the convention generalizes. Each person’s sources determine their storylines and event count.
 
 Helper scripts should solve concrete repeated tasks, not turn research into a hidden model API call. Keep the research instructions within this package. Executing this skill does not depend on FinMycelium's automatic planning or construction programs.
