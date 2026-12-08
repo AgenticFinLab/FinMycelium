@@ -48,18 +48,21 @@ def test_evaluation_and_new_form_share_the_repository_search_profile(tmp_path):
 
 
 def test_saved_profile_and_tasks_stay_fixed_and_parameter_widgets_refresh(tmp_path):
-    saved=asdict(SearchConfig(providers=['bocha'],max_model_calls=60,max_read_sources=30,
-                 max_model_context_chars=120000,generation_config={'max_tokens':4096},retrieval={'mode':'topic'}))
+    saved = asdict(SearchConfig(
+        providers=['bocha'], max_model_calls=60, max_read_sources=30, baidu_rewrite=True,
+        max_model_context_chars=120000, generation_config={'max_tokens': 4096}, retrieval={'mode': 'topic'},
+    ))
     profile=tmp_path/'profile.json';profile.write_text(json.dumps(saved))
     task=dict(target_type='event',target_name='Example',query_text='Trace public decisions')
     state=SearchState(tmp_path/'tasks','case',task=task,config=SearchConfig(**saved))
     before=(state.run_dir/'run.json').read_bytes()
     effective = load_defaults(profile)
     repository = SearchConfig.from_profile()
-    assert effective == {**saved, 'research_direction': repository.research_direction,
+    assert effective == {**saved, 'baidu_rewrite': False, 'research_direction': repository.research_direction,
                          'adaptive_reading': repository.adaptive_reading}
     save_preferences(profile, {'max_model_calls': 61})
     written = json.loads(profile.read_text())
+    assert 'baidu_rewrite' not in written
     assert 'research_direction' not in written and 'adaptive_reading' not in written
     assert load_defaults(profile) == {**effective, 'max_model_calls': 61}
     assert (state.run_dir/'run.json').read_bytes()==before

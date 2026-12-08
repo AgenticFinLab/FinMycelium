@@ -7,7 +7,8 @@ from streamlit.testing.v1 import AppTest
 
 from finmy.dataset import DatasetCatalog, save_dataset_root
 from finmy.search.control import SearchController
-from finmy.search.state import SearchConfig
+from finmy.search.state import SearchConfig, write_json
+from finmy.search.tools import request_payload
 from finmy.workbench.store import Store
 from finmy.workbench.search_bridge import create_catalog_search
 from finmy.workbench import search_page
@@ -166,6 +167,7 @@ def test_dataset_history_can_be_filtered_in_task_center(setup):
 
 def test_home_defaults_and_new_task_after_override(setup):
     root, store, controller, calls = setup
+    write_json(store.root / 'search' / 'profile.json', {'baidu_rewrite': True})
     app = AppTest.from_file(str(APP)).run(timeout=30)
     assert find(app.selectbox, '选择普通事件').value == 'EVENT-TEST'
     assert find(app.expander, '调整配置')
@@ -173,12 +175,15 @@ def test_home_defaults_and_new_task_after_override(setup):
     find(app.number_input, '交付材料字符总上限').set_value(12345)
     find(app.radio, '目录类型').set_value('人物事件').run()
     find(app.button, '准备检索').click().run()
+    assert '百度 query 改写' not in [box.label for box in app.checkbox]
     find(app.checkbox, '确认本次研究范围与保存目录').check()
     find(app.button, '保存检索任务').click().run()
     assert not app.exception
     tid, = controller.tasks()
     saved = controller.inspect(tid)
     assert saved['config'] == asdict(SearchConfig.from_profile())
+    payload = request_payload('baidu', 'Example appointment', SearchConfig(**saved['config']))
+    assert payload['query_policy']['enable_rewrite'] is False
     assert saved['status'] == 'ready' and saved['usage'] == {'search': 0, 'model': 0}
     find(app.sidebar.button, '数据集').click().run()
     assert find(app.button, '打开检索任务')

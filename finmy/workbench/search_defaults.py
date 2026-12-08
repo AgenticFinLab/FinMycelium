@@ -32,12 +32,13 @@ def _workspace_preferences(path):
         for key in ('research_direction', 'adaptive_reading', 'memory_mode'):
             if saved[key] == library[key]:
                 saved.pop(key)
-    saved.pop('allow_network', None)
     return saved
 
 
 def load_defaults(path):
-    return asdict(SearchConfig.from_profile(**_workspace_preferences(path), allow_network=False))
+    preferences = _workspace_preferences(path)
+    preferences.update(allow_network=False, baidu_rewrite=False)
+    return asdict(SearchConfig.from_profile(**preferences))
 
 
 def with_embedding(direction, enabled, provider=None):
@@ -53,6 +54,7 @@ def with_embedding(direction, enabled, provider=None):
 def save_preferences(path, values, *, embedding_enabled=None, embedding_provider=None):
     preferences = {**_workspace_preferences(path), **values}
     preferences.pop('allow_network', None)
+    preferences.pop('baidu_rewrite', None)
     if embedding_enabled is not None:
         preferences['research_direction'] = with_embedding(preferences.get('research_direction', {}),
                                                           embedding_enabled, embedding_provider)
