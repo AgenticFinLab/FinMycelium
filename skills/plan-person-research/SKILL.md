@@ -46,6 +46,8 @@ This step establishes the research catalog and its boundaries. Do not invent the
 
 The only required input is enough information to identify the person; a formal ID is not required to begin. Research objectives, time or topic limits, existing master tables or plans, and reference materials are optional inputs. Read them when supplied. Clarify ambiguity when it would materially change the subject or scope, rather than requiring a lengthy intake form.
 
+If the EPG-dataset checkout contains `person-epg/plan-person.csv`, match the requested person to a row by name or alias. For a match, use its `person_dir` as the directory under `person-epg/`. Its domain, coverage note, suggested events and source URLs are starting leads. Verify them and research the full requested scope. Before writing a new plan, set the selected candidate to `researching` and record the person ID in the same row update. A resumed session reuses the same row, ID and directory. Later revisions of a registered plan retain its registration.
+
 If only a name is supplied, explore the person's publicly documented life and report the coverage actually achieved. Seek meaningful experiences and continuing processes rather than an inventory of everyday activities. Do not automatically restrict research to finance or impose predefined storylines. Follow explicit topic or period limits when supplied. Separate activity dates from publication dates: later retrospectives, interviews, and summaries are valid sources, with their retrospective nature identified; they do not automatically extend the activity scope.
 
 Discover candidate storylines and events during initial research; the user need not provide them beforehand. When revising a confirmed plan, preserve stable IDs and confirmation states, distinguish additions from proposed boundary changes, and explain those changes. Keep the research plan focused on the current person, objective, scope, and findings. Do not create a separate intake report or require confirmation after every research step.
@@ -165,18 +167,21 @@ For newly registered entries, use:
 | storyline | `<person_id>-S0001`, with a sequence allocated within that person. |
 | event | `<person_id>-E0001`, with a separate sequence allocated within that person. |
 
-Check existing registrations before allocating IDs. For a new catalog, use provisional event IDs during research, then number the retained events consecutively from `<person_id>-E0001` through the final event count after revision. Number across the person, not separately within each storyline. Update the plan, cross-references, CSV, and tree together.
+Check the formal registry, IDs already recorded on research-list rows and existing person plans before allocating the next unused person number. A `PLAN-` identifier is the stable research-list row key. For independent checkouts running in parallel, reserve distinct person numbers in the shared list before launch. For a new catalog, use provisional event IDs during research, then number the retained events consecutively from `<person_id>-E0001` through the final event count after revision. Number across the person, not separately within each storyline. Update the plan, cross-references, CSV, and tree together.
 
 Once a catalog has been delivered and adopted, preserve its IDs; later regrouping, retries, or model changes do not renumber existing events. Do not overwrite IDs referenced by confirmed tasks or outputs to close a gap. An explicitly authorized reorganization retains an old-to-new mapping in local or task records, outside the research narrative. Store storyline membership separately from event identity.
 
 Keep the following responsibilities distinct:
 
 - **Research plan:** Candidate storylines and events, scopes, supporting sources, research questions, and confirmation records.
-- **`EPG-dataset/person-epg/people.csv`:** Person registration, ownership, coverage, status, and research-plan links.
-- **Each person's `events.csv`:** Event execution progress and accepted JSON/Gantt/review paths.
+- **`EPG-dataset/person-epg/plan-person.csv`:** Research selection, leads, two launch prompts, the selected person ID and research progress (`candidate`, `researching`, `registered`).
+- **`EPG-dataset/person-epg/people.csv`:** Person registration, ownership, coverage, plan status, and links to completed research plans. Leave `notes` blank unless a lasting person-specific detail needs explaining.
+- **Each person's `events.csv`:** One row per event for execution status, owner and accepted JSON/Gantt/review paths. Use `notes` only for an event-specific blocker or handoff detail. Derive person-level progress from the event statuses.
 - **Each person's `sources.csv`:** Generated tabular export of the plan's Source index; event-to-source references remain in the plan.
 - **Root and person `README.md` files:** Navigation to the registries, research plans, and collected outputs.
 - **Task records:** Actual IDs, the adopted plan snapshot, inputs, configuration, outputs, and costs.
+
+For a person selected from the list, complete both rounds before registering them. Verify the plan, event rows and directories, current source export, README and workbench event selection. Until registration, use a temporary catalog for this offline check. Then add or update that person’s `people.csv` row with a working plan path relative to `person-epg/` and status `planned` for a new registration. Update the navigation in `person-epg/README.md`, read back the registered entry through the catalog, and mark the research-list row `registered` last. On retry reuse the existing row and preserve ownership, more advanced progress and confirmed event scopes. Registration makes the plan available for event selection.
 
 Carry names, memberships, and scope from the adopted plan into the catalogs; update execution and artifact status from actual work. Avoid separately maintaining full research descriptions in each location. Update navigation links when an authorized registration changes; avoid manually duplicating CSV progress data in Markdown. Creating directories and saving the research plan does not register its candidate events, migrate existing assets, or imply graph acceptance.
 
