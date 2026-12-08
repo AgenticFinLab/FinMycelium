@@ -2,7 +2,7 @@
 
 > Use this shared structure with detail appropriate to the person and available research. Replace placeholders and remove authoring instructions before delivery. Present current findings, keeping editing history in Git and the delivery summary. Write in English by default, retaining original names, source titles, and quotations as needed. Record source support separately from user confirmation; pending or partial confirmation applies to the relevant events and scopes.
 
-Save this plan as `EPG-dataset/person-epg/<person_directory>/research-plan.md`, creating the root and person directory if needed according to the Skill. Write catalog ID fields and the Primary storyline ID as plain identifiers without backticks or explanatory text; keep explanations in the appropriate prose fields.
+Save this plan as `EPG-dataset/person-epg/<person_directory>/research-plan.md`, creating the root and person directory if needed according to the Skill. Write catalog IDs as plain text without backticks. In each event description, follow the primary storyline ID with the full storyline name from section 2.
 
 ## 1. person and research scope
 
@@ -54,7 +54,7 @@ Repeat the following block for each candidate. Keep it concise, with detail prop
 
 ### {{event_id}} · {{event_name}}
 
-**Primary storyline:** {{storyline_id and name, matching the catalog}}.
+**Primary storyline:** {{storyline_id}} · {{storyline_name}}
 
 #### Event overview
 
