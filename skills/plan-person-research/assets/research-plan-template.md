@@ -6,10 +6,12 @@ Save this plan as `EPG-dataset/person-epg/<person_directory>/research-plan.md`, 
 
 ## 1. person and research scope
 
+Use the six fields below in order, without source IDs in the table. Cite evidence for biographical details in the relevant research sections. If the person ID is provisional, mention that in the delivery summary.
+
 | Field | Content |
 | --- | --- |
-| person_id | {{Registered person ID from person-epg/people.csv, or an explicitly marked temporary ID}} |
-| Name and aliases | {{Established English name when available, original name, relevant aliases, and any necessary identity distinctions}} |
+| person_id | {{Registered or provisional person ID as a plain identifier}} |
+| Name and aliases | {{Original name, established English name when available, Chinese name when documented or supplied by the user, other relevant aliases and any necessary identity distinctions}} |
 | Research objective | {{The experiences or processes the user wants to understand}} |
 | Coverage | {{Full life history / period / topic and research coverage cutoff; retain supported date precision}} |
 | Scope notes | {{Inclusion criteria, necessary background, and explicit exclusions}} |

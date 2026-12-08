@@ -16,6 +16,8 @@ Select the model and effort in the Codex window, or start a research session fro
 codex -m gpt-6.2-sol -c 'model_reasoning_effort="high"' --search
 ```
 
+For a person selected from `EPG-dataset/person-epg/plan-person.csv`, copy that row’s `initial_prompt` and `revision_prompt`. They use the templates below and a plan path relative to the FinMycelium checkout. Start with the sibling EPG-dataset checkout writable, for example by adding `--add-dir ../EPG-dataset` to the command above when running it from FinMycelium.
+
 For a new task, send the initial prompt, then the revision prompt after delivery. Revision covers self-review, catalog filtering, final numbering for a new catalog, a directory for every retained event, the progress CSV, the generated source CSV, and the README entry. It can proceed without feedback from another window. This completes the normal planning cycle; retain open questions for event-level work. Use the same revision prompt for later updates when needed.
 
 ## Initial research prompt
