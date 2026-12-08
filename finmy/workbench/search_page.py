@@ -416,7 +416,6 @@ def search_form(store, catalog=None, previous_task=''):
                         st.json(request_preview(lm_name, generation))
                     except ValueError as exc:
                         st.caption(str(exc))
-            rewrite = st.checkbox('百度 query 改写',value=defaults['baidu_rewrite'],key=config_key+'rewrite')
     with right:
         with st.container(border=True, key="search-summary"):
             st.subheader('本次检索' if catalog else '本次任务')
@@ -439,7 +438,7 @@ def search_form(store, catalog=None, previous_task=''):
                 try:
                     config=SearchConfig(**{**defaults,**options,'providers':providers,'max_results':count,
                         'lm_name':lm_name or None,'generation_config':generation,
-                        'allow_network':enabled,'baidu_rewrite':rewrite,
+                        'allow_network':enabled,
                         'include_domains':[s.strip() for s in include.split(',') if s.strip()],
                         'exclude_domains':[s.strip() for s in exclude.split(',') if s.strip()],
                         'publication_start':start or None,'publication_end':end or None})
