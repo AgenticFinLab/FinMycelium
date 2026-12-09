@@ -70,6 +70,7 @@ def test_prepare_freezes_actual_input_and_sources(setup,tmp_path):
     row=builds.inspect(bid);body=row['body']
     assert row['status']=='ready' and not (tmp_path/'runs').exists()
     assert body['person_config']['relation_batch_by_phase'] is True
+    assert (body['person_config']['max_calls'], body['person_config']['max_context_chars']) == (200, 360000)
     assert body['input']['samples']==before['builder_input']['samples']
     assert body['provenance']['handoff_revision']==before['handoff_revision']
     assert all(r['source_url']=='https://example.org/notice' for r in body['input']['user_query']['extras']['source_registry'].values())
@@ -102,11 +103,13 @@ def test_worker_outputs_native_draft_in_dataset_output_only(setup,tmp_path):
 
 def test_native_task_resume_keeps_usage(setup,tmp_path):
     store,search,tid,_=setup;builds=BuildController(store);model=SyntheticModel()
-    bid=builds.create_person(search,tid,{'max_calls':1},confirmed=True,artifact_root=tmp_path/'runs')
+    bid=builds.create_person(search,tid,{'max_calls':1, 'max_context_chars':240000},
+                             confirmed=True,artifact_root=tmp_path/'runs')
     queue(builds,bid);builds.run(bid,executor=execute(model))
     assert builds.inspect(bid)['status']=='limit'
     builds.prepare_person_resume(bid,max_calls=10)
     assert len(model.calls)==1 and builds.inspect(bid)['status']=='ready'
+    assert builds.inspect(bid)['body']['person_config']['max_context_chars'] == 240000
     queue(builds,bid);builds.run(bid,executor=execute(model))
     assert builds.inspect(bid)['status']=='completed'
     assert sum(n.startswith('extract.') for n in model.calls)==1
@@ -133,6 +136,11 @@ def test_workbench_confirm_save_and_view_without_model(setup,tmp_path,monkeypatc
     find(app.button, '打开任务').click().run()
     assert any(e.label == '任务费用 · ' + fees.iloc[0] for e in app.expander)
     assert find(app.expander, '调整构建配置')
+    assert find(app.number_input, '累计模型调用上限').value == 200
+    find(app.checkbox, '允许按证据缺口补搜一轮').check().run()
+    assert find(app.number_input, '累计模型调用上限').value == 240
+    assert find(app.number_input, '单次模型上下文字符上限').value == 360000
+    find(app.checkbox, '允许按证据缺口补搜一轮').uncheck().run()
     supplement = find(app.checkbox, '逐份抽取后，用完整交接正文补读一次')
     assert supplement.value is True
     supplement.uncheck()
@@ -150,7 +158,7 @@ def test_workbench_confirm_save_and_view_without_model(setup,tmp_path,monkeypatc
     assert (config['lm_name'], config['reasoning_effort'], config['api_json_mode']) == (
         'ark/kimi-k3-1-pro-261024', 'by_stage', False)
     assert (config['max_calls'], config['max_new_tokens'], config['max_context_chars'],
-            config['max_read_calls'], config['max_read_chars']) == (60, 65536, 240000, 60, 160000)
+            config['max_read_calls'], config['max_read_chars']) == (200, 65536, 360000, 60, 160000)
     assert find(app.button,'开始人物构建').disabled
     assert any(e.label == '任务费用 · 尚无外部调用' for e in app.expander)
     assert not store.events()

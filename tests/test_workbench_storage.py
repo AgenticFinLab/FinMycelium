@@ -379,7 +379,8 @@ def test_person_build_record_links_exact_search_input_and_scope(workspace):
     assert record['research_scope'] == c.inspect(tid)['task']['research_scope']
     assert record['search_handoff']['search_task_id'] == tid
     assert record['search_handoff']['handoff_revision'] == c.inspect(tid)['handoff_revision']
-    assert record['configuration']['max_calls'] == 40
+    config = record['configuration']
+    assert (config['max_calls'], config['max_context_chars']) == (200, 360000)
     assert read(folder / 'summary.json')['status'] == 'ready'
     assert 'PRIVATE_SOURCE_BODY' not in (folder / 'task.json').read_text()
     assert calls == ['search']

@@ -18,9 +18,12 @@ from ..building.model_transport import error_metadata
 from ..building.completion_errors import IncompleteCompletionError
 
 
+ARK_KIMI = 'ark/kimi-k3-1-pro-261024'
+
+
 @dataclass
 class EventBuildConfig:
-    lm_name: str = 'ark/kimi-k3-1-pro-261024'
+    lm_name: str = ARK_KIMI
     max_calls: int = 40
     max_json_attempts: int = 3
     max_new_tokens: int = 12288
@@ -78,10 +81,18 @@ class EventBuildConfig:
             raise ValueError('At most one final targeted repair round is supported')
 
 
+def workbench_event_config(*, lm_name=EventBuildConfig.lm_name, automatic_search=False, **settings):
+    """Resolve a new workbench task's settings before its configuration is frozen."""
+    limits = {}
+    if lm_name == ARK_KIMI:
+        limits = dict(max_calls=240 if automatic_search else 200, max_new_tokens=65_536,
+                      max_context_chars=360_000, max_read_calls=80 if automatic_search else 60,
+                      max_read_chars=200_000 if automatic_search else 160_000)
+    return EventBuildConfig(lm_name=lm_name, automatic_search=automatic_search, **(limits | settings))
+
+
 def kimi_workbench_config(*, automatic_search=False):
-    return EventBuildConfig(max_calls=120 if automatic_search else 60, max_new_tokens=65536,
-                            max_context_chars=240000, max_read_calls=80 if automatic_search else 60,
-                            max_read_chars=200000 if automatic_search else 160000, automatic_search=automatic_search)
+    return workbench_event_config(lm_name=ARK_KIMI, automatic_search=automatic_search)
 
 
 class LimitReached(Exception):
