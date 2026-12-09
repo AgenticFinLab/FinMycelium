@@ -222,16 +222,16 @@ def _show_person(store, catalog, person):
         except (ValueError, OSError, KeyError, TypeError):
             graph_fallback = '送审记录待核对'
         graph, graph_error = _collection_status(ref, row, 'epg', graph_fallback)
-        records.append({'Storyline': row['storyline_name'], 'Event': row['event_name'], '时期': row['period'],
-                        '检索材料': material, '事件图': graph})
+        records.append({'Storyline': row['storyline_name'], 'Event': row['event_name'],
+                        '负责人': row.get('owner') or '未分配', '时期': row['period'], '检索材料': material, '事件图': graph})
         details.append((ref, search, build, material_error, graph_error))
 
     # Row indices belong to exactly this filtered catalog and order.
     table_key = 'person-events-' + digest([str(catalog.root), pid, story, [r[0]['event_id'] for r in details]])[:16]
     table = st.dataframe(records, hide_index=True, width='stretch', height=min(425, 38 * len(records) + 42),
                          column_config={name: st.column_config.TextColumn(width=width)
-                                        for name, width in [('Storyline', 150), ('Event', 240), ('时期', 165),
-                                                            ('检索材料', 108), ('事件图', 130)]},
+                                        for name, width in [('Storyline', 150), ('Event', 240), ('负责人', 115),
+                                                            ('时期', 165), ('检索材料', 108), ('事件图', 130)]},
                          on_select='rerun', selection_mode='single-row', key=table_key)
     event_ids = [item[0]['event_id'] for item in details]
     focus_key = 'person-event-' + digest([str(catalog.root), pid, story])

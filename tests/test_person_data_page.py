@@ -33,11 +33,14 @@ def test_filter_and_prepare_exact_event(setup, monkeypatch):
     with path.open() as stream:
         original, = csv.DictReader(stream)
     extra = dict(original, storyline_id='OTHER', storyline_name='Other storyline', event_id='OTHER-EVENT', event_name='Other event')
+    original['owner'] = 'member-a'
     csv_file(path, PROGRESS_FIELDS, [extra, original])
     app = open_people(store, monkeypatch)
-    assert len(table(app)) == 2
+    assert table(app).set_index('Event')['负责人'].to_dict() == {
+        'Other event': '未分配', 'Example appointment': 'member-a'}
     app.selectbox(key='ui-person-story-PERSON-TEST').set_value('STORY-TEST').run()
     assert list(table(app)['Event']) == ['Example appointment']
+    assert list(table(app)['负责人']) == ['member-a']
     next(b for b in app.button if b.label == '准备检索').click().run()
     assert not app.exception and not app.error
     assert not any(item.label == '选择普通事件' for item in app.selectbox)
