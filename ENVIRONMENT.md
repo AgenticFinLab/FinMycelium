@@ -88,6 +88,8 @@ PYTHONPATH=../lmbase python -m finmy.workbench --dataset-root ../EPG-dataset --p
 
 ## 从选择事件到交付
 
+在 `person-epg/<人物>/events.csv` 的 `owner` 列填写负责构建该事件的成员。分工或收录结果推送到 EPG-dataset 的 `main` 后，成员在「设置 → GitHub」点击「同步数据集 main」，再打开「数据集 → 人物事件」。「负责人」显示登记的成员，空值显示「未分配」。正式收录的事件在「事件图」列显示「已收录」。
+
 | 操作 | 完成标志 |
 | --- | --- |
 | 在「数据集 → 人物事件」选择人物、故事线和 Event，核对研究范围后启动 Search。 | 检索任务中能看到来源、原文片段和仍待解决的问题。 |
