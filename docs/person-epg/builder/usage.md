@@ -83,25 +83,28 @@ The regular Ark Kimi workbench preset is also available to Python callers as
 limits. Both use staged Kimi reasoning, a single full-handoff pass when it
 fits, review by Phase, and external gap search off.
 
-| New task, external gap search off | Model calls | Output tokens per call | Context characters per call | Local reads / total characters |
+| New task | Builder model calls | Output tokens per call | Context characters per call | Local reads / total characters |
 |---|---:|---:|---:|---:|
-| Ark Kimi workbench or `kimi_workbench_config()` | 60 | 65,536 | 240,000 | 60 / 160,000 |
+| Ark Kimi workbench or `kimi_workbench_config()` | 200 | 65,536 | 360,000 | 60 / 160,000 |
+| Ark Kimi with one external gap-search round enabled | 240 | 65,536 | 360,000 | 80 / 200,000 |
 | Python `EventBuildConfig()` | 40 | 12,288 | 160,000 | 24 / 48,000 |
 
-Both presets use 12,000-character body ranges with 400-character overlap, up
+All three configurations use 12,000-character body ranges with 400-character overlap, up
 to four local search results and 4,000 characters per local read. Returned
 metadata counts toward the cumulative read budget. Each semantic task has up
 to three JSON attempts, transport I/O has a 900-second timeout, and final
 targeted repair has one round. Experiment-specific overrides are saved in
 the run configuration.
 
-These are limits, not quality targets. Character counts are not token counts.
-The context cap includes instructions, task metadata and serialized records, not just
-the extraction batch. A `model_context_chars` stop can happen before the first API
-request; inspect attempted calls before attributing it to the model service.
-The standard resume control raises cumulative calls only, not the context cap.
-For an unstarted task saved with the wrong context budget, create a new task from
-the same confirmed input with the intended settings.
+The build stops when its work finishes. The local context budget counts characters
+in the instructions, task metadata, serialized records and reading results. Relation
+batches reserve at least one quarter of this budget for follow-up reads. The provider
+applies its own token limit. A `model_context_chars` stop can occur before the next API
+call, even when the cumulative call budget has room. For `model_calls`, raise the
+cumulative allowance on the original task and resume. The context cap also controls
+batching and checkpoint identity. Set it before saving a new task. For a context-limited
+run, keep its original directory and check the available partial graph and checkpoints
+before starting over from the same confirmed input.
 The default build uses the exact confirmed handoff. Enable **允许按证据缺口补搜一轮**
 in the workbench, or set `automatic_search=True` in `EventBuildConfig`, to review up
 to two concrete gaps after the first graph pass. The Builder checks the confirmed

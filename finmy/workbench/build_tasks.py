@@ -186,9 +186,9 @@ class BuildController:
     def _save_person(self, bundle, provenance, config, artifact_root, adoptions):
         from dataclasses import asdict
         from finmy.person_epg.build import code_identity
-        from finmy.person_epg.event.runtime import EventBuildConfig
+        from finmy.person_epg.event.runtime import workbench_event_config
         from finmy.person_epg.event.records import validate_input
-        config = EventBuildConfig(**(config or {}))
+        config = workbench_event_config(**(config or {}))
         event = validate_input(bundle)
         if any(event[key] != provenance['catalog'][key] for key in ('event_id', 'person_id', 'storyline_id')):
             raise ValueError('构建正文与目录中的人物、storyline 或 event 不一致')

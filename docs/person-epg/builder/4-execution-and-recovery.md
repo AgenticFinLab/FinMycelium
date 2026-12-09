@@ -21,7 +21,9 @@
 | 并发度 | 多批执行仍共享同一预算与状态写入控制 |
 | 调用许可 | 保存任务与离线检查不触发模型；实际执行显式允许调用 |
 
-工作台新建 Ark Kimi 人物任务使用 `kimi_workbench_config()`。常规档为 60 次模型调用、每次 65,536 输出 tokens、240,000 上下文字符、12,000 字符抽取批次，累计局部读取 60 次及 160,000 字符。启用一轮补搜时相应上限为 120 次模型调用、80 次局部读取及 200,000 字符。直接构造 `EventBuildConfig()` 使用库的基础额度，已有任务恢复时使用自己的快照。[实现配置](../../../finmy/person_epg/event/runtime.py) · [操作与核对](../workflow/3-build-and-visualize.md)
+工作台新建 Ark Kimi 人物任务常规上限为累计 200 次模型调用，单次 360,000 上下文字符、65,536 输出 tokens。按 12,000 字符分批抽取，局部读取累计上限为 60 次及 160,000 字符。启用一轮补搜时，累计上限为 240 次构建模型调用、80 次局部读取及 200,000 个局部读取字符。Python 调用 `kimi_workbench_config()` 可使用工作台预设，直接构造 `EventBuildConfig()` 使用库的基础额度。[实现配置](../../../finmy/person_epg/event/runtime.py) · [操作与核对](../workflow/3-build-and-visualize.md)
+
+已停止的任务可从 `state.json` 的 `reason` 判断处理方式。`model_calls` 用尽时，在原任务提高累计上限并恢复即可保留已用次数。`model_context_chars` 表示单次请求或必需的关系审查材料超出本地字符预算。上下文参与请求分批和检查点指纹，普通恢复只接受累计调用额度的变更。请保留原构建目录，先核对可利用的检查点与部分图。如需从头构建，在同一份已确认材料上新建任务并调整「单次模型上下文字符上限」。[恢复操作](usage.md#construction-and-recovery)
 
 API JSON 模式只对已验证的模型/服务组合开放，当前为 Ark Kimi K3.1 Pro。普通模式仍由提示词要求 JSON；开启时仅增加 API 的 `response_format={"type":"json_object"}`，不改变思考、采样或预算，不因服务拒绝而静默回退。旧配置缺少 `api_json_mode` 时按关闭解释；该选项参与依赖指纹，切换模式须新建任务，不能复用另一模式的检查点。
 

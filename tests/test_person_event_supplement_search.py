@@ -105,8 +105,8 @@ def test_gap_routing_and_bound_inputs(tmp_path, payload, answer):
 
 def test_caps_duplicates_and_cache_binding(tmp_path, payload):
     conf = kimi_workbench_config(automatic_search=True)
-    assert (conf.max_calls, conf.max_read_calls, conf.max_read_chars) == (120, 80, 200000)
-    assert kimi_workbench_config().max_calls == 60
+    assert (conf.max_calls, conf.max_context_chars, conf.max_read_calls, conf.max_read_chars) == (240, 360000, 80, 200000)
+    assert kimi_workbench_config().max_calls == 200
     assert (SEARCH_LIMITS['max_search_requests'], SEARCH_LIMITS['max_read_sources'], SEARCH_LIMITS['max_model_calls']) == (6,4,12)
     provenance = cache_at(tmp_path/'search')
     with pytest.raises(ValueError, match='different handoff'):

@@ -9,7 +9,7 @@ import streamlit.components.v1 as components
 from finmy.dataset import within
 from finmy.model_config import (PERSON_BUILD_STAGED_EFFORT, person_build_effort_options,
                                 person_build_json_mode_supported)
-from finmy.person_epg.event.runtime import EventBuildConfig, kimi_workbench_config
+from finmy.person_epg.event.runtime import EventBuildConfig, workbench_event_config
 from finmy.search.state import digest
 from finmy.workbench.build_tasks import BuildController
 from finmy.workbench.domain import encoded
@@ -34,11 +34,9 @@ def person_build_form(store, task_id, save_task):
     advanced = st.expander('调整构建配置')
     with advanced:
         model = model_picker(store.settings()['model'], 'ui-person-build-model-' + task_id, purpose='build', label='构建模型')
-        defaults = EventBuildConfig()
-        automatic = st.checkbox('允许按证据缺口补搜一轮', value=defaults.automatic_search, key='gap-search-'+task_id,
+        automatic = st.checkbox('允许按证据缺口补搜一轮', value=EventBuildConfig.automatic_search, key='gap-search-'+task_id,
             help='先核对确认正文和同次检索缓存。仍有关键缺口时调用公共检索，最多追加 8,000 字符。')
-        if model == 'ark/kimi-k3-1-pro-261024':
-            defaults = kimi_workbench_config(automatic_search=automatic)
+        defaults = workbench_event_config(lm_name=model or EventBuildConfig.lm_name, automatic_search=automatic)
         json_supported = person_build_json_mode_supported(model)
         api_json_mode = st.radio('模型输出模式', [False, True] if json_supported else [False],
             format_func=lambda enabled: 'API JSON 模式' if enabled else '普通（提示词约定 JSON）',
@@ -48,10 +46,12 @@ def person_build_form(store, task_id, save_task):
         effort = st.selectbox('构建思考档位', efforts, format_func=effort_label, disabled=len(efforts) == 1,
             key='person-build-effort-'+task_id+'-'+model,
             help='Kimi 默认在正文抽取时用 low，在行动归并、阶段组织、关系和最终定向修正时用 high。保存后档位固定。')
-        calls=st.number_input('累计模型调用上限',min_value=1,value=defaults.max_calls)
+        calls=st.number_input('累计模型调用上限',min_value=1,value=defaults.max_calls,
+            help='整个构建共用此额度，包含重试与恢复后的调用。构建完成即停止。')
         tokens=st.number_input('每次输出 token 上限',min_value=1,value=defaults.max_new_tokens,
             help='是否包含推理 token 取决于所选模型；TokenHub 思考模式需要为推理和最终答案留出额度。')
-        context=st.number_input('单次模型上下文字符上限',min_value=1,value=defaults.max_context_chars)
+        context=st.number_input('单次模型上下文字符上限',min_value=1,value=defaults.max_context_chars,
+            help='按字符计入指令、序列化记录和本次读取的原文。请在保存任务前调整。服务端还会按 token 检查模型容量。')
         batch=st.number_input('连续正文抽取批次字符数',min_value=defaults.extraction_overlap+1,value=defaults.extraction_chars)
         local_reads=st.number_input('局部读取累计次数上限',min_value=0,value=defaults.max_read_calls)
         local_chars=st.number_input('局部读取累计字符上限',min_value=1,value=defaults.max_read_chars)
@@ -178,6 +178,9 @@ def person_build_panel(store, controller, row, labels):
             st.info('已暂停；检查点和累计用量已保存，可以关闭电脑，之后恢复原任务。')
         elif row['status'] == 'partial' and run.get('execution_status') == 'finished' and body.get('graph_schema_version') == 'person-event-1.0':
             st.info('构建已结束，仍有事项待处理。请在下方「检查与收尾」核对。')
+        elif run.get('reason') == 'model_context_chars':
+            st.warning('当前请求或关系审查所需材料超出本任务的上下文字符预算（model_context_chars）。普通恢复只能调整累计调用次数。'
+                       '请保留原构建目录和检查点。若从同一份已收录材料新建任务，可在「调整构建配置」中提高单次上限。')
         else:
             st.warning('本次尚未完整完成：'+run.get('reason',run.get('error_type',body.get('error_type',row['status']))))
         if row['status'] in {'partial','failed','interrupted','limit','paused'}:
