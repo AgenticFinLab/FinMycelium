@@ -12,7 +12,7 @@ from pathlib import Path
 import time
 from .vector_store.base import VectorRecord
 from .retrievers.base import RetrievalRecord
-from .errors import SearchConfigurationError
+from .errors import SearchConfigurationError, EmbeddingUnavailable
 from .embedding import ARK_MODEL, ARK_DIMENSIONS
 
 DEFAULT = dict(enabled=False, provider='local_qwen', model=ARK_MODEL, dimensions=ARK_DIMENSIONS,
@@ -180,7 +180,7 @@ def handle_error(state, exc):
     state.trace(dict(action='embedding_failed',**state.data['semantic_memory_status']))
     state.save()
     if strict:
-        if isinstance(exc, SearchConfigurationError):
+        if isinstance(exc, (SearchConfigurationError, EmbeddingUnavailable)):
             raise exc
         raise RuntimeError('Semantic memory failed: '+str(exc)) from exc
     state._semantic_disabled=True

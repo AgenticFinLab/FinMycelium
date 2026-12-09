@@ -7,7 +7,7 @@ import httpx
 
 from .base import EmbeddingProvider
 from . import ARK_MODEL, ARK_DIMENSIONS
-from ..errors import SearchConfigurationError, api_configuration_error
+from ..errors import SearchConfigurationError, EmbeddingUnavailable, api_configuration_error
 
 
 ENDPOINT = 'https://ark.cn-beijing.volces.com/api/v3/embeddings/multimodal'
@@ -36,6 +36,21 @@ class ArkEmbedding(EmbeddingProvider):
         return self._dimension
 
     def _one(self, text, instructions):
+        # Two retries in addition to the initial request. Each attempt is traced
+        # separately so usage is never hidden or charged as a model decision.
+        for attempt in range(1, 4):
+            try:
+                return self._attempt(text, instructions, attempt)
+            except EmbeddingUnavailable:
+                if attempt == 3:
+                    raise
+                delay = (2, 5)[attempt - 1]
+                if self.trace is not None:
+                    self.trace(dict(action='embedding_retry', attempt=attempt,
+                                    next_attempt=attempt + 1, delay_seconds=delay))
+                time.sleep(delay)
+
+    def _attempt(self, text, instructions, attempt):
         if not isinstance(text, str) or not text.strip():
             raise ValueError('Ark embedding requires a nonempty text')
         key = os.environ.get('ARK_API_KEY', '').strip()
@@ -45,7 +60,7 @@ class ArkEmbedding(EmbeddingProvider):
                     dimensions=self.dimension, encoding_format='float')
         started = time.monotonic()
         event = dict(action='embedding_batch', provider='ark', model=ARK_MODEL, dimensions=self.dimension,
-                     count=1, status='failed')
+                     count=1, status='failed', attempt=attempt)
         try:
             response = httpx.post(ENDPOINT, json=body, timeout=self.timeout,
                                   headers={'Authorization': 'Bearer ' + key})
@@ -72,7 +87,7 @@ class ArkEmbedding(EmbeddingProvider):
                 raise error from None
             raise RuntimeError(f'Ark embedding request failed (HTTP {response.status_code})') from None
         except httpx.RequestError as exc:
-            raise RuntimeError(f'Ark embedding request failed ({type(exc).__name__})') from None
+            raise EmbeddingUnavailable(f'Ark embedding request failed ({type(exc).__name__})') from None
         finally:
             if self.trace is not None:
                 self.trace({**event, 'duration_seconds': round(time.monotonic() - started, 3)})
