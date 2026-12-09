@@ -86,7 +86,16 @@ def person_build_panel(store, controller, row, labels):
     tid=row['id'];body=row['body'];event=body['input']['user_query']['extras']['person_event']
     st.subheader(event['event_name']+' — '+event['person_name'])
     from .build_page import build_status
-    status(build_status(row)[1], '人物 event 构建 · '+tid)
+    code, label = build_status(row)
+    status(label, '人物 event 构建 · '+tid)
+    if code == 'accepted':
+        raw_label = {'partial': '部分完成', 'completed': '完整草稿'}.get(row['status'], labels[row['status']])
+        st.caption(f'原始构建：{raw_label} · 最终处理：{label}')
+        if st.button('查看正式成果', icon=':material/open_in_new:', key='person-filed-'+tid):
+            catalog = body['catalog']
+            navigate('数据集', **{'ui-dataset-kind': '人物事件', 'ui-person-data': catalog['person_id'],
+                               'ui-person-story-'+catalog['person_id']: catalog['storyline_id'],
+                               'open-person-event': catalog['event_id']})
     from .cost_panel import cost_panel
     from .task_cost import build_cost
     cost_panel(build_cost(store.root, row))
@@ -162,9 +171,9 @@ def person_build_panel(store, controller, row, labels):
     elif row['status']=='completed':
         if body.get('disposition') == 'discarded':
             st.info('本次草稿已舍弃；产物与运行记录保留。')
-        elif build_status(row)[0] != 'accepted':
+        elif code != 'accepted':
             st.success('已保存本条 event 的原生人物 JSON 草稿，待内容与证据审核。')
-    else:
+    elif code != 'accepted':
         if row['status']=='paused':
             st.info('已暂停；检查点和累计用量已保存，可以关闭电脑，之后恢复原任务。')
         elif row['status'] == 'partial' and run.get('execution_status') == 'finished' and body.get('graph_schema_version') == 'person-event-1.0':
@@ -184,7 +193,7 @@ def person_build_panel(store, controller, row, labels):
     from .collection_page import graph_collection_panel, disposition_panel
     graph_collection_panel(controller, row)
     disposition_panel(controller, row)
-    if row['status'] in {'partial', 'completed'} and body.get('disposition') != 'discarded':
+    if code != 'accepted' and row['status'] in {'partial', 'completed'} and body.get('disposition') != 'discarded':
         from .closure_page import closure_panel
         closure_panel(controller, row)
     if run.get('output'):

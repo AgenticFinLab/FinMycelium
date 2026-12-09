@@ -14,6 +14,7 @@ from finmy.workbench.catalog_actions import search_collection
 from finmy.workbench.dataset_page import catalog_searches
 from finmy.workbench.graph_collection import graph_collection, reviewed_artifacts
 from finmy.workbench.person_build_page import person_build_form
+from finmy.workbench.person_collection_page import collected_event_details
 from finmy.workbench.review_selection import revision_feedback, select_for_review, selected_review, withdraw_selection
 from finmy.workbench.ui import empty, local_timestamp
 from finmy.workbench.workflow import SEARCH_STATUS, navigate
@@ -57,9 +58,10 @@ def _drafts(rows):
     return [row for row in rows if row['status'] == 'completed' and row['disposition'] != 'discarded']
 
 
-def _material_section(store, ref, current, searches, scope):
-    st.markdown('#### 检索材料')
-    if current:
+def _material_section(store, ref, current, searches, scope, *, show_details=True):
+    if show_details:
+        st.markdown('#### 检索材料')
+    if current and show_details:
         manifest = current['manifest']
         st.write(f"已收录 · {manifest['input_sample_count']} 份材料 · {manifest['input_characters']:,} 字符")
         with st.popover('查看已收录材料'):
@@ -69,6 +71,7 @@ def _material_section(store, ref, current, searches, scope):
                     st.write(gap)
             for name, data in current['files'].items():
                 st.download_button(name, data, name, key='person-material-'+name, on_click='ignore')
+    if current:
         if 'builder-input.json' in current['files']:
             key = 'collected-' + current['sha256']
             opened = st.session_state.get('person-build-form') == key
@@ -98,15 +101,8 @@ def _material_section(store, ref, current, searches, scope):
         search_page.search_form(store, catalog=scope, previous_task=previous)
 
 
-def _graph_section(store, ref, rows, material, accepted):
+def _graph_section(store, ref, rows, material):
     st.markdown('#### 事件图')
-    if accepted:
-        with st.popover('查看成果', type='primary', icon=':material/folder_open:'):
-            meta = accepted['review']
-            st.caption(f"审核人 {meta['reviewer']} · 构建任务 {meta['build_task_id']}")
-            for name, raw in accepted['files'].items():
-                st.download_button(name, raw, name, key='person-result-'+name, on_click='ignore')
-        return
     controller = BuildController(store)
     selected = selected_review(ref)
     if selected:
@@ -165,7 +161,7 @@ def _graph_section(store, ref, rows, material, accepted):
 
 def _history(searches, builds):
     runs = [(created, tid, '检索', status) for created, tid, status in searches]
-    runs.extend((r['created'], r['id'], '构建', _build_label(r)) for r in builds)
+    runs.extend((r['created'], r['id'], '原始构建', '部分完成' if r['status'] == 'partial' and r['disposition'] != 'discarded' else _build_label(r)) for r in builds)
     if runs:
         with st.expander(f'历史任务（{len(runs)}）'):
             options = {tid: f'{kind} · {status} · {local_timestamp(created)} · {tid}'
@@ -227,14 +223,19 @@ def _show_person(store, catalog, person):
         details.append((ref, search, build, material_error, graph_error))
 
     # Row indices belong to exactly this filtered catalog and order.
-    table_key = 'person-events-' + digest([str(catalog.root), pid, story, [r[0]['event_id'] for r in details]])[:16]
+    event_ids = [item[0]['event_id'] for item in details]
+    focus_key = 'person-event-' + digest([str(catalog.root), pid, story])
+    target = st.session_state.pop('open-person-event', None)
+    if target in event_ids:
+        st.session_state[focus_key] = target
+        st.session_state['person-table-visit'] = st.session_state.get('person-table-visit', 0) + 1
+    table_key = 'person-events-' + digest([str(catalog.root), pid, story, event_ids,
+                                          st.session_state.get('person-table-visit', 0)])[:16]
     table = st.dataframe(records, hide_index=True, width='stretch', height=min(425, 38 * len(records) + 42),
                          column_config={name: st.column_config.TextColumn(width=width)
                                         for name, width in [('Storyline', 150), ('Event', 240), ('负责人', 115),
                                                             ('时期', 165), ('检索材料', 108), ('事件图', 130)]},
                          on_select='rerun', selection_mode='single-row', key=table_key)
-    event_ids = [item[0]['event_id'] for item in details]
-    focus_key = 'person-event-' + digest([str(catalog.root), pid, story])
     if table.selection.rows:
         st.session_state[focus_key] = event_ids[table.selection.rows[0]]
     focus = st.session_state.get(focus_key)
@@ -242,7 +243,11 @@ def _show_person(store, catalog, person):
     ref, search, build, material_error, graph_error = details[index]
     current = records[index]
     st.subheader(current['Event'])
-    st.caption(f"{ref['event_id']} · {current['Storyline']} · {current['时期']}")
+    st.caption(f"{ref['event_id']} · {current['Storyline']} · {current['时期']} · 负责人 {current['负责人']}")
+    material = search_collection(ref) if current['检索材料'] == '已收录' else None
+    accepted = graph_collection(ref) if current['事件图'] == '已收录' else None
+    if accepted:
+        collected_event_details(material, accepted, material_error=material_error)
     scope = None
     with st.expander('研究范围与来源线索'):
         try:
@@ -252,9 +257,13 @@ def _show_person(store, catalog, person):
                 st.write(lead['record'])
         except (ValueError, OSError) as exc:
             st.caption(f'研究计划中的说明待核对 · {exc}')
+    if accepted:
+        with st.expander('检索与构建操作'):
+            _material_section(store, ref, material, search, scope, show_details=False)
+        _history(search, build)
+        return
     if material_error:
         st.warning(material_error)
-    material = search_collection(ref) if current['检索材料'] == '已收录' else None
     _material_section(store, ref, material, search, scope)
     if current['事件图'] == '需修订':
         with st.expander('负责人退修意见', expanded=True):
@@ -264,7 +273,7 @@ def _show_person(store, catalog, person):
     if graph_error:
         st.warning(graph_error)
     else:
-        _graph_section(store, ref, build, material, graph_collection(ref) if current['事件图'] == '已收录' else None)
+        _graph_section(store, ref, build, material)
     _history(search, build)
 
 

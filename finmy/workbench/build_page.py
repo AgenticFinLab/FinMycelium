@@ -13,8 +13,9 @@ LABELS = {"ready":"待启动", "queued":"启动中", "running":"构建中", "pau
 
 def build_status(row):
     from .graph_collection import build_collection
-    if build_collection(row):
-        return 'accepted', '已收录'
+    collection = build_collection(row)
+    if collection:
+        return 'accepted', '修订后已收录' if collection.get('revised') else '已收录'
     if row['body'].get('disposition') == 'discarded':
         return 'discarded', '已舍弃'
     return row['status'], LABELS[row['status']]

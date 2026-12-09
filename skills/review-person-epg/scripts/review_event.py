@@ -208,7 +208,8 @@ def main():
                     if args.from_intake:
                         from finmy.workbench.review_intake import closeout_lineage
                         intake = closeout_lineage(args.from_intake, parent_path)
-                    item = prepare_for_owner(args.prepare_for_owner, files, raw, archive_parent=parent_files, intake=intake)
+                    item = prepare_for_owner(args.prepare_for_owner, files, raw, archive_parent=parent_files,
+                                             intake=intake, archive_run=args.archive_parent)
                     info.update(prepared_version=item['package_version'], recommendation_sha256=item['recommendation_sha256'])
         print(json.dumps(info, ensure_ascii=False, indent=2))
     except (OSError, ValueError, KeyError, TypeError, BadZipFile) as exc:

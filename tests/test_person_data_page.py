@@ -68,13 +68,32 @@ def test_draft_accepted_and_damaged_graph(setup, draft, monkeypatch):
     root, builds, bid, ref = draft
     app = open_people(builds.store, monkeypatch)
     assert list(table(app)['事件图']) == ['已生成草稿，待审核']
+    from finmy.workbench.catalog_actions import confirm_search
+    _, _, search, _ = setup
+    tid, _ = finish(setup)
+    confirm_search(search, tid, expected_revision=search.inspect(tid)['handoff_revision'], reviewer='Tester', confirmed=True)
     collect_graph(builds, bid, approved(builds, bid), confirmed=True)
     app.run()
+    assert not app.exception and [t.label for t in app.tabs][:3] == ['正式事件图', '检索材料', '审核记录']
     assert list(table(app)['事件图']) == ['已收录']
+    assert any('PRIVATE ORIGINAL' in t.value for t in app.text_area if t.label == '交给 Builder 的文本')
+    assert any('Checked attribution' in m.value for m in app.markdown)
+    assert any('allow-scripts' in el.proto.srcdoc for el in app.get('iframe'))
     assert any(b.label == 'gantt.html' for b in app.get('download_button'))
+    # A deep link must still open this event when the first row in its storyline is different.
+    path = root/'person-epg/Example Person/events.csv'
+    with path.open() as stream:
+        entry, = csv.DictReader(stream)
+    other = dict(entry, event_id='OTHER', event_name='Other event', status='planned', epg_path='', gantt_path='', review_path='')
+    csv_file(path, PROGRESS_FIELDS, [other, entry])
+    app.button(key='nav-任务').click().run()
+    app.selectbox(key='ui-task-state').set_value('已收录').run()
+    next(b for b in app.button if b.label == '打开任务').click().run()
+    next(b for b in app.button if b.label == '查看正式成果').click().run()
+    assert not app.exception and any(h.value == 'Example appointment' for h in app.subheader)
     (catalog_event_directory(ref)/'epg/epg.json').write_text('{}')
     app.run()
-    assert list(table(app)['事件图']) == ['收录待核对']
+    assert table(app).set_index('Event').at['Example appointment', '事件图'] == '收录待核对'
     assert not any(b.label == 'gantt.html' for b in app.get('download_button'))
 
 
