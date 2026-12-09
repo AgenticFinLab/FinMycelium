@@ -21,7 +21,7 @@ _LEGACY_BODY = (
 )
 
 
-def _parts(raw):
+def review_parts(raw):
     text = raw.decode('utf-8-sig') if isinstance(raw, bytes) else raw
     match = re.fullmatch(r'---[ \t]*\r?\n(.*?)\r?\n---[ \t]*\r?\n(.*)', text, re.S)
     if not match:
@@ -50,13 +50,13 @@ def template_for_binding(binding, *, format_version=2):
         return _render(meta, _LEGACY_BODY)
     if format_version != 2:
         raise ValueError('未知的审核模板版本')
-    meta, body = _parts(TEMPLATE.read_text(encoding='utf-8'))
+    meta, body = review_parts(TEMPLATE.read_text(encoding='utf-8'))
     meta.update({key: binding[key] for key in FIELDS})
     return _render(meta, body)
 
 
 def parse_review(raw):
-    meta, body = _parts(raw)
+    meta, body = review_parts(raw)
     if not all(isinstance(meta.get(k), str) and meta[k].strip() for k in (*FIELDS, 'reviewer', 'reviewed_at', 'decision')):
         raise ValueError('请填写审核人、时间、结论及完整版本绑定')
     if not all(re.fullmatch(r'[a-f0-9]{64}', meta[k]) for k in ('graph_sha256', 'input_sha256', 'gantt_sha256')):
@@ -81,8 +81,8 @@ def check_recommendation(raw, binding):
         reviewed_at = None
     if reviewed_at is None or reviewed_at.utcoffset() is None:
         raise ValueError('审核时间需要使用带时区的 ISO 8601 日期和时间')
-    _, body = _parts(raw)
-    _, form = _parts(TEMPLATE.read_text(encoding='utf-8'))
+    _, body = review_parts(raw)
+    _, form = review_parts(TEMPLATE.read_text(encoding='utf-8'))
     sections = re.split(r'^## ([^\r\n]+)\r?$', re.sub(r'<!--.*?-->', '', body, flags=re.S), flags=re.M)
     for heading in re.findall(r'^## (.+)$', form, re.M):
         content = [value for title, value in zip(sections[1::2], sections[2::2]) if title == heading]
@@ -116,7 +116,7 @@ def owner_decision(raw, binding, decision, *, owner=None, authorization=None, ve
     if decision not in ('accepted', 'needs_revision'):
         raise ValueError('请由负责人选择正式收录或退修')
     meta = check_recommendation(raw, binding)
-    _, body = _parts(raw)
+    _, body = review_parts(raw)
     meta.update(decision=decision, decided_by='workbench-owner',
                 decided_at=datetime.now(timezone.utc).isoformat(timespec='seconds'))
     if any(value is not None for value in (owner, authorization, version)):

@@ -76,9 +76,15 @@ def build_collection(row):
         current = graph_collection(body['catalog'])
         if not current or current['review']['build_task_id'] != row['id']: return None
         state = json.loads((Path(body['artifact_directory'])/'state.json').read_text())
-        if (current['review']['graph_sha256'] != state.get('graph_sha256')
-                or current['review']['input_sha256'] != state.get('input_sha256')): return None
-        return current
+        review = current['review']
+        if review['event_id'] != row['event_id']:
+            return None
+        if review['graph_sha256'] == state.get('graph_sha256') and review['input_sha256'] == state.get('input_sha256'):
+            return current
+        from .review_lineage import reviewed_successor
+        if reviewed_successor(row, review):
+            return dict(current, revised=True)
+        return None
     except (ValueError, OSError, KeyError, TypeError):
         return None
 

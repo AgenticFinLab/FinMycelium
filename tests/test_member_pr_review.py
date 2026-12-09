@@ -180,6 +180,35 @@ def test_mixed_pr_only_checkout_through_official_collection(draft, payload, tmp_
         official = status(catalog, pending['package_version'])
         assert official['registry_status'] == choice and official['pending'] is None
         assert bool(official['official']['collection_receipts']) == (choice == 'accepted')
+        if choice == 'accepted':
+            from finmy.workbench.build_page import build_status
+            item = next(i for i in items if i['catalog']['event_id'] == catalog['event_id'])
+            native = owner/incoming_relative(owner, item)/'run'
+            row = dict(id=item['binding']['build_task_id'], event_id=catalog['event_id'], status='partial',
+                       body=dict(kind='person_event', catalog=catalog, artifact_directory=str(native)))
+            assert build_status(row) == ('accepted', '修订后已收录')
+            assert build_status(dict(row, id='PBUILD-unrelated'))[0] == 'partial'
+            # An independently reviewed native copy can instead prove its original partial.
+            from finmy.workbench.review_lineage import archive_origin, archive_origin_path
+            folder = selection_path(catalog).with_suffix('')
+            link = folder/'imports'/(pending['package_version']+'.json')
+            imported = json.loads(link.read_bytes())
+            parent = imported['parent_version']
+            shutil.copytree(native, owner/'output/builds'/row['id'])
+            parent_binding = json.loads((folder/parent/'manifest.json').read_bytes())['binding']
+            source_link = archive_origin(catalog, parent, parent_binding, tmp_path/row['id'])
+            assert source_link and source_link['partial_binding'] == item['binding']
+            link.unlink()
+            assert build_status(row)[0] == 'partial'
+            saved = archive_origin_path(catalog, parent)
+            saved.parent.mkdir()
+            saved.write_text(json.dumps(source_link))
+            assert build_status(row) == ('accepted', '修订后已收录')
+            state = native/'state.json'
+            original = state.read_bytes()
+            state.write_bytes(original+b' ')
+            assert build_status(row)[0] == 'partial'
+            state.write_bytes(original)
     assert len(list((owner/'person-epg').rglob('epg/epg.json'))) == 1
     corrupt = next(clone.glob('workbench/review/*/*/*/intake/*/run/input.json'))
     corrupt.write_text('{}')

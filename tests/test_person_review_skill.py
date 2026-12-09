@@ -103,6 +103,19 @@ def test_independent_archive_replays_parent_and_preserves_selection(draft):
     with pytest.raises(ValueError, match='已有其他待审版本'):
         prepare_for_owner(root, parent, filled(binding), archive_parent=parent)
     assert review_selection.selected_review(catalog) == prepared
+    from finmy.workbench.build_page import build_status
+    from finmy.workbench.graph_collection import withdraw_graph
+    person_decision.decide(catalog, 'accepted', prepared['package_version'], digest(advice), 'Owner', 'Test approval')
+    row = builds.inspect(task)
+    assert build_status(row) == ('accepted', '修订后已收录')
+    assert build_status(dict(row, id='PBUILD-other'))[0] == 'completed'
+    revision = folder/'revision.json'
+    raw = revision.read_bytes()
+    revision.write_bytes(raw + b' ')
+    assert build_status(row)[0] == 'completed'
+    revision.write_bytes(raw)
+    withdraw_graph(catalog, expected_review=graph_collection(catalog)['review_sha256'], reviewer='Owner', reason='Test')
+    assert build_status(row)[0] == 'completed'
 
 
 def test_partial_continues_to_bound_draft_recommendation(partial, tmp_path):

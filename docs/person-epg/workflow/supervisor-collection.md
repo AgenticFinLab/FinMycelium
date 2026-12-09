@@ -103,7 +103,11 @@ git -C "$DATASET" diff --check
 
 任务包括 Git 同步时，主管按实际变更逐路径暂存事件成果、人物主表、该事件的送审选择变更、版本资料、审核建议及对应回执。用 `git diff --cached --name-status` 和 `git diff --cached --check` 核对范围，再按项目流程提交和同步，并记录提交号。本机 `output/` 运行目录与其他人的待提交修改留在各自工作区。
 
-对已合并成员 PR 的日常批次，主管可以把多条获准事件的正式决定放在一次收录提交中。以 `status` 返回的正式文件与回执路径为准，暂存相应的 `epg/` 或退修记录、人物 `events.csv`、已撤下的送审选择，以及本次回执。`TABLE` 是该人物的 `events.csv`，`SELECTION` 是本事件已撤下的送审选择 JSON，`FILED` 来自回读结果的 `official.path`。收录时 `RECEIPT` 取同一结果的 `official.collection_receipts[0]`。这些变量均使用相对数据集根目录的路径。对每个已办理事件分别暂存：
+对已合并成员 PR 的日常批次，主管可以把多条获准事件的正式决定放在一次收录提交中。以 `status` 返回的正式文件与回执路径为准，暂存相应的 `epg/` 或退修记录、人物 `events.csv`、已撤下的送审选择，以及本次回执。`TABLE` 是该人物的 `events.csv`，`SELECTION` 是本事件已撤下的送审选择 JSON，`FILED` 来自回读结果的 `official.path`。收录时 `RECEIPT` 取同一结果的 `official.collection_receipts[0]`。这些变量均使用相对数据集根目录的路径。
+
+独立归档中若能核对本机原始 partial，准备工具会在该事件的 `build-origins/<父版本>.json` 记录对应指纹。随本批审核包提交这份记录，成员即可从原构建追溯修订后的正式成果。
+
+对每个已办理事件分别暂存：
 
 ```bash
 git -C "$DATASET" add -A -- "$TABLE" "$SELECTION" "$FILED"

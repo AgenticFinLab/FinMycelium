@@ -192,7 +192,7 @@ def _record_bytes(path, raw):
         raise
 
 
-def prepare_for_owner(root, files, raw, *, archive_parent=None, intake=None):
+def prepare_for_owner(root, files, raw, *, archive_parent=None, intake=None, archive_run=None):
     """Stage the reviewed candidate and its advice, preserving any existing decision."""
     manifest = verify_package(files)
     check_recommendation(raw, manifest['binding'])
@@ -256,6 +256,17 @@ def prepare_for_owner(root, files, raw, *, archive_parent=None, intake=None):
             if within(catalog['root'], origin_path.relative_to(catalog['root'])) != origin_path:
                 raise ValueError('归档版本记录路径不能重定向')
             stored.enter_context(_record_bytes(origin_path, json_bytes(origin)))
+            if archive_run is not None and intake is None:
+                from .review_lineage import archive_origin, archive_origin_path
+                parent_binding = json.loads(archive_parent['manifest.json'])['binding']
+                # The independent archive is already verified. Only connect a local run when its own files verify too.
+                try:
+                    link = archive_origin(catalog, origin['parent_version'], parent_binding, archive_run)
+                except (ValueError, OSError, KeyError, TypeError):
+                    link = None
+                if link:
+                    link_path = archive_origin_path(catalog, origin['parent_version'])
+                    stored.enter_context(_record_bytes(link_path, json_bytes(link)))
         stored.enter_context(_record_bytes(advice, raw))
         item['recommendation_sha256'] = sha
         save(path.parent, path.name, item)
