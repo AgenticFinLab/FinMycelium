@@ -17,3 +17,7 @@ def api_configuration_error(error, service):
         return SearchConfigurationError(
             f'{service} rejected the request (HTTP {status}); check the endpoint and request configuration, then retry this task.')
     return None
+
+
+class EmbeddingUnavailable(RuntimeError):
+    """Transient embedding transport failure after bounded retries; resume later."""
