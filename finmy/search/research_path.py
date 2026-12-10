@@ -245,6 +245,9 @@ def guard(state, action):
     entry = state.data['sources'].get(sid,{})
     if not entry.get('version') or entry.get('status') not in ('success','partial'):
         return None  # acquisition/changed body remains an available path
+    from .sources import SourceStore
+    if entry.get('status') == 'partial' and SourceStore(state).can_resume_pdf(sid):
+        return None  # Bounded local OCR can acquire text absent from the saved body.
     history = reading_attempts(state)
     # A newly acquired version must be eligible for first inspection, even if
     # another version had an exhausted query.

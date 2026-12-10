@@ -50,4 +50,4 @@ pdf_ocr:
   language: eng
   dpi: 200
   page_timeout: 30  # Shared by rendering and recognition for each page, in seconds.
-  timeout: 120  # Total OCR time per PDF, in seconds.
+  timeout: 120  # OCR seconds per read; later reads resume unfinished cached pages.

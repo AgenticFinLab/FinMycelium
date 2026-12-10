@@ -235,9 +235,9 @@ class SourceStore:
         folder.mkdir(parents=True, exist_ok=True)
         (folder / 'raw').write_bytes(raw)
         try:
-            parsed = parsed or parse_source(raw, kind, encoding,
-                url=(fetch_metadata or {}).get('final_url', entry['url']),
-                pdf_ocr=getattr(self.state.config, 'pdf_ocr', None))
+            parsed = parsed or (self._parse_pdf(sid, raw, encoding) if kind == 'pdf' else
+                parse_source(raw, kind, encoding,
+                    url=(fetch_metadata or {}).get('final_url', entry['url'])))
         except Exception as exc:
             parsed = dict(blocks=[], status='parser_failed', error_type=type(exc).__name__,
                           parser_version='search-html-v4' if kind == 'html' else 'search-v3', encoding=encoding)
@@ -306,41 +306,81 @@ class SourceStore:
             raise ValueError('Original source integrity mismatch')
         return document
 
-    def recover_empty_pdf(self, sid):
-        """Reparse an unread empty PDF locally without changing its saved parse."""
+    def _pdf_checkpoint(self, sid, version, options):
+        from .pdf_ocr import PARSER_VERSION
+        key = digest(dict(version=version, parser_version=PARSER_VERSION, options=options))
+        return key, self.state.root / 'ocr' / sid / (key + '.json')
+
+    @staticmethod
+    def _load_pdf_checkpoint(path, raw_sha256, options):
+        from .pdf_ocr import PARSER_VERSION
+        if not path.exists():
+            return None
+        record = json.loads(path.read_bytes())
+        if (record.get('raw_sha256') != raw_sha256 or record.get('options') != options
+                or record.get('parser_version') != PARSER_VERSION
+                or digest(record.get('parsed')) != record.get('parsed_sha256')):
+            raise ValueError('PDF OCR checkpoint integrity mismatch')
+        return record['parsed']
+
+    def _parse_pdf(self, sid, raw, encoding, *, previous=None):
+        from .pdf_ocr import PARSER_VERSION, normalize_options, parse_pdf
+        options = normalize_options(getattr(self.state.config, 'pdf_ocr', None))
+        raw_sha256 = digest(raw)
+        version = (previous or {}).get('version', raw_sha256)
+        _, path = self._pdf_checkpoint(sid, version, options)
+        cached = self._load_pdf_checkpoint(path, raw_sha256, options)
+
+        def save_page(parsed):
+            write_json(path, dict(raw_sha256=raw_sha256, parser_version=PARSER_VERSION,
+                options=options, parsed=parsed, parsed_sha256=digest(parsed)))
+
+        parsed = parse_pdf(raw, encoding, ocr=options, previous=cached or previous, on_page=save_page)
+        save_page(parsed)
+        return parsed
+
+    def _pdf_resume_plan(self, sid):
         entry = self.state.data['sources'][sid]
         version = entry.get('version')
-        if not version or entry.get('status') != 'empty':
+        if not version or entry.get('status') not in {'empty', 'partial'}:
             return
         old = self.document(sid, version)
-        if old.get('kind') != 'pdf' or any(b['text'].strip() for b in old['blocks']):
+        if old.get('kind') != 'pdf' or (old['status'] == 'partial' and not old.get('ocr')):
             return
-        from .pdf_ocr import PARSER_VERSION, available, normalize_options
-        coordinates = (entry.get('read_ranges', []) + entry.get('presented_ranges', [])
-                       + list(entry.get('shown_passages', {}).values()))
-        coordinates += [r for r in self.state.data.get('priority_passages', [])
-                        if r.get('source_id') == sid]
-        coordinates += [r for r in self.state.data.get('passage_reviews', {}).values()
-                        if r.get('source_id') == sid]
-        if any(r.get('version') == version and r.get('end', 0) > r.get('start', 0)
-               for r in coordinates):
-            return
+        from .pdf_ocr import available, normalize_options, pending_pages
         options = normalize_options(getattr(self.state.config, 'pdf_ocr', None))
-        key = digest(dict(version=version, parser_version=PARSER_VERSION, options=options))
-        previous = entry.get('ocr_attempts', {}).get(key)
-        if previous and previous.get('status') != 'started':
-            return
-        prior = old.get('ocr', {})
-        if (old.get('parser_version') == PARSER_VERSION and prior.get('attempted')
-                and prior.get('options') == options):
-            # Initial acquisition already ran this OCR configuration. Reaching
-            # the read loop must not launch it a second time after a failed parse.
-            entry.setdefault('ocr_attempts', {})[key] = dict(status=old['status'],
-                parent_version=version, parser_version=PARSER_VERSION, options=options, ocr=prior)
-            self.state.save()
-            return
         if not available(options):
-            return  # Installing the optional tools must make a later read retryable.
+            return
+        key, path = self._pdf_checkpoint(sid, version, options)
+        previous = entry.get('ocr_attempts', {}).get(key, {})
+        if previous.get('status') == 'failed' and not previous.get('ocr'):
+            return
+        cached = self._load_pdf_checkpoint(path, old.get('raw_sha256', version), options)
+        candidate = cached or old
+        # Migrate V4 failure diagnostics even when its empty parse was not adopted.
+        if not cached and not candidate.get('ocr'):
+            for attempt in entry.get('ocr_attempts', {}).values():
+                if (attempt.get('parent_version') == version and attempt.get('options') == options
+                        and attempt.get('ocr')):
+                    candidate = dict(old, ocr=attempt['ocr'])
+        if (not candidate.get('ocr') or pending_pages(candidate, options)
+                or (cached and any(b['text'].strip() for b in cached['blocks'])
+                    and (cached['blocks'] != old['blocks'] or cached['status'] != old['status']))):
+            return old, dict(candidate, version=version), options, key
+
+    def can_resume_pdf(self, sid):
+        """A local parse continuation is not a replay of exhausted text."""
+        return self._pdf_resume_plan(sid) is not None
+
+    def recover_empty_pdf(self, sid):
+        """Compatibility entry point; resume empty and OCR-partial saved PDFs."""
+        plan = self._pdf_resume_plan(sid)
+        if plan is None:
+            return
+        from .pdf_ocr import PARSER_VERSION
+        old, previous, options, key = plan
+        entry = self.state.data['sources'][sid]
+        version = old['version']
         attempts = entry.setdefault('ocr_attempts', {})
         attempt = dict(status='started', parent_version=version,
                        parser_version=PARSER_VERSION, options=options, started_at=now())
@@ -350,10 +390,10 @@ class SourceStore:
         started = time.monotonic()
         try:
             raw = (self.state.root / 'sources' / sid / version / 'raw').read_bytes()
-            parsed = parse_source(raw, 'pdf', old.get('encoding'),
-                url=old.get('fetch_metadata', {}).get('final_url', entry['url']), pdf_ocr=options)
+            parsed = self._parse_pdf(sid, raw, old.get('encoding'), previous=previous)
             attempt.update(status=parsed['status'], ocr=parsed.get('ocr', {}))
-            if parsed['status'] in {'success', 'partial'} and any(b['text'].strip() for b in parsed['blocks']):
+            if (parsed['status'] in {'success', 'partial'} and any(b['text'].strip() for b in parsed['blocks'])
+                    and (parsed['blocks'] != old['blocks'] or parsed['status'] != old['status'])):
                 raw_sha256 = digest(raw)
                 recovered = digest(dict(raw_sha256=raw_sha256,
                     parser_version=parsed['parser_version'], status=parsed['status'],
@@ -507,23 +547,42 @@ class SourceStore:
             raise ValueError('Choose a reading query or an explicit location, not both')
         entry = self.state.data['sources'][sid]
         self.state.reading(sid)
+        cached_version = entry.get('version')
         error = self.acquire(sid)
         if error:
             return error
         previous_version = entry.get('version')
-        self.recover_empty_pdf(sid)
+        if cached_version == previous_version:
+            # One OCR time slice per read; a new download already used its slice.
+            self.recover_empty_pdf(sid)
         self.complete_partial(sid)
         doc = self.document(sid)
-        if (block or offset) and doc['version'] != previous_version:
+        ocr_feedback = {}
+        if doc.get('ocr'):
+            from .pdf_ocr import pending_pages
+            diagnostic = doc['ocr']
+            for attempt in entry.get('ocr_attempts', {}).values():
+                if (attempt.get('parent_version') == doc['version'] and attempt.get('ocr')
+                        and attempt.get('options') == self.state.config.pdf_ocr):
+                    diagnostic = attempt['ocr']
+            pending = pending_pages(dict(blocks=doc['blocks'], ocr=diagnostic), self.state.config.pdf_ocr)
+            if any(p.get('status') != 'success' for p in diagnostic.get('pages', [])):
+                ocr_feedback['pdf_ocr'] = dict(pending_pages=pending,
+                    hint=('Read this source again to resume only unfinished OCR pages from the cached PDF.'
+                          if pending else 'OCR has unresolved pages; inspect diagnostics or adjust OCR settings before retrying.'))
+        inspected = any(r.get('version') == previous_version and r.get('end', 0) > r.get('start', 0)
+                        for r in entry.get('read_ranges', []))
+        if (block or offset or inspected) and doc['version'] != previous_version:
             # Completion may change both block boundaries and offsets. Return a
             # fresh cursor without treating the old location as inspected text.
             return dict(source_id=sid, version=doc['version'], status=doc['status'], spans=[],
                 kind='source_version_changed', operation_deferred=True,
                 previous_version=previous_version, requested_location=dict(block=block, offset=offset),
                 next_location=dict(block=0, offset=0),
-                progress=dict(source_version_changed=True,
-                    hint='The saved body was reparsed or expanded before its first read. The old cursor is invalid; '
-                         'read this version using query or next_location. No text has been inspected yet.'))
+                **ocr_feedback, progress=dict(source_version_changed=True,
+                    hint='The saved body was expanded into a new version. Old cursors and evidence remain bound '
+                         'to the old version; read and mark this version using query or next_location. '
+                         'No text in the new version has been inspected yet.'))
         blocks = doc['blocks']
         if doc['status'] not in {'success', 'partial'}:
             acquisition_error = dict(stage='parse', category=doc['status'], retryable=False,
@@ -546,7 +605,7 @@ class SourceStore:
                         'and Tesseract tools if missing, then read this saved source again. '
                         'After an OCR failure, review its diagnostics and change OCR settings before retrying; '
                         'changing reading keywords cannot fix extraction.')
-            return dict(source_id=sid, version=doc['version'], status=doc['status'], spans=[],
+            return dict(source_id=sid, version=doc['version'], status=doc['status'], spans=[], **ocr_feedback,
                 acquisition_error=acquisition_error,
                 navigation=navigation_hints(doc.get('metadata', {})))
         from .adaptive_reading import select_mode
@@ -591,7 +650,7 @@ class SourceStore:
             self.state.save()
             for span in spans:
                 span['read_location'] = dict(block=span['block'],offset=span['start'])
-            return dict(source_id=sid, version=doc['version'], status=doc['status'], spans=spans,
+            return dict(source_id=sid, version=doc['version'], status=doc['status'], spans=spans, **ocr_feedback,
                         next_location=None, at_end_of_saved_text=at_end, reading=reading)
         if block > len(blocks) or (block == len(blocks) and offset):
             raise ValueError('Unknown block')
@@ -612,7 +671,7 @@ class SourceStore:
                 block, offset = block + 1, 0
             else:
                 offset = end
-        result = dict(source_id=sid, version=doc['version'], status=doc['status'], spans=spans,
+        result = dict(source_id=sid, version=doc['version'], status=doc['status'], spans=spans, **ocr_feedback,
                       next_location=dict(block=block, offset=offset) if block < len(blocks) else None)
         ranges = entry.setdefault('read_ranges', [])
         for span in spans:

@@ -260,7 +260,8 @@ class SearchTools:
             from .decision_policy import v2
             feedback = query_read_feedback(self.state, source, query, question=question) if (
                 not v2(self.state) and query is not None and not full_candidate
-                and not (adaptive and reading_mode=='section')) else None
+                and not (adaptive and reading_mode=='section')
+                and not self.sources.can_resume_pdf(source)) else None
             if feedback:
                 self.state.trace(dict(action='read_deferred', source=source, result=feedback))
                 return feedback

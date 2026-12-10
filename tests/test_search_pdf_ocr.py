@@ -79,7 +79,7 @@ def test_options_and_availability_are_local_and_explicit(monkeypatch):
     options = pdf_ocr.normalize_options()
     assert {key: options[key] for key in ('enabled', 'language', 'dpi', 'page_timeout', 'timeout')} == dict(
         enabled=True, language='eng', dpi=200, page_timeout=30, timeout=120)
-    assert pdf_ocr.PARSER_VERSION == 'search-pdf-v4-ocr'
+    assert pdf_ocr.PARSER_VERSION == 'search-pdf-v5-ocr-resume'
     monkeypatch.setattr('shutil.which', lambda name: '/fake/' + name)
     assert pdf_ocr.available()
     assert not pdf_ocr.available(dict(enabled=False))
@@ -292,16 +292,17 @@ def test_installing_missing_binary_allows_old_empty_cache_recovery(tmp_path, mon
     assert len(recovered_calls) == 2
 
 
-def test_failed_cached_ocr_does_not_repeat_after_resume(tmp_path, monkeypatch):
+def test_cached_ocr_timeout_retries_are_bounded_across_resume(tmp_path, monkeypatch):
     reader(monkeypatch, [''])
     calls = commands(monkeypatch, {}, fail_page=1, fail_stage='tesseract')
     state, tools, sid, old = empty_cache(tmp_path)
     assert tools.read_source(sid)['status'] == 'empty'
     assert len(calls) == 2
-    resumed = SearchState(tmp_path, 'case')
-    result = SearchTools(resumed).read_source(sid)
-    assert result['status'] == 'empty' and result['version'] == old['version']
-    assert len(calls) == 2 and not resumed.data['sources'][sid].get('read_ranges')
+    for _ in range(5):
+        resumed = SearchState(tmp_path, 'case')
+        result = SearchTools(resumed).read_source(sid)
+        assert result['status'] == 'empty' and result['version'] == old['version']
+    assert len(calls) == 6 and not resumed.data['sources'][sid].get('read_ranges')
     assert resumed.data['sources'][sid].get('ocr_attempts')
 
 
@@ -319,7 +320,7 @@ def test_new_download_ocr_failure_is_not_retried_by_same_read(tmp_path, monkeypa
     assert tools.read_source(sid)['status'] == 'empty'
     assert len(calls) == 2 and len(fetched) == 1
     assert tools.read_source(sid)['status'] == 'empty'
-    assert len(calls) == 2 and len(fetched) == 1
+    assert len(calls) == 4 and len(fetched) == 1
 
 
 def test_successful_native_cached_parse_is_frozen(tmp_path, monkeypatch):
@@ -362,7 +363,8 @@ def test_old_empty_pdf_read_returns_ocr_failure_diagnostics(tmp_path, monkeypatc
     assert diagnostic['pages'][0]['page'] == 1
     assert 'timed out' in diagnostic['pages'][0]['error'].lower()
     assert tools.sources.document(sid, old['version']) == old
-    assert tools.read_source(sid)['acquisition_error']['ocr'] == diagnostic
+    retry = tools.read_source(sid)['acquisition_error']['ocr']
+    assert retry['pages'][0]['status'] == 'timeout' and retry['pages'][0]['attempts'] == 2
 
 
 def test_new_mixed_pdf_ocr_failure_does_not_trigger_another_download(tmp_path, monkeypatch):
@@ -380,7 +382,7 @@ def test_new_mixed_pdf_ocr_failure_does_not_trigger_another_download(tmp_path, m
     assert result['status'] == 'partial' and len(downloads) == 1
     assert 'Native page remains usable.' in ''.join(span['text'] for span in result['spans'])
     tools.read_source(sid)
-    assert len(downloads) == 1 and len(calls) == 2
+    assert len(downloads) == 1 and len(calls) == 4
 
 
 def test_already_read_partial_pdf_keeps_its_original_locations(tmp_path, monkeypatch):
@@ -425,4 +427,4 @@ def test_partial_search_body_adopts_larger_pdf_despite_one_ocr_failure(tmp_path,
     assert state.data['sources'][sid]['acquisition_attempts'][old['version']]['status'] == 'expanded'
     assert tools.sources.document(sid, old['version']) == old
     tools.read_source(sid)
-    assert len(downloads) == 1 and len(calls) == 4
+    assert len(downloads) == 1 and len(calls) == 6
