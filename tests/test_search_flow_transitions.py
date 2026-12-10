@@ -178,7 +178,7 @@ def test_invalid_skip_does_not_unlock_finish_or_persist(tmp_path, decisions):
 
 
 @pytest.mark.parametrize('failure', ['fetch_failed', 'parser_failed'])
-def test_unavailable_seed_allows_low_gain_finish_without_looping(tmp_path, failure):
+def test_unavailable_seed_allows_low_gain_finish_when_search_budget_exhausted(tmp_path, failure):
     state, tools, kept, _, seed = seed_case(tmp_path)
     def fetch(url):
         if failure == 'fetch_failed':
@@ -186,6 +186,7 @@ def test_unavailable_seed_allows_low_gain_finish_without_looping(tmp_path, failu
         return b'not a PDF', 'pdf', 'utf-8'
     result = SearchTools(state, fetcher=fetch).read_source(seed)
     assert result['status'] == failure
+    state.data['usage']['search'] = state.config.max_search_requests
     execute_action(state, tools, finish([kept]))
     assert state.data['status'] == 'finished' and state.data['stop_reason'] == 'low_gain'
     row = state.data['source_lead_review'][0]

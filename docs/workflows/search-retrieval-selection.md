@@ -385,6 +385,31 @@ cached bodies inspected. Skip decisions persist across deferred actions and
 resume. Failed acquisition, exhausted source slots and forced finalization leave
 explicit source gaps and cannot claim supported completion. Both source-based
 and legacy span-based finish use this gate. Other candidates remain optional.
+
+Unavailable seed originals and unresolved fact checks with unread cached matches
+now share a persisted `source_recovery` receipt. The first voluntary finish or
+soft stagnation stop prepares at most three recovery cases. Each uses the ordinary
+Agent actions: inspect a located cache match first; for an unavailable original,
+otherwise propose one targeted alternative-source search and inspect a usable
+returned original. Finding a URL or reading a candidate does not resolve the gap.
+Source versions and exact target ranges remain authoritative; partial downloads
+retain their existing expansion policy and changed versions require new locations.
+
+The recovery window uses at most six further model decisions and three read
+attempts per case within existing budgets. Refreshing context, rewriting a query,
+or resuming a checkpoint does not renew it. Explicit seed skip decisions remain
+valid. An inspected candidate is skipped on subsequent recovery navigation so
+another candidate, or the existing alternative-search allowance, can be used.
+A linked question is resolved only by a supported fact check with valid,
+current-version passage evidence; excluded text cannot supply that support
+unless its cited subrange was explicitly retained. For an unavailable seed with
+no linked question, restoring and reading that same original resolves access;
+reading an alternative alone does not establish that it replaces the original.
+Existing evidence review and explicit seed skip decisions handle that judgment.
+Hard model/context limits and pause still stop research. Soft-stop counters are
+not reset. Exhausted attempts may finish with gaps; inspected candidates and old
+checkpoint completion labels cannot silently clear unresolved recovery gaps.
+
 Before finish, the agent compares the original task with actual answers and records
 unresolved requirements in fact checks or gaps. There is no separate `scope_review`
 gate or followup turn. Historical scope-review fields are accepted but do not reopen
