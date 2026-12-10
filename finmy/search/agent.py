@@ -1,8 +1,9 @@
 """One search-side decision model; tools and budgets remain deterministic."""
 import json
+from copy import deepcopy
 import os
 import time
-from .errors import SearchConfigurationError, api_configuration_error
+from .errors import SearchConfigurationError, EmbeddingUnavailable, api_configuration_error
 from .state import LimitReached, write_json
 from .tools import search_constraints
 from .sources import SourceStore, canonical_url
@@ -832,6 +833,20 @@ def _execute_action(state, tools, action):
 
 
 def run_agent(state, tools, model=None, *, max_steps=None):
+    try:
+        return _run_agent(state, tools, model, max_steps=max_steps)
+    except EmbeddingUnavailable as exc:
+        # Also covers context preparation, which precedes the action try block.
+        state.data.update(status='paused', stop_reason='embedding_unavailable')
+        state.data['embedding_pause'] = dict(error=type(exc).__name__, detail=str(exc),
+            stage='action' if state.data.get('pending_action') else 'context')
+        state.trace(dict(action='embedding_paused', **state.data['embedding_pause']))
+        state.save()
+        _save_checkpoint(state)
+        return state.data
+
+
+def _run_agent(state, tools, model=None, *, max_steps=None):
     if max_steps is not None and (type(max_steps) is not int or max_steps<1):
         raise ValueError('max_steps must be positive')
     if state.data['status'] in {'finished','insufficient'}:
@@ -851,6 +866,7 @@ def run_agent(state, tools, model=None, *, max_steps=None):
                          previous_stop_reason=state.data.get('stop_reason'),
                          previous_invalid_actions=state.data.get('invalid_actions', 0),
                          model_calls_used=state.data['usage']['model']))
+    state.data.pop('embedding_pause', None)
     state.data.pop('stop_reason', None)
     state.data.pop('completed_at', None)
     state.data['status']='running'
@@ -858,61 +874,82 @@ def run_agent(state, tools, model=None, *, max_steps=None):
         if (state.root / 'pause_requested').exists():
             state.data.update(status='paused',stop_reason='user_pause')
             break
-        if state.data['usage']['model'] >= state.config.max_model_calls:
+        pending = state.data.get('pending_action')
+        if not pending and state.data['usage']['model'] >= state.config.max_model_calls:
             state.data.update(status='limit',stop_reason='model_limit')
             break
-        context=prepare_context(state,tools)
-        # Retrieve comparison candidates over the actual forthcoming excerpts,
-        # after all existing presentation and review-budget decisions.
         from .semantic_memory import enrich_context, offered_review_ids, offered_duplicate_targets
-        context=enrich_context(state,context,model_context,len(SYSTEM_PROMPT))
-        if len(SYSTEM_PROMPT) + len(model_context(context)) > state.config.max_model_context_chars:
-            context=context_for(state,finalize=True)
+        if pending:
+            context = pending['context']
+        else:
+            context=prepare_context(state,tools)
+            # Retrieve comparison candidates over the actual forthcoming excerpts,
+            # after all existing presentation and review-budget decisions.
             context=enrich_context(state,context,model_context,len(SYSTEM_PROMPT))
-        if len(SYSTEM_PROMPT) + len(model_context(context)) > state.config.max_model_context_chars:
-            state.data.update(status='paused',stop_reason='model_context_limit')
-            break
-        if context['phase'] == 'finalize' and not state.data.get('finalization_trigger'):
-            state.data['finalization_trigger'] = context['finalization_reason']
-            state.trace(dict(action='finalization_started', trigger=context['finalization_reason']))
-            state.save()
-        try:
-            state.consume('model')
-        except LimitReached:
-            state.data.update(status='limit',stop_reason='model_limit')
-            break
+            if len(SYSTEM_PROMPT) + len(model_context(context)) > state.config.max_model_context_chars:
+                context=context_for(state,finalize=True)
+                context=enrich_context(state,context,model_context,len(SYSTEM_PROMPT))
+            if len(SYSTEM_PROMPT) + len(model_context(context)) > state.config.max_model_context_chars:
+                state.data.update(status='paused',stop_reason='model_context_limit')
+                break
+            if context['phase'] == 'finalize' and not state.data.get('finalization_trigger'):
+                state.data['finalization_trigger'] = context['finalization_reason']
+                state.trace(dict(action='finalization_started', trigger=context['finalization_reason']))
+                state.save()
+            try:
+                state.consume('model')
+            except LimitReached:
+                state.data.update(status='limit',stop_reason='model_limit')
+                break
         steps+=1
         response_recorded = False
         try:
-            started=time.monotonic()
-            state.trace(dict(action='context_size', model_call=state.data['usage']['model'],
-                             **context_sizes(context, model_context)))
-            raw=call_model(state, model, context)
-            # A failed request or discarded oversized context never establishes a read.
-            presented_chars = accept_presentation(state,context)
-            state.trace(dict(action='model_response',response=raw,usage=getattr(model,'last_usage',None),
-                             finish_reason=getattr(model,'last_finish_reason',None),
-                             request_options=getattr(model,'last_request_options',None),
-                             model_call=state.data['usage']['model'],duration_seconds=round(time.monotonic()-started,3)))
-            response_recorded = True
-            action=parse_action(raw)
-            reflection = action.pop('strategy_reflection', None) if isinstance(action, dict) else None
-            if (context['finalization_reason'] in ('no_reading_progress','research_path_stall','substantive_stall')
-                    and isinstance(action, dict) and action.get('action') == 'finish'):
-                # A deterministic stagnation stop must not become a completeness claim.
-                if action.get('reason') == 'supported':
-                    action = dict(action, reason='low_gain')
-                    state.trace(dict(action='stop_reason_adjusted', previous='supported', reason='low_gain',
-                                     trigger=context['finalization_reason']))
-                state.data['termination_trigger'] = context['finalization_reason']
-                if isinstance(action.get('gaps'), list):
-                    action = dict(action, gaps=action['gaps'] + [
-                        ('Research stopped after repeated decisions without a substantive evidence gain; '
-                         'remaining gaps are not certified complete.' if context['finalization_reason']=='substantive_stall' else
-                         'Research stopped after repeated inadmissible research actions; unresolved '
-                         'directions remain open.' if context['finalization_reason']=='research_path_stall' else
-                         'Research stopped after repeated operations added no new originals, candidates or '
-                         'validated priority marks; remaining leads are not certified complete.')])
+            if pending:
+                action = deepcopy(pending['action'])
+                reflection = pending['reflection']
+                presented_chars = pending['presented_chars']
+                response_recorded = True
+            else:
+                started=time.monotonic()
+                state.trace(dict(action='context_size', model_call=state.data['usage']['model'],
+                                 **context_sizes(context, model_context)))
+                raw=call_model(state, model, context)
+                # A failed request or discarded oversized context never establishes a read.
+                presented_chars = accept_presentation(state,context)
+                state.trace(dict(action='model_response',response=raw,usage=getattr(model,'last_usage',None),
+                                 finish_reason=getattr(model,'last_finish_reason',None),
+                                 request_options=getattr(model,'last_request_options',None),
+                                 model_call=state.data['usage']['model'],duration_seconds=round(time.monotonic()-started,3)))
+                response_recorded = True
+                action=parse_action(raw)
+                reflection = action.pop('strategy_reflection', None) if isinstance(action, dict) else None
+                if (context['finalization_reason'] in ('no_reading_progress','research_path_stall','substantive_stall')
+                        and isinstance(action, dict) and action.get('action') == 'finish'):
+                    # A deterministic stagnation stop must not become a completeness claim.
+                    if action.get('reason') == 'supported':
+                        action = dict(action, reason='low_gain')
+                        state.trace(dict(action='stop_reason_adjusted', previous='supported', reason='low_gain',
+                                         trigger=context['finalization_reason']))
+                    state.data['termination_trigger'] = context['finalization_reason']
+                    if isinstance(action.get('gaps'), list):
+                        action = dict(action, gaps=action['gaps'] + [
+                            ('Research stopped after repeated decisions without a substantive evidence gain; '
+                             'remaining gaps are not certified complete.' if context['finalization_reason']=='substantive_stall' else
+                             'Research stopped after repeated inadmissible research actions; unresolved '
+                             'directions remain open.' if context['finalization_reason']=='research_path_stall' else
+                             'Research stopped after repeated operations added no new originals, candidates or '
+                             'validated priority marks; remaining leads are not certified complete.')])
+                pending = dict(action=deepcopy(action), reflection=reflection,
+                    presented_chars=presented_chars,
+                    finish_reason=getattr(model, 'last_finish_reason', None),
+                    context={k: deepcopy(context[k]) for k in (
+                        'phase', 'finalization_reason', 'context_reset', 'semantic_gain_review') if k in context})
+                state.data['pending_action'] = pending
+                state.save()
+            # Embedding calls in action execution occur before external search/read
+            # operations. Roll back partial evidence/gain/direction mutations on
+            # transport exhaustion; the paid response and vector cache survive.
+            action_snapshot = deepcopy(state.data)
             sources_before = len(state.data['sources'])
             marks_before = len(state.data.get('priority_passages', []))
             pending_before = sum(r['end']-r['start'] for r in pending_passages(state))
@@ -935,6 +972,12 @@ def run_agent(state, tools, model=None, *, max_steps=None):
             state.data['feedback']=feedback
             state.trace(dict(action='action_deferred' if deferred else 'action_completed',model_call=state.data['usage']['model'],
                              operation=action['action'],sample_count=feedback.get('sample_count')))
+        except EmbeddingUnavailable:
+            diagnostic = state.data.get('semantic_memory_status')
+            state.data = action_snapshot
+            if diagnostic is not None:
+                state.data['semantic_memory_status'] = diagnostic
+            raise
         except ModelIdleTimeout as exc:
             state.data.update(status='paused', stop_reason=(
                 'user_pause' if (state.root / 'pause_requested').exists() else 'model_idle_timeout'))
@@ -959,11 +1002,12 @@ def run_agent(state, tools, model=None, *, max_steps=None):
                              request_options=getattr(model,'last_request_options',None)))
             if configuration_error:
                 state.data.update(status='failed',stop_reason='configuration_error')
+        state.data.pop('pending_action', None)
         if getattr(model, 'last_request_options', None):
             state.data['last_model_request_options'] = model.last_request_options
         if (research_gain.enabled(state) and context['phase'] == 'finalize' and
                 state.data['status'] == 'running' and response_recorded and
-                getattr(model,'last_finish_reason',None) == 'length' and
+                (pending.get('finish_reason') if pending else getattr(model, 'last_finish_reason', None)) == 'length' and
                 not (state.root/'pause_requested').exists()):
             finalization.emergency_handoff(state,'finalization_truncated')
         state.save()
@@ -976,10 +1020,15 @@ def run_agent(state, tools, model=None, *, max_steps=None):
             not (state.root/'pause_requested').exists()):
         finalization.emergency_handoff(state,state.data.get('stop_reason') or 'model_limit')
     state.save()
+    _save_checkpoint(state)
+    return state.data
+
+
+def _save_checkpoint(state):
     write_json(state.run_dir/'checkpoint.json', dict(status=state.data['status'],
         stop_reason=state.data.get('stop_reason'), termination_trigger=state.data.get('termination_trigger'),
         finalization_trigger=state.data.get('finalization_trigger'), usage=state.data['usage'],
         read_sources=state.data['read_sources'], feedback=state.data.get('feedback'),
         handoff_created=(state.run_dir/'builder_input.json').exists(),
-        review_required=True))
-    return state.data
+        pending_action=bool(state.data.get('pending_action')),
+        embedding_pause=state.data.get('embedding_pause'), review_required=True))

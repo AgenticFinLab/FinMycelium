@@ -101,6 +101,7 @@ def task_panel(controller, task_id, store, read_only=False, data=None):
             reasons={'fixed_queries_completed':'固定查询已完成', 'user_pause':'手动暂停', 'checkpoint':'到达检查点',
                      'model_context_limit':'上下文达到长度上限', 'model_limit':'达到模型调用上限',
                      'configuration_error':'接口鉴权或配置有误，修正后可重试',
+                     'embedding_unavailable':'Embedding 连接失败，已重试两次并保存进度；点击“开始／继续”恢复',
                      'repeated_invalid_action':'连续执行错误，任务已停止', **MODEL_ASSESSMENTS}
             label = '模型材料判断：' if data['stop_reason'] in MODEL_ASSESSMENTS else '停止原因：'
             st.caption(label + reasons.get(data['stop_reason'], data['stop_reason']))
