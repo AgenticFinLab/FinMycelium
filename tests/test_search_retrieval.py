@@ -46,6 +46,65 @@ def test_source_reader_uses_selected_mode_without_network(tmp_path):
     assert replay['spans'] == result['spans'] and s.data['sources'][sid]['read_ranges'] == ranges
 
 
+def test_bm25_continues_past_default_top_k_after_resume(tmp_path):
+    from finmy.search.tools import SearchTools
+    s=SearchState(tmp_path,'x',task=task(),config=SearchConfig(retrieval={'mode':'bm25'}))
+    tools=SearchTools(s)
+    sid=tools.sources.register('https://example.org/notices')
+    blocks=[dict(text=f'Orion Works delivery notice number {i:02d}.') for i in range(30)]
+    doc=tools.sources.save_raw(sid,b'notices','txt',parsed=dict(status='success',blocks=blocks))
+    first=tools.read_source(sid,query='delivery',agent_feedback=True)
+    assert [r['block'] for r in first['spans']]==list(range(24))
+
+    resumed=SearchState(tmp_path,'x')
+    tools=SearchTools(resumed)
+    second=tools.read_source(sid,query='delivery',agent_feedback=True)
+    assert [r['block'] for r in second['spans']]==list(range(24,30))
+    assert second['reading']['match_status']=='matched'
+    assert second['progress']['new_chars']==sum(len(b['text']) for b in blocks[24:])
+    for span in first['spans']+second['spans']:
+        assert span['text']==doc['blocks'][span['block']]['text'][span['start']:span['end']]
+
+    ranges=list(resumed.data['sources'][sid]['read_ranges'])
+    replay=tools.read_source(sid,query='delivery',agent_feedback=True)
+    assert replay['reading']['match_status']=='already_read'
+    assert replay['progress']['new_chars']==0
+    assert replay['spans']==first['spans']
+    assert resumed.data['sources'][sid]['read_ranges']==ranges
+
+
+def test_bm25_continuation_preserves_partial_window_and_read_limit(tmp_path):
+    session=RetrievalSession(state(tmp_path))
+    doc=document('Delivery recorded.', 'Delivery recorded on Monday with details.')
+    covered=[dict(version='v',block=0,start=0,end=5),dict(version='v',block=0,start=3,end=8)]
+    tail,reading=read_retrieved(session,doc,'delivery',10,covered)
+    assert [(r['block'],r['start'],r['end']) for r in tail]==[(0,8,18)]
+    assert tail[0]['text']==doc['blocks'][0]['text'][8:18]
+    assert not reading['replayed']
+    covered.extend(dict(version='v',**r) for r in tail)
+    following,reading=read_retrieved(session,doc,'delivery',10,covered)
+    assert [(r['block'],r['start'],r['end']) for r in following]==[(1,0,10)]
+    assert following[0]['text']==doc['blocks'][1]['text'][:10]
+    assert not reading['replayed']
+
+
+def test_bm25_continuation_respects_versions_and_metadata(tmp_path):
+    s=state(tmp_path)
+    s.data['task']['retrieval_constraints']={'event_id':'target'}
+    session=RetrievalSession(s)
+    doc=document('Delivery recorded.', 'Delivery recorded elsewhere.', 'Delivery recorded on Monday with details.')
+    doc['blocks'][1]['evidence_scope']={'event_id':'other'}
+    covered=[dict(version='old',block=0,start=0,end=len(doc['blocks'][0]['text']))]
+    first,_=read_retrieved(session,doc,'delivery',100,covered)
+    assert [r['block'] for r in first]==[0]
+    covered.extend(dict(version='v',**r) for r in first)
+    following,reading=read_retrieved(session,doc,'delivery',100,covered)
+    assert [r['block'] for r in following]==[2]
+    assert reading['ranking']['metadata_exclusions'][0]['reason']=='event_id'
+    absent,reading=read_retrieved(session,doc,'unrelated',100,covered)
+    assert absent==[] and reading['match_status']=='no_match'
+
+
 def test_old_checkpoint_config_defaults_remain_resumable(tmp_path):
     s=SearchState(tmp_path,'x',task=task(),config=SearchConfig())
     s.data['config'].pop('retrieval');s.save()

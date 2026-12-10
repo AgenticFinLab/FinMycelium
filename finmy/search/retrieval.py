@@ -64,8 +64,9 @@ class RetrievalSession:
     def __init__(self, state):
         self.state, self.options = state, state.config.retrieval
 
-    def rank(self, document, query, *, source_id='', metadata=None):
+    def rank(self, document, query, *, source_id='', metadata=None, read_ranges=()):
         from .budget import rank_blocks
+        from .reading import unread_ranges
         options = self.options; mode = options.get('mode', 'topic'); k = options.get('top_k', 24)
         if mode != 'bm25':
             raise ValueError('Use existing topic reader for topic mode')
@@ -85,9 +86,15 @@ class RetrievalSession:
             candidates.append(dict(id=uid, block=w['block'], start=w['start'], end=w['end'], text=w['text'],
                 metadata=scope))
         rows = rank_blocks({'blocks':list(range(len(candidates)))}, {'blocks':candidates}, [query])
-        lexical = [candidates[i]['id'] for i, _ in rows[0]['ranking'][:k]] if rows else []
-        lookup = {c['id']: c for c in candidates}
-        result = [lookup[uid] for uid in lexical]
+        ordered = [candidates[i] for i, _ in rows[0]['ranking']] if rows else []
+        current = [r for r in read_ranges if r['version'] == document['version']]
+        # Keep BM25 scores based on the full corpus, but apply top_k only after
+        # skipping fully read windows. Partial windows remain eligible.
+        unread = [row for row in ordered if any(unread_ranges(
+            row['block'], row['start'], row['end'], current))]
+        # Preserve verification replay once every matching window has been read.
+        result = (unread or ordered)[:k]
+        lexical = [row['id'] for row in result]
         record = dict(mode=mode, bm25_ids=lexical, ranked_ids=lexical,
                       metadata_exclusions=rejected,
                       source_id=source_id, version=document['version'], query=query)
@@ -97,7 +104,8 @@ class RetrievalSession:
 
 def read_retrieved(session, document, query, limit, read_ranges, *, source_id='', metadata=None):
     from .reading import unread_ranges
-    ranked, record = session.rank(document, query, source_id=source_id, metadata=metadata)
+    ranked, record = session.rank(document, query, source_id=source_id, metadata=metadata,
+                                  read_ranges=read_ranges)
     current = [r for r in read_ranges if r['version'] == document['version']]
     def take(covered):
         chosen = []; remaining = limit

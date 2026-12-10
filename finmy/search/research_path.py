@@ -117,7 +117,8 @@ def _novel_query(state, sid, action, rows, doc):
     # reserved for actual retrieval.
     preview_state = SimpleNamespace(config=state.config,data=state.data,trace=lambda row: None)
     ranked,_ = RetrievalSession(preview_state).rank(doc,query,source_id=sid,
-        metadata=source_metadata(state.data['sources'][sid],doc))
+        metadata=source_metadata(state.data['sources'][sid],doc),
+        read_ranges=state.data['sources'][sid].get('read_ranges',[]))
     old_terms = set().union(*(focus(a.get('query','')) for a in rows))
     new_terms = focus(query)-old_terms
     numbers = set(re.findall(r'\d+(?:[,.]\d+)*',query)) - set().union(*(
