@@ -148,13 +148,15 @@ def close_pending(state):
     state.save()
 
 
-def review(state, claims, before, *, semantic_reviews=None, offered_ids=(), offered_targets=None):
+def review(state, claims, before, *, semantic_reviews=None, offered_ids=(), offered_targets=None,
+           pending_material=False):
     """Evidence commit precedes gain review. Reviews reference only offered IDs.
 
     Pending comparisons persist until a valid verdict or terminal handoff.
     Semantic verdicts are model judgments, never fact verification. Coordinates,
     actual presentation, retained marks and duplicate-credit checks are repeated
-    at settlement. Pending alone never resets the no-gain counter.
+    at settlement. Pending work suspends the no-gain counter within a separate
+    bounded review window; it never earns credit or resets accumulated no-gain.
     """
     from . import semantic_memory, redundant_sources
     comparison_configured = semantic_memory.options(state)['enabled'] and semantic_memory.options(state)['novelty']
@@ -344,10 +346,26 @@ def review(state, claims, before, *, semantic_reviews=None, offered_ids=(), offe
             credited.append(claim)
         except (ValueError, KeyError, TypeError, IndexError, OSError) as exc:
             rejected.append(str(exc)[:180])
-    count = 0 if credited else ledger['consecutive_no_gain'] + 1
+    unclassified = {loc(r) for r in ledger.get('unclassified_ranges', [])}
+    if 'unclassified_ranges' not in ledger:
+        # Upgrade older checkpoints: an existing mark is not proof that its
+        # usefulness was adjudicated. Preserve the old history and budgets.
+        reviewed = [loc(r) for row in ledger.get('history', [])
+                    for r in row.get('accepted', []) + row.get('context_only', [])]
+        reviewed += [loc(row['claim']) for row in [*pending.values(), *resolved.values()]
+                     if row.get('claim')]
+        unclassified.update(m for m in marks if not covered(m, reviewed))
+    unclassified.update(m for m in marks if not covered(m, before))
+    classified = handled | {loc(r) for r in credited + contextual}
+    unclassified = {r for r in unclassified if r in marks and r not in classified}
+    ledger['unclassified_ranges'] = [dict(zip(FIELDS, r)) for r in sorted(unclassified)]
+    waiting = bool(pending or unclassified or pending_material)
+    outcome = 'gain' if credited else 'pending_review' if waiting else 'no_gain'
+    count = 0 if credited else ledger['consecutive_no_gain'] + (not waiting)
+    pending_rounds = ledger.get('pending_rounds', 0) + 1 if waiting and not credited else 0
     row = dict(call=call, accepted=credited, redundant=redundant,
                new_mark_ranges=sum(not covered(m,before) for m in marks),
-               unclassified=not claims and any(not covered(m,before) for m in marks),
+               unclassified=bool(unclassified), outcome=outcome, pending_rounds=pending_rounds,
                rejected=rejected, consecutive_no_gain=count)
     if materiality:
         row['context_only'] = contextual
@@ -358,7 +376,7 @@ def review(state, claims, before, *, semantic_reviews=None, offered_ids=(), offe
         row['semantic_reviews'] = decisions
         row['semantic_reviews_offered'] = sorted(offered)
         row['semantic_reviews_omitted'] = sorted((offered & pending.keys()) - reviewed_ids)
-    ledger.update(last_call=call, consecutive_no_gain=count, latest=row)
+    ledger.update(last_call=call, consecutive_no_gain=count, pending_rounds=pending_rounds, latest=row)
     ledger['history'].append(row)
     state.trace(dict(action='substantive_progress', **row))
     state.save()
@@ -373,15 +391,21 @@ def gains(state):
 def stalled(state, waiting):
     if not enabled(state):
         return False
-    count = state.data.get('substantive_progress',{}).get('consecutive_no_gain',0)
-    waiting = waiting or state.data.get('substantive_progress',{}).get('semantic_pending')
-    return count >= STALL and (not waiting or count >= STALL + REVIEW_GRACE)
+    ledger = state.data.get('substantive_progress', {})
+    count = ledger.get('consecutive_no_gain', 0)
+    waiting = waiting or ledger.get('semantic_pending') or ledger.get('unclassified_ranges')
+    if waiting:
+        # Older checkpoints may have charged their pending rounds as no-gain.
+        return ledger.get('pending_rounds', count) >= STALL + REVIEW_GRACE
+    return count >= STALL
 
 
 def summary(state):
     p = state.data.get('substantive_progress',{})
     last = p.get('latest',{})
     return dict(consecutive_no_gain=p.get('consecutive_no_gain',0),
+                outcome=last.get('outcome'), pending_rounds=p.get('pending_rounds',0),
+                unclassified_ranges=p.get('unclassified_ranges',[])[:4],
                 latest=[dict(kind=r['kind'],detail=r['detail']) for r in last.get('accepted',[])[:6]],
                 latest_total=len(last.get('accepted',[])),
                 counts=dict(Counter(r['kind'] for r in last.get('accepted',[]))),
@@ -404,7 +428,10 @@ GUIDANCE = ('Operational gain (new URLs, read/shown characters, marks, reviewed 
     'act is insufficient for equivalence. Do not discard useful text awaiting review. '
     'If neither gain nor a redundant source is found, return information_gain: []. Before choosing the next action ask what it can add beyond known facts. '
     'Prefer a genuinely different gap or finish with honest gaps over repeating a low-yield path. '
-    'Six consecutive review decisions without substantive gains trigger finalization, with bounded review grace.')
+    'Six settled decisions without substantive gains trigger a bounded recovery check. '
+    'Unclassified originals and pending semantic comparisons are pending_review, not no_gain. '
+    'Classify unclassified_ranges through information_gain and settle offered comparisons. '
+    'Eight consecutive pending-review decisions exhaust the review window; hard budgets still apply.')
 
 
 def guidance(state):

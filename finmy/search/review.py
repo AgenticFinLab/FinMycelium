@@ -6,6 +6,8 @@ from .state import digest
 def selection_ranges(state, entry):
     if 'ranges' in entry:
         return entry['ranges']
+    if all(k in entry for k in ('block', 'start', 'end')):
+        return [{k:entry[k] for k in ('block', 'start', 'end')}]
     doc = SourceStore(state).document(entry['source_id'],entry['version'])
     return [dict(block=b,start=0,end=len(doc['blocks'][b]['text'])) for b in entry['blocks']]
 
@@ -27,10 +29,14 @@ def research_steps(state, checks=None):
     """
     from .retrieval import cached_candidates
     from .progress import query_read_feedback
-    checks = state.data.get('fact_checks', []) if checks is None else checks
+    from .scope import ordered_checks, coverage
+    checks = ordered_checks(state, checks)
+    report = coverage(state, checks=checks)
+    missing = {q for r in (report or {}).get('requirements', []) if r['status'] != 'supported'
+               for q in [r['question'], *r['questions']]}
     steps = []
     for check in checks:
-        if check['status'] == 'supported':
+        if check['status'] == 'supported' and not missing.intersection({check['question'], *check.get('replaces', [])}):
             continue
         question = check['question']
         attempts = question_attempts(state, check)
@@ -73,7 +79,7 @@ def _recovery_names(state, case):
 
 
 def _recovery_skipped(state, case):
-    if case['kind'] != 'unavailable_source':
+    if case.get('question') or case['kind'] not in {'unavailable_source', 'unread_seed'}:
         return False
     skipped = {r['url'] for r in lead_reviews(state) if r['status'] == 'skipped'}
     return all(source['url'] in skipped for source in case['failed_sources'])
@@ -113,6 +119,11 @@ def _recovery_complete(state, case):
     from .inspection import excluded_ranges
     from .reading import unread_ranges
     names = _recovery_names(state, case)
+    from .scope import coverage
+    report = coverage(state)
+    obligations = [r for r in (report or {}).get('requirements', []) if names & {r['question'], *r['questions']}]
+    if obligations:
+        return all(r['status'] == 'supported' for r in obligations)
     for check in state.data.get('fact_checks', []):
         if check['status'] != 'supported' or check['question'] not in names or not check.get('evidence'):
             continue
@@ -136,7 +147,7 @@ def _recovery_complete(state, case):
             return True
     # With no linked question, the obligation is access to the named original.
     # Its own current read can settle that obligation; another candidate cannot.
-    if case['kind'] == 'unavailable_source' and not names:
+    if case['kind'] in {'unavailable_source', 'unread_seed'} and not names:
         originals = [state.data['sources'].get(s['source_id'], {}) for s in case['failed_sources']]
         return bool(originals) and all(entry.get('status') in {'success', 'partial'}
             and any(r['version'] == entry.get('version') and r['end'] > r['start']
@@ -151,6 +162,8 @@ def _recovery_source_candidate(state, sid, query, *, allow_read=False):
     from .metadata import source_metadata
     from .retrieval import metadata_conflict
     entry = state.data['sources'].get(sid, {})
+    if entry and SourceStore(state).can_resume_pdf(sid):
+        return dict(source_id=sid, version=entry['version'], ranges=[], status='pending', ocr_pending=True)
     if not entry or entry.get('status') not in {'unread', 'success', 'partial'}:
         return None
     if not entry.get('version'):
@@ -185,19 +198,27 @@ def _recovery_current_candidate(state, case, candidate):
     entry = state.data['sources'].get(candidate['source_id'], {})
     if candidate.get('version') != entry.get('version'):
         return _recovery_source_candidate(state, candidate['source_id'], case['query_hint'], allow_read=True)
+    if candidate.get('ocr_pending') or (case.get('question') and not _recovery_unread(state, candidate, skip_excluded=True)):
+        return _recovery_source_candidate(state, candidate['source_id'], case['query_hint'])
     return candidate
 
 
 def prepare_source_recovery(state):
     """Create one bounded recovery ledger; resume and new queries never renew it."""
-    if 'source_recovery' in state.data:
-        return state.data['source_recovery']
-    checks = [c for c in state.data.get('fact_checks', []) if c['status'] != 'supported']
+    saved_recovery = state.data.get('source_recovery')
+    if saved_recovery and state.data['usage']['model'] - saved_recovery['started_call'] >= SOURCE_RECOVERY_CALLS:
+        return saved_recovery
+    from .scope import ordered_checks, coverage
+    report = coverage(state)
+    core = {q for r in (report or {}).get('requirements', []) if r['status'] != 'supported'
+            for q in [r['question'], *r['questions']]}
+    checks = [c for c in ordered_checks(state) if c['status'] != 'supported'
+              or core.intersection({c['question'], *c.get('replaces', [])})]
     cases = []
     for lead in lead_reviews(state):
-        if lead['status'] != 'unavailable':
+        if lead['status'] not in {'unavailable', 'unresolved'}:
             continue
-        sid = lead['source_id']
+        sid = lead['source_id'] or SourceStore(state).register(lead['url'])
         entry = state.data['sources'].get(sid, {})
         previous = [a for a in state.data.get('actions', []) if a.get('action') == 'read_source'
                     and a.get('source') in {sid, lead['url']} and a.get('question')]
@@ -212,29 +233,46 @@ def prepare_source_recovery(state):
         task = state.data['task']
         query = check['question'] if check else (source['title'] or task.get('target_name')
                                                 or task['query_text'].partition('\n')[0])[:500]
-        case = dict(case_id='source-recovery-' + digest(lead['url'])[:16], kind='unavailable_source',
+        kind = 'unavailable_source' if lead['status'] == 'unavailable' else 'unread_seed'
+        candidate = _recovery_source_candidate(state, sid, query)
+        case = dict(case_id='source-recovery-' + digest(lead['url'])[:16], kind=kind,
                     status='pending', failed_sources=[source],
-                    gap='Find an accessible original for unavailable source: ' + lead['url'],
-                    query_hint=query, candidates=_recovery_cached(state, query),
+                    gap=('Find an accessible original for unavailable source: ' if kind == 'unavailable_source'
+                         else 'Inspect the unread seed original: ') + lead['url'],
+                    query_hint=query, candidates=([candidate] if candidate else _recovery_cached(state, query)),
                     search_attempts=[], read_attempts=[])
         if check:
             case.update(question=check['question'], question_aliases=[check['question'], *check.get('replaces', [])])
         cases.append(case)
-        if len(cases) >= SOURCE_RECOVERY_CASES:
+        if len(cases) >= SOURCE_RECOVERY_CASES and not core:
             break
     for check in checks:
-        if len(cases) >= SOURCE_RECOVERY_CASES:
+        if len(cases) >= SOURCE_RECOVERY_CASES and check['question'] not in core:
             break
         if any(check['question'] in _recovery_names(state, c) for c in cases):
             continue
         candidates = _recovery_cached(state, check['question'])
-        if candidates:
-            cases.append(dict(case_id='source-recovery-' + digest(check['question'])[:16], kind='cached_gap',
+        # Seed originals and previously cited documents also need parse/location
+        # work when no keyword match exists in their currently cached prefix.
+        if check['question'] in core:
+            leads = [r['source_id'] for r in lead_reviews(state) if r['status'] != 'skipped']
+            for sid in dict.fromkeys([*check['source_ids'], *leads]):
+                candidate = _recovery_source_candidate(state, sid, check['question'])
+                if candidate and sid not in {c['source_id'] for c in candidates}:
+                    candidates.append(candidate)
+        if candidates or check['question'] in core:
+            cases.append(dict(case_id='source-recovery-' + digest(check['question'])[:16],
+                kind='core_gap' if check['question'] in core else 'cached_gap',
                 status='pending', question=check['question'],
                 question_aliases=[check['question'], *check.get('replaces', [])],
                 gap='Inspect cached original for missing fact: ' + check['question'],
                 query_hint=check['question'], candidates=candidates, search_attempts=[], read_attempts=[]))
-    recovery = dict(started_call=state.data['usage']['model'], cases=cases)
+    cases.sort(key=lambda c: not bool(core & _recovery_names(state, c)))
+    recovery = saved_recovery or dict(started_call=state.data['usage']['model'], cases=[])
+    for case in cases:
+        if not any(old['case_id'] == case['case_id'] or
+                   _recovery_names(state, old) & _recovery_names(state, case) for old in recovery['cases']):
+            recovery['cases'].append(case)
     state.data['source_recovery'] = recovery
     state.save()
     return recovery
@@ -268,7 +306,7 @@ def recovery_steps(state):
                     continue
                 sid = candidate['source_id']
                 entry = state.data['sources'].get(sid, {})
-                if entry.get('status') not in {'unread', 'success', 'partial'}:
+                if entry.get('status') not in {'unread', 'success', 'partial'} and not candidate.get('ocr_pending'):
                     continue
                 if sid not in state.data['read_sources'] and len(state.data['read_sources']) >= state.config.max_read_sources:
                     continue
@@ -278,13 +316,17 @@ def recovery_steps(state):
                 location = dict(block=unread[0]['block'], offset=unread[0]['start']) if unread else dict(block=0, offset=0)
                 steps.append(dict(common, remedy='read_source', source=sid, version=candidate['version'],
                                   ranges=candidate['ranges'], location=location,
-                                  reason='Inspect this original; retain only independently supported evidence.'))
+                                  document=dict(url=entry['url'], title=entry.get('title', '')),
+                                  reason=('Resume unfinished OCR from the cached PDF.' if candidate.get('ocr_pending') else
+                                    'Verify document identity and locate the target passage; a read alone does not resolve the question.')))
                 break
             else:
-                if (case['kind'] == 'unavailable_source' and not case['search_attempts']
-                        and state.data['usage']['search'] < state.config.max_search_requests):
+                if (case['kind'] in {'unavailable_source', 'core_gap', 'cached_gap', 'unread_seed'}
+                        and not case['search_attempts']
+                        and state.data['usage']['search'] < state.config.max_search_requests
+                        and len(state.data['read_sources']) < state.config.max_read_sources):
                     steps.append(dict(common, remedy='search', query_hint=case['query_hint'],
-                        failed_sources=case['failed_sources'],
+                        failed_sources=case.get('failed_sources', []),
                         reason='Form one targeted query for an accessible original using the observed source clues.'))
     return steps
 
@@ -307,7 +349,7 @@ def record_source_recovery(state, action, result):
         if not associated:
             continue
         if kind == 'search':
-            if case['kind'] != 'unavailable_source' or case['search_attempts']:
+            if case['search_attempts']:
                 continue
             case['search_attempts'].append(dict(call=state.data['usage']['model'], query=action.get('query', ''),
                 status='executed'))
@@ -339,9 +381,13 @@ def record_source_recovery(state, action, result):
             targets = candidate.get('ranges', [])
             located = (not had_targets or any(at.get('block') == r['block'] and
                        r['start'] <= at.get('offset', -1) < r['end'] for r in targets))
+            # A subsequent offered cursor may advance within the same immutable
+            # document. Its returned original, not a repeated query, is the receipt.
+            advanced = any(at.get('block') == s['block'] and
+                           s['start'] <= at.get('offset', -1) < s['end'] for s in spans)
             overlap = any(s['block'] == r['block'] and s['start'] < r['end'] and s['end'] > r['start']
                           for s in spans for r in targets)
-            if not (located or overlap or result.get('kind') == 'source_version_changed'):
+            if not (located or advanced or overlap or result.get('kind') == 'source_version_changed'):
                 continue
             case['read_attempts'].append(dict(call=state.data['usage']['model'], source_id=sid,
                 version=result.get('version'), status=result.get('kind') or result.get('status') or 'deferred'))

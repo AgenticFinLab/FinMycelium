@@ -3,6 +3,7 @@ import pytest
 
 from finmy.search import decision_policy, research_path
 from finmy.search.agent import execute_action
+from finmy.search.inspection import accept_presentation
 from finmy.search.review import recovery_steps, source_recovery_gaps
 from finmy.search.tools import SearchTools
 from test_search_candidate_review import finish, offline
@@ -28,8 +29,15 @@ def test_question_driven_recovery_records_executed_search_and_source(tmp_path, u
             embedding=dict(enabled=False)))
     state.data['fact_checks'] = [dict(question=question, status='missing', source_ids=[],
         detail='A current original is needed.')]
-    failure = decision(state, denied, dict(action='read_source', source=failed, question=question))
+    retained = next(m for m in state.data['priority_passages'] if m['source_id'] == kept)
+    background = dict({k:retained[k] for k in ('source_id','version','block','start','end')},
+                      kind='context', detail='The retained launch notice is background to the committee question.')
+    accept_presentation(state, dict(pending_evidence=[dict(retained,
+        text=denied.sources.document(kept)['blocks'][retained['block']]['text'])]))
+    failure = decision(state, denied, dict(action='read_source', source=failed, question=question,
+                                           information_gain=[background]))
     assert failure['status'] == 'fetch_failed'
+    assert state.data['substantive_progress']['latest']['context_only']
 
     queried = []
     def search(provider, payload, config):

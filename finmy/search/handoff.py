@@ -46,6 +46,8 @@ def assemble(state, selections, *, gaps=None, reason='', max_chars=None):
     record = dict(selected=adopted, omitted=omitted, gaps=gaps or [], reason=reason,
                   material_chars=used, max_material_chars=limit,
                   unselected_sources=sorted(set(state.data['sources']) - {s['source_id'] for s in adopted}))
+    from .scope import annotate
+    annotate(state, record, payload)
     # Keep previous handoffs for review, including reassembly at a different budget.
     import uuid
     revision = state.run_dir / 'handoffs' / uuid.uuid4().hex
@@ -184,6 +186,8 @@ def prepare_complete_sources(state, source_ids, *, gaps=None, reason='', version
     from .evidence import retained_passages
     record['priority_passages'],record['priority_omissions'] = retained_passages(state,retained_versions)
     record['fact_checks'] = state.data.get('fact_checks', [])
+    if state.data.get('scope_contract'):
+        record['scope_contract'] = state.data['scope_contract']
     from .redundant_sources import snapshot as source_provenance
     record.update(source_provenance(state))
     record['evidence_policy'] = 'question_flow_v3'
@@ -291,6 +295,8 @@ def derive_input(state, complete, *, max_chars=None, budget_policy='balanced', a
                     and complete['person_evidence']['status']=='supported' and record['reason']=='supported'):
                 record['reason'] = 'low_gain'
                 record['gaps'].append('Personal assessment has unresolved support; see person_evidence.')
+    from .scope import annotate
+    annotate(state, record, payload)
     return payload, record
 
 
@@ -323,6 +329,8 @@ def save_handoff(state, complete_manifest, payload, record):
     from .state import now
     state.data.update(handoff_revision=revision.name, handoff_updated_at=now())
     for key in ('fact_checks','person_evidence'):
+        if key == 'fact_checks' and state.data.get('scope_contract'):
+            continue  # Delivery omissions belong to this handoff, not the research ledger.
         if record.get(key) is not None:
             state.data[key] = record[key]
     state.save()

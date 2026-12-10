@@ -95,12 +95,15 @@ def emergency_handoff(state, reason):
         selection['gaps'].append('Some kept original ranges exceeded the existing material budget; see omitted.')
     if omitted:
         selection['gaps'].append('Some marked originals failed validation; see priority_omissions.')
+    from .scope import annotate
+    annotate(state, selection, payload)
     revision = state.run_dir/'handoffs'/state.data['handoff_revision']
     for folder in (state.run_dir,revision):
         write_json(folder/'selection.json',selection)
     # Keep original research fact ledger; delivered checks describe this handoff.
-    state.data.update(status='finished' if payload['samples'] else 'insufficient',
-                      stop_reason='low_gain' if payload['samples'] else 'insufficient',
+    sufficient = bool(payload['samples'] and selection.get('reason') != 'insufficient')
+    state.data.update(status='finished' if sufficient else 'insufficient',
+                      stop_reason='low_gain' if sufficient else 'insufficient',
                       termination_trigger=state.data.get('finalization_trigger') or reason,
                       handoff_mode='emergency',research_complete=False,handoff_reason=reason,
                       feedback=dict(kind='emergency_handoff',sample_count=len(payload['samples']),

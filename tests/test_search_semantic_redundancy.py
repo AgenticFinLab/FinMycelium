@@ -120,7 +120,7 @@ def test_reviewed_source_relation_with_different_extra_numbers(state):
                            duplicate_of='G-000001-001')],gain.snapshot(s))
     assert r['semantic_pending_count']==1 and r['redundant']==0
     r=settle(s,'redundant',target='G-000001-001')
-    assert r['redundant']==1 and not r['accepted'] and r['consecutive_no_gain']==2
+    assert r['redundant']==1 and not r['accepted'] and r['consecutive_no_gain']==1
     assert len(rs.snapshot(s)['additional_sources'])==1
     assert (s.data['priority_passages'],s.data['fact_checks'])==before
     assert rs.snapshot(s)['additional_sources'][0]['match']=='reviewed_equivalence'
@@ -197,5 +197,5 @@ def test_reviewed_whole_span_annotation_is_optional_delivery_metadata(state,flag
     r=gain.review(s,[],gain.snapshot(s),semantic_reviews=[dict(id=ids[0],verdict='redundant',
         reason='Both original spans state the same planned delivery.',duplicate_of='G-000001-001',
         whole_span_redundant=flag)],offered_ids=ids,offered_targets=sm.offered_duplicate_targets(ctx))
-    assert r['redundant']==1 and not r['accepted'] and r['consecutive_no_gain']==2
+    assert r['redundant']==1 and not r['accepted'] and r['consecutive_no_gain']==1
     assert bool(rs.snapshot(s)['additional_sources'][0].get('whole_span_redundant'))==expected

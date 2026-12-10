@@ -9,7 +9,7 @@ from streamlit.testing.v1 import AppTest
 from finmy.person_epg.build import run_event
 from finmy.person_epg.input import freeze_search_input
 from finmy.search.control import SearchController
-from finmy.search.state import digest
+from finmy.search.state import digest, SearchState
 from finmy.workbench.build_tasks import BuildController
 from finmy.workbench.store import Store
 from finmy.workbench import search_page
@@ -43,6 +43,21 @@ def setup(tmp_path):
         return {'data':{'webPages':{'value':[{'url':'https://example.org/notice','name':'Synthetic notice'}]}}}
     search=SearchController(store.root/'search',transport=transport,fetcher=lambda u:(TEXT.encode(),'txt','utf-8'))
     tid=search.create(task,{},'simple');search.start(tid);search.threads[tid].join(5)
+    assert search.inspect(tid)['status']=='insufficient'
+    # Simple collection cannot certify scope. This authored fixture explicitly
+    # covers the restriction, acknowledgement, briefing and public response.
+    from finmy.search.review import record_checks
+    from finmy.search.sources import SourceStore
+    from finmy.search.handoff import assemble_sources
+    state = SearchState(search.root, tid)
+    refs = [dict(source_id=sid, version=entry['version'], block=i, start=0, end=len(block['text']))
+            for sid, entry in state.data['sources'].items()
+            for i, block in enumerate(SourceStore(state).document(sid)['blocks'])]
+    record_checks(state, [dict(c, status='supported', source_ids=list(state.data['sources']),
+        evidence=refs, detail='The authored fixture explicitly supplies these events and Mina Lee actions.')
+        for c in state.data['fact_checks']], mark_support=True)
+    assemble_sources(state, list(state.data['sources']), reason='supported')
+    state.data['status']='finished';state.save()
     assert search.inspect(tid)['status']=='finished'
     return store,search,tid,requests
 

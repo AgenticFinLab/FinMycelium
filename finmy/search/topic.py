@@ -293,6 +293,10 @@ def allocate(state, complete, budget):
                    and ref.get('source_id') in check['source_ids']
                    ] if complete.get('evidence_policy') in {'located_support_v2','question_flow_v3'} else []
         deduplicate = complete.get('evidence_policy') in {'located_delivery_v1','located_support_v2','question_flow_v3'}
+        core_questions = {r['question'] for r in complete.get('scope_contract', {}).get('requirements', [])}
+        core_support = [ref for check in complete.get('fact_checks', []) if check['status'] == 'supported'
+                        and core_questions.intersection({check['question'], *check.get('replaces', [])})
+                        for ref in check.get('evidence', []) if ref.get('source_id') in check['source_ids']]
         if coverage_policy == SEMANTIC_POLICY:
             def original_text(ref):
                 sid, version, block, start, end = ref
@@ -304,7 +308,7 @@ def allocate(state, complete, budget):
                 text = blocks[block]['text']
                 return text[start:end] if 0 <= start < end <= len(text) else None
             remaining, coverage_decisions = choose_semantic(entries, render, picked, sizes, budget,
-                deduplicate=deduplicate, support=support,
+                deduplicate=deduplicate, support=support, core_support=core_support,
                 substantive_gains=complete.get('substantive_gains', ()),
                 additional_sources=complete.get('additional_sources', ()), original_text=original_text)
         elif coverage_policy == LEGACY_COVERAGE_POLICY:

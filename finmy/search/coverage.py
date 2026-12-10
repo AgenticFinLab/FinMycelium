@@ -159,7 +159,7 @@ def substantive_ranges(state):
 
 
 def choose_semantic(entries, render, picked, sizes, budget, *, deduplicate=False, support=(),
-           substantive_gains=(), additional_sources=(), original_text=None):
+           substantive_gains=(), additional_sources=(), original_text=None, core_support=()):
     """Deliver marked evidence, prioritizing citations then substantive gains.
 
     A proposition-level provenance link alone cannot justify discarding a span.
@@ -182,6 +182,7 @@ def choose_semantic(entries, render, picked, sizes, budget, *, deduplicate=False
         if loc is not None:
             citations.append(loc)
     gains = [ref for row in substantive_gains for ref in [location(row)] if ref is not None]
+    core = [ref for row in core_support for ref in [location(row)] if ref is not None]
     candidates = []
     for sid, (entry, items) in entries.items():
         for i, w in enumerate(items):
@@ -192,15 +193,16 @@ def choose_semantic(entries, render, picked, sizes, budget, *, deduplicate=False
             # a cited or positive-gain subrange out of an otherwise valid mark.
             if w.get('ranges') and ref is not None:
                 required = [(*ref[:3], max(ref[3], r[3]), min(ref[4], r[4]))
-                            for r in citations + gains if intersects(ref, r)]
+                            for r in core + citations + gains if intersects(ref, r)]
                 if any(not covers(r, actual) for r in required):
                     w['ranges'] = list(w['ranges']) + [dict(block=ref[2], start=ref[3], end=ref[4])]
                     actual = located_ranges(sid, entry['version'], w['ranges'])
             cited = any(intersects(a, b) for a in actual for b in citations)
+            essential = any(intersects(a, b) for a in actual for b in core)
             material = any(intersects(a, b) for a in actual for b in gains)
             candidates.append(dict(sid=sid, index=i, mark=mark, ref=ref, actual=actual,
-                tier=0 if cited else 1 if material else 2, table=w.get('ranges'),
-                protected=(cited or material or bool(w.get('ranges'))
+                tier=-1 if essential else 0 if cited else 1 if material else 2, table=w.get('ranges'),
+                protected=(essential or cited or material or bool(w.get('ranges'))
                     or mark.get('evidence_role') == 'contradiction'
                     or (mark.get('evidence_role') == 'corroboration' and bool(mark.get('independence_key')))),
                 links=[]))

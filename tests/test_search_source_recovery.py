@@ -227,7 +227,7 @@ def test_recovery_receipt_matches_relocated_current_version(tmp_path):
     case = state.data['source_recovery']['cases'][0]
     assert len(case['read_attempts']) == 1
     assert case['read_attempts'][0]['version'] == replacement['version']
-    assert not recovery_steps(state) and source_recovery_gaps(state)
+    assert recovery_steps(state)[0]['remedy'] == 'search' and source_recovery_gaps(state)
     assert case['status'] == 'inspected'
 
 
@@ -308,7 +308,13 @@ def test_partial_expansion_relocates_before_counting_target_as_read(tmp_path, ol
         assert step['version'] == result['version'] and step['location']['block'] == 1
         result = execute_action(state, tools, action_for(step))
     assert result['spans']
+    if old_block:
+        # The relocated target is inspected; another unread section can still
+        # be offered within the original reading allowance.
+        step = recovery_steps(state)[0]
+        assert step['remedy'] == 'read_source'
+        execute_action(state, tools, action_for(step))
     assert not recovery_steps(state) and source_recovery_gaps(state)
     case = state.data['source_recovery']['cases'][0]
-    assert case['status'] == 'inspected'
-    assert len(case['read_attempts']) == 1 + bool(old_block)
+    assert case['status'] == ('failed' if old_block else 'inspected')
+    assert len(case['read_attempts']) == 1 + 2 * bool(old_block)

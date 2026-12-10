@@ -76,6 +76,7 @@ Read long bodies with distinctive names/actions, not broad years/report words.
 Use reading.candidate_locations when a query misses or a matching window is long.
 
 Use fact_checks to record established facts and unresolved questions as research proceeds.
+When core_scope is present, follow its confirmed requirements and evidence instructions.
 The ledger is not an exhaustive research plan; follow the original task and new source leads.
 Split broad directions early: a supported condition or reason does not exhaust that direction.
 Select against the WHOLE original task: does this original explain the event's process,
@@ -292,6 +293,17 @@ def finalization_reserve(config):
 SOFT_FINALIZATION = {'substantive_stall', 'research_path_stall', 'no_reading_progress'}
 
 
+def pending_review_available(state):
+    """Pending judgments get a bounded opportunity, never substantive credit."""
+    ledger = state.data.get('substantive_progress', {})
+    return (research_gain.enabled(state)
+        and state.data['usage']['model'] < state.config.max_model_calls - finalization_reserve(state.config)
+        and not (state.root / 'pause_requested').exists()
+        and ledger.get('pending_rounds', 0) < research_gain.STALL + research_gain.REVIEW_GRACE
+        and bool(ledger.get('semantic_pending') or ledger.get('unclassified_ranges')
+                 or pending_passages(state) or unpresented_passages(state)))
+
+
 def source_recovery_steps(state, *, prepare=False):
     """Use existing research actions while preserving hard limits and finish reserve."""
     from .review import prepare_source_recovery, recovery_steps
@@ -339,7 +351,7 @@ def context_for(state, *, finalize=False):
     stalled = (not gain_enabled and
                state.data.get('research_progress', {}).get('consecutive_no_gain', 0) >= NO_PROGRESS_LIMIT)
     substantive_stall = False
-    if gain_enabled and state.data.get('substantive_progress', {}).get('consecutive_no_gain',0) >= research_gain.STALL:
+    if gain_enabled:
         substantive_stall = research_gain.stalled(state, pending_passages(state) or unpresented_passages(state))
     finalization_reason = state.data.get('finalization_trigger') or (
         'model_call_budget' if remaining_model <= finalization_reserve(state.config)
@@ -347,7 +359,7 @@ def context_for(state, *, finalize=False):
         else 'research_path_stall' if decision_policy.stop(state)
         else 'no_reading_progress' if stalled else 'context_limit' if finalize else None)
     recovery_steps = source_recovery_steps(state)
-    if finalization_reason in SOFT_FINALIZATION and recovery_steps:
+    if finalization_reason in SOFT_FINALIZATION and (recovery_steps or pending_review_available(state)):
         finalization_reason = 'context_limit' if finalize else None
     finalizing = bool(finalization_reason)
     searches, questions = research_attempts(state)
@@ -458,8 +470,24 @@ def context_for(state, *, finalize=False):
     if state.data.get('fact_checks'):
         # Saved citations remain in state; do not repeat their coordinates beside
         # the existing source marks on every decision call.
+        from .scope import ordered_checks
         context['fact_checks'] = [{k:c[k] for k in ('question','status','source_ids','detail')}
-                                 for c in state.data['fact_checks']]
+                                 for c in ordered_checks(state)]
+    if state.data.get('scope_contract'):
+        from .scope import coverage, targets
+        from .review import research_steps
+        report = coverage(state)
+        context['core_scope'] = dict(ready=report['ready'], requirements=[
+            {k:r[k] for k in ('question', 'status', 'detail')} for r in report['requirements']],
+            document_clues=targets(state), instruction=(
+                'Prioritize missing core questions. Refine via replaces without dropping inherited requirements. '
+                'A narrow answer does not settle an entire merged question. Cite located, selected originals. '
+                'Verify archive number, reporting year and target page; similar titles do not prove document identity. '
+                'Document clues are navigation, not evidence. Attribute organizational decisions and aggregate '
+                'donations to their actors; membership alone does not prove personal decisions or payments. '
+                'If bounded recovery fails, finish insufficient and propose an explicit scope adjustment; do not narrow silently.'))
+        if not finalizing:
+            context['next_research_steps'] = research_steps(state)
     if gain_enabled:
         context['research_workspace'] = decision_policy.workspace_view(state, finalizing=finalizing)
         context['information_gain_guidance'] = research_gain.guidance(state)
@@ -604,7 +632,7 @@ def prepare_context(state, tools):
     if (context.get('finalization_reason') in SOFT_FINALIZATION
             or state.data.get('finalization_trigger') in SOFT_FINALIZATION):
         steps = source_recovery_steps(state, prepare=True)
-        if steps:
+        if steps or pending_review_available(state):
             # A saved soft stop can resume this one bounded recovery window.
             # Its counters remain intact; hard budgets and context limits win.
             trigger = state.data.pop('finalization_trigger', None)
@@ -649,7 +677,8 @@ def execute_action(state, tools, action, *, semantic_review_ids=(), semantic_rev
     decision_policy.record_deferrals(state, deferrals)
     if gain_enabled:
         research_gain.review(state,claims,before, semantic_reviews=semantic_reviews,
-                             offered_ids=semantic_review_ids, offered_targets=semantic_review_targets)
+                             offered_ids=semantic_review_ids, offered_targets=semantic_review_targets,
+                             pending_material=bool(pending_passages(state) or unpresented_passages(state)))
         action = finalization.prepare_finish(state,action)
     if state.config.research_direction.get('enabled', False):
         # Evidence is committed before the next tool action. Charge a mark to
@@ -784,6 +813,10 @@ def _execute_action(state, tools, action):
             state.data['person_evidence'] = dict(status='not_assessed',
                 detail='The model did not provide a valid personal-evidence assessment; review required.')
     from .review import finish_review, review_before_finish
+    if not state.data.get('finalization_trigger') and pending_review_available(state):
+        return dict(kind='pending_evidence_review', operation_deferred=True,
+            hint='Classify unclassified originals and settle offered semantic reviews before finishing. '
+                 'Pending work has a bounded review allowance; it is not substantive gain.')
     feedback = require_source_leads(state)
     if feedback:
         return feedback
@@ -822,6 +855,11 @@ def _execute_action(state, tools, action):
         if not isinstance(action['selections'],list):
             raise ValueError('Legacy selections must be a list')
         payload=assemble(state,action['selections'],gaps=action['gaps'],reason=action['reason'])
+        if state.data.get('scope_contract'):
+            from .scope import annotate
+            selection = json.loads((state.run_dir / 'selection.json').read_text(encoding='utf-8'))
+            annotate(state, selection, payload)
+            action['reason'], action['gaps'] = selection['reason'], selection['gaps']
     state.data.update(status='finished' if payload['samples'] and action['reason'] != 'insufficient' else 'insufficient',
                       stop_reason=action['reason'],
                       termination_trigger=state.data.get('finalization_trigger') or 'model_decision')

@@ -75,6 +75,8 @@ def freeze_search_input(controller, task_id, *, confirmed=False):
         for name in ('builder_input', 'selection'):
             if json.loads((folder / (name + '.json')).read_text()) != data[name]:
                 raise ValueError('交接记录与保存版本不一致，请重新检查')
+        from finmy.search.scope import require_ready
+        scope_coverage = require_ready(state, data['selection'], original)
         event = {k: catalog[k] for k in ('person_id', 'person_name', 'storyline_id', 'storyline_name', 'event_id', 'event_name')}
         event.update(scope=deepcopy(task['research_scope']), aliases=deepcopy(catalog.get('aliases', [])))
         validate_scope(event)
@@ -135,4 +137,6 @@ def freeze_search_input(controller, task_id, *, confirmed=False):
                       'catalog': deepcopy(catalog), 'sources': origins,
                       'source_root': str(state.root.resolve()),
                       'offset_origin': 'Each source_document.content is the exact confirmed sample.content; selection maps it to retained source blocks.'}
+        if scope_coverage is not None:
+            provenance['scope_coverage'] = scope_coverage
         return payload, provenance

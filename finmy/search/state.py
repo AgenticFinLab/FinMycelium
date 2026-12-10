@@ -219,6 +219,10 @@ class SearchState:
                     self.data["handoff_context_revision"] = REVISION
             self.save()
 
+        from .scope import initialize
+        if initialize(self):
+            self.save()
+
     def save(self):
         self.data['updated_at'] = now()
         write_json(self.run_dir / 'run.json', self.data)

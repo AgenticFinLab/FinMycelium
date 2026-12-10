@@ -104,7 +104,7 @@ def test_person_selection_save_then_start_offline(setup):
     find(app.button, '打开检索任务').click().run()
     assert app.session_state['task-selected'] == tid
     assert not app.exception
-    assert controller.inspect(tid)['status'] == 'finished'
+    assert controller.inspect(tid)['status'] == 'insufficient'  # Collection has no core evidence judgments.
     assert calls == ['search']
     assert not store.events()
 

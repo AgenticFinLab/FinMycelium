@@ -48,8 +48,39 @@ def test_operational_progress_does_not_reset_streak(state):
         state.data['research_progress']={'new_chars':1000,'consecutive_no_gain':0}
         gain.review(state,[],[])
         assert gain.stalled(state,False)==(i>=6)
-        assert gain.stalled(state,True)==(i>=8)
+        assert not gain.stalled(state,True)  # Newly pending work has its own bounded counter.
     assert gain.review(state,[],[])['consecutive_no_gain']==8
+
+
+def test_pending_material_never_counts_as_no_gain_and_is_bounded(state):
+    state.data['substantive_progress'] = dict(consecutive_no_gain=4, history=[])
+    for call in range(1, 9):
+        state.data['usage']['model'] = call
+        row = gain.review(state, [], [], pending_material=True)
+        assert row['outcome'] == 'pending_review' and row['consecutive_no_gain'] == 4
+        assert row['pending_rounds'] == call and not row['accepted']
+        assert gain.stalled(state, True) == (call == 8)
+
+
+def test_unclassified_mark_remains_pending_until_adjudicated(state):
+    state.data['priority_passages'] = [mark()]
+    row = gain.review(state, [], [])
+    assert row['outcome'] == 'pending_review' and row['consecutive_no_gain'] == 0
+    state.data['usage']['model'] += 1
+    row = gain.review(state, [], gain.snapshot(state))
+    assert row['unclassified'] and row['pending_rounds'] == 2
+    state.data['usage']['model'] += 1
+    row = gain.review(state, [claim()], gain.snapshot(state))
+    assert row['accepted'] and row['outcome'] == 'gain' and not row['unclassified']
+
+
+def test_legacy_mark_without_a_judgment_resumes_as_pending(state):
+    state.data['priority_passages'] = [mark()]
+    state.data['substantive_progress'] = dict(consecutive_no_gain=6, history=[])
+    row = gain.review(state, [], gain.snapshot(state))
+    assert row['outcome'] == 'pending_review' and row['unclassified']
+    assert row['consecutive_no_gain'] == 6 and not row['accepted']
+    assert not gain.stalled(state, False)
 
 
 def test_actual_gain_resets_streak(state):

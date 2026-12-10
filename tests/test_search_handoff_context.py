@@ -272,13 +272,18 @@ def test_workbench_upgrade_can_be_frozen_as_one_person_builder_input(tmp_path):
     from finmy.search.control import SearchController
     from finmy.search.handoff import assemble_sources
 
-    scope = dict(TASK['research_scope'], period='2020')
+    scope = dict(TASK['research_scope'], include='Residency discussion', period='2020')
     task = dict(TASK, research_scope=scope, scope_confirmation={'scope_sha256': digest(scope)},
                 catalog=dict(TASK['catalog'], person_id='P1', storyline_id='S1',
                              storyline_name='Public service', event_id='E1'))
     paragraphs = ['Ada Park discussed the North Hall residency.', '### Transcript',
                   'Q: How did Ada Park find the residency?', 'A: The director invited me.']
-    state, sid, _ = create(tmp_path, paragraphs, marks=(0,), task=task)
+    state, sid, doc = create(tmp_path, paragraphs, marks=(0,), task=task)
+    from finmy.search.review import record_checks
+    ref = dict(source_id=sid, version=doc['version'], block=0, start=0, end=len(paragraphs[0]))
+    record_checks(state, [dict(c, status='supported', source_ids=[sid], evidence=[ref],
+                              detail='Ada Park discussed the residency in this synthetic transcript.')
+                          for c in state.data['fact_checks']], mark_support=True)
     state.data['handoff_context_revision'] = FIRST_REVISION
     original = assemble_sources(state, [sid])
     original_dir = state.run_dir / 'handoffs' / state.data['handoff_revision']
