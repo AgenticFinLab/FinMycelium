@@ -2,6 +2,7 @@
 
 Evidence delivery combines validated original spans with coverage-aware selection.
 The material budget is an upper limit; unused budget may remain.
+Scanned PDFs can use [local Tesseract OCR](search-pdf-ocr.md) before passage retrieval.
 
 ## Review decisions and working context
 

@@ -44,3 +44,10 @@ research_direction:
     comparison_threshold: 0.65  # comparison trigger, never equivalence
     on_error: raise  # fail fast in strict embedding trials
 adaptive_reading: {enabled: true, short_document_max_chars: 6000}
+# Optional local OCR for PDF pages without text. Requires Tesseract and Poppler.
+pdf_ocr:
+  enabled: true
+  language: eng
+  dpi: 200
+  page_timeout: 30  # Shared by rendering and recognition for each page, in seconds.
+  timeout: 120  # Total OCR time per PDF, in seconds.
