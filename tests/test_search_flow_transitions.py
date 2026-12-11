@@ -178,7 +178,7 @@ def test_invalid_skip_does_not_unlock_finish_or_persist(tmp_path, decisions):
 
 
 @pytest.mark.parametrize('failure', ['fetch_failed', 'parser_failed'])
-def test_unavailable_seed_allows_low_gain_finish_without_looping(tmp_path, failure):
+def test_unavailable_seed_allows_low_gain_finish_when_search_budget_exhausted(tmp_path, failure):
     state, tools, kept, _, seed = seed_case(tmp_path)
     def fetch(url):
         if failure == 'fetch_failed':
@@ -186,6 +186,7 @@ def test_unavailable_seed_allows_low_gain_finish_without_looping(tmp_path, failu
         return b'not a PDF', 'pdf', 'utf-8'
     result = SearchTools(state, fetcher=fetch).read_source(seed)
     assert result['status'] == failure
+    state.data['usage']['search'] = state.config.max_search_requests
     execute_action(state, tools, finish([kept]))
     assert state.data['status'] == 'finished' and state.data['stop_reason'] == 'low_gain'
     row = state.data['source_lead_review'][0]
@@ -201,6 +202,9 @@ def test_forced_finalization_preserves_unread_seed_gap(tmp_path, trigger):
         state.data['finalization_trigger'] = trigger
     else:
         state.data['usage']['model'] = state.config.max_model_calls
+    if trigger == 'no_reading_progress':
+        assert execute_action(state, tools, finish([kept]))['kind'] == 'source_recovery_pending'
+        state.data['usage']['model'] = state.data['source_recovery']['started_call'] + 6
     execute_action(state, tools, finish([kept]))
     assert state.data['status'] == 'finished' and state.data['stop_reason'] == 'low_gain'
     selection = json.loads((state.run_dir / 'selection.json').read_text())
@@ -290,5 +294,5 @@ def test_ignored_seed_feedback_is_bounded_by_existing_finalization(tmp_path):
     run_agent(state, tools, lambda context: finish([kept]))
     assert state.data['status'] == 'finished' and state.data['stop_reason'] == 'low_gain'
     assert state.data['termination_trigger'] == 'no_reading_progress'
-    assert state.data['usage']['model'] == 7
+    assert state.data['usage']['model'] == 13  # Existing stop plus one six-call recovery window.
     assert len(state.data['actions']) == 1

@@ -23,11 +23,14 @@ def search_run_status(data):
                for s in payload['samples']):
         return 'empty_handoff'
     selection = data.get('selection') or {}
-    checks = selection.get('fact_checks', [])
+    if selection.get('reason', data.get('stop_reason')) == 'insufficient' or selection.get('delivery_issues'):
+        return 'handoff_gaps'
+    coverage = selection.get('scope_coverage')
+    if coverage is not None:
+        return 'finished' if coverage.get('ready') else 'handoff_gaps'
     personal = selection.get('person_evidence') or {}
-    if (selection.get('reason', data.get('stop_reason')) == 'insufficient' or selection.get('delivery_issues')
-            or personal.get('status') in {'limited', 'unattempted'}
-            or any(c.get('status') in {'missing', 'planned', 'conflicting'} for c in checks)):
+    if (personal.get('status') in {'limited', 'unattempted'} or any(
+            c.get('status') in {'missing', 'planned', 'conflicting'} for c in selection.get('fact_checks', []))):
         return 'handoff_gaps'
     return 'finished'
 

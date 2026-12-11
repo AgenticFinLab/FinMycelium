@@ -9,6 +9,7 @@ import sqlite3
 import pytest
 
 from dataset_fixture import fixture_dataset
+from search_review_fixture import APPOINTMENT, review_appointment
 from finmy.dataset import DatasetCatalog
 from finmy.search.control import SearchController
 from finmy.search.state import SearchState
@@ -44,7 +45,7 @@ def search(store, root, *, mode='simple'):
         return {'data': {'webPages': {'value': [
             {'url': 'https://example.org/test', 'name': 'Synthetic source'}]}}}
     controller = SearchController(store.root / 'search', transport=transport,
-        fetcher=lambda u: (b'PRIVATE_SOURCE_BODY: a synthetic appointment.', 'txt', 'utf-8'))
+        fetcher=lambda u: (('PRIVATE_SOURCE_BODY: '+APPOINTMENT).encode(), 'txt', 'utf-8'))
     selection = DatasetCatalog(root).select('PERSON-EVENT-TEST', 'PERSON-TEST')
     settings = {'providers': ['bocha'], 'research_direction': {'embedding': {'enabled': False}}}
     task_id = create_catalog_search(store, controller, selection, settings, mode,
@@ -146,8 +147,8 @@ def test_ready_and_finished_search_records_are_automatic_and_private(workspace):
     c.threads[tid].join(10)
     assert not c.active(tid)
     summary = read(folder / 'summary.json')
-    assert summary['status'] == 'finished'
-    assert '| finished |' in index.read_text()
+    assert summary['status'] == 'insufficient'
+    assert '| insufficient |' in index.read_text()
     assert summary['source_count'] == summary['input_source_count'] == 1
     assert summary['token_usage']['attempted_model_calls'] == 0
     assert summary['token_usage']['total_tokens'] == 0
@@ -371,6 +372,7 @@ def test_person_build_record_links_exact_search_input_and_scope(workspace):
     c, tid, calls = search(store, root)
     c.start(tid)
     c.threads[tid].join(10)
+    review_appointment(c, tid)
     builds = BuildController(store)
     bid = builds.create_person(c, tid, confirmed=True)
     folder = records.find_build_record(root, bid).parent

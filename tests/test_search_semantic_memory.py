@@ -99,12 +99,13 @@ def verdict(state, rid, kind, reason='Material difference in the supplied origin
 def test_repeat_requires_comparison_and_does_not_reset(state):
     record_first(state,'Shares held at year end')
     row=gain.review(state,[claim('b','Year end holding of shares')],[gain.loc(mark('a'))])
-    assert not row['accepted'] and row['semantic_pending_count']==1 and row['consecutive_no_gain']==1
+    assert not row['accepted'] and row['semantic_pending_count']==1 and row['consecutive_no_gain']==0
+    assert row['outcome'] == 'pending_review'
     item=offer(state)[0]
     assert item['related'][0]['gain_id']=='G-000001-001' and item['original_text']=='unique original b'
     state.data['usage']['model']=3
     row=verdict(state,item['id'],'redundant')
-    assert row['redundant']==1 and not row['accepted'] and row['consecutive_no_gain']==2
+    assert row['redundant']==1 and not row['accepted'] and row['consecutive_no_gain']==1
     assert not row['semantic_pending_count']
     assert state.data['substantive_progress']['semantic_review_records'][item['id']]['status']=='redundant'
 

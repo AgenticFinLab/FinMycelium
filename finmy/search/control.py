@@ -131,7 +131,8 @@ class SearchController:
             else:
                 payload = assemble(state,old['selected']+[{k:v for k,v in s.items() if k!='omission_reason'} for s in old['omitted']],
                                 gaps=old['gaps'],reason=old['reason'],max_chars=max_chars)
-            state.data['status'] = 'finished' if payload['samples'] and old['reason'] != 'insufficient' else 'insufficient'
+            selected = json.loads((state.run_dir/'selection.json').read_text(encoding='utf-8'))
+            state.data['status'] = 'finished' if payload['samples'] and selected['reason'] != 'insufficient' else 'insufficient'
             state.save()
             state.trace(dict(action='handoff_reassembled',previous_revision=previous_revision,
                              handoff_revision=state.data.get('handoff_revision'),max_chars=max_chars,
@@ -261,5 +262,7 @@ class SearchController:
                     state.data.update(status='paused',stop_reason='user_pause');state.save();return
                 result=tools.read_source(sid,result['next_location'])
         payload=assemble(state,selected,gaps=['Simple search has no semantic coverage assessment'],reason='fixed_queries_completed')
-        state.data.update(status='finished' if payload['samples'] else 'insufficient',stop_reason='fixed_queries_completed')
+        selection = json.loads((state.run_dir/'selection.json').read_text(encoding='utf-8'))
+        state.data.update(status='finished' if payload['samples'] and selection['reason'] != 'insufficient'
+                          else 'insufficient', stop_reason=selection['reason'])
         state.save()

@@ -64,7 +64,9 @@ def save_preview(controller, task_id, complete, limit):
                for sid, version in complete['source_versions'].items()):
             raise ValueError('来源版本已变化，请重新生成预览')
         payload = assemble_sources(state, complete['source_ids'], complete_manifest=complete, max_chars=limit)
-        state.data.update(status='finished' if payload['samples'] else 'insufficient', stop_reason='manual_handoff')
+        selection = json.loads((state.run_dir/'selection.json').read_text(encoding='utf-8'))
+        enough = bool(payload['samples']) and selection['reason'] != 'insufficient'
+        state.data.update(status='finished' if enough else 'insufficient', stop_reason='manual_handoff')
         state.save()
         controller._save_summary(task_id)
         return payload

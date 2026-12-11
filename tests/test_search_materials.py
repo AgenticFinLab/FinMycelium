@@ -143,12 +143,19 @@ def test_compact_source_stays_whole_before_expanding_long_source(tmp_path):
 def test_published_dates_reach_person_builder_and_stay_frozen(tmp_path):
     fixture = json.loads((Path(__file__).parent/'fixtures/person_event/input.json').read_text())
     event = fixture['user_query']['extras']['person_event']
+    event['scope']['include'] = 'Public approval announcement'
+    event['event_name'] = 'Aster approval announcement'
     task = dict(target_type='event', target_name=event['event_name'], query_text='Aster acquisition approval',
                 research_scope=event['scope'], scope_confirmation=dict(scope_sha256=digest(event['scope'])),
                 catalog=dict(kind='person_event', **{k:event[k] for k in (
                     'person_id','person_name','storyline_id','storyline_name','event_id','event_name')}))
-    state, store, sid, _ = state_and_source(tmp_path, 'Aster approval was announced.', task=task, mark=True,
+    state, store, sid, doc = state_and_source(tmp_path, 'Mina Lee said: Aster approval was announced.', task=task, mark=True,
         discoveries=[dict(provider='exa', published_at='2011-03-18T00:00:00Z')])
+    from finmy.search.review import record_checks
+    ref = dict(source_id=sid, version=doc['version'], block=0, start=0, end=len(doc['blocks'][0]['text']))
+    record_checks(state, [dict(c, status='supported', source_ids=[sid], evidence=[ref],
+                              detail='The synthetic announcement names Mina Lee.')
+                          for c in state.data['fact_checks']], mark_support=True)
     assert context_for(state)['sources'][0]['published_at'] == '2011-03-18'
     payload = assemble_sources(state, [sid])
     assert 'Publication date (source/provider metadata): 2011-03-18' in payload['samples'][0]['content']
@@ -170,14 +177,21 @@ def test_published_dates_reach_person_builder_and_stay_frozen(tmp_path):
 def test_legacy_person_handoff_recovers_provider_metadata(tmp_path):
     fixture = json.loads((Path(__file__).parent/'fixtures/person_event/input.json').read_text())
     event = fixture['user_query']['extras']['person_event']
+    event['scope']['include'] = 'Public approval announcement'
+    event['event_name'] = 'Aster approval announcement'
     task = dict(target_type='event', target_name=event['event_name'], query_text='Aster acquisition approval',
                 research_scope=event['scope'], scope_confirmation=dict(scope_sha256=digest(event['scope'])),
                 catalog=dict(kind='person_event', **{k:event[k] for k in (
                     'person_id','person_name','storyline_id','storyline_name','event_id','event_name')}))
-    state, _, sid, _ = state_and_source(tmp_path, 'Aster approval.', task=task,
+    state, _, sid, _ = state_and_source(tmp_path, 'Mina Lee announced Aster approval.', task=task,
         discoveries=[dict(provider='bocha', published_at='2011-03-18')])
     from finmy.search.handoff import assemble
     doc = SourceStore(state).document(sid)
+    from finmy.search.review import record_checks
+    ref = dict(source_id=sid, version=doc['version'], block=0, start=0, end=len(doc['blocks'][0]['text']))
+    record_checks(state, [dict(c, status='supported', source_ids=[sid], evidence=[ref],
+                              detail='The synthetic announcement names Mina Lee.')
+                          for c in state.data['fact_checks']], mark_support=True)
     assemble(state, [dict(source_id=sid, version=doc['version'], block=0, start=0, end=len(doc['blocks'][0]['text']))])
     state.data['status'] = 'finished'; state.save()
     frozen, provenance = freeze_search_input(SearchController(tmp_path), 'case', confirmed=True)

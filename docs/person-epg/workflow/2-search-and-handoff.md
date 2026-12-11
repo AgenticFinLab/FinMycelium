@@ -11,5 +11,5 @@
    设置页保存的工作区偏好和单次任务覆盖会影响新任务。恢复时查看该任务自己的快照。[仓库参数](../../../configs/search.yml) · [参数、覆盖与计量](../search/4-execution-and-workbench.md)
 
 2. **核对交付正文。** 在「资料与交接」读实际样本。程序冻结来源版本，按 `semantic_coverage_v1` 在 `entity_attribute_windows_v2` 中优先保留引文与实质增量，再用 `source_context_v2` 补同源上下文，总计最多 **90,000 字符**，含来源头和省略标记。在 `selection.json` 查核心取舍和 `sample_ranges`，沿位置回到冻结原文。问答可成组保留，支持某项事实仍须指向实际答句。[选材与交接](../search/3-evidence-and-handoff.md)
-3. **决定能否交给 Builder。** 有缺口时，核对缺了哪项行动、归属或背景，必要时补查或重做检索。应急交接需单看 `research_complete=false` 和未处置区间。空包无法构建。材料可用时，填确认人并「确认并收录检索材料」，或在检索任务中检查并保存人物构建任务。[工作台交接](../../workflows/catalog-collection.md)
+3. **决定能否交给 Builder。** 分别核对事件核心事实和焦点人物本人的行动或发言，两项均须有可定位且确实交入包内的原文。同一段原文可以分别支持两项。次要日期、金额等细节缺证时，在交接中列明，核心证据充足即可构建。例如，受托人合计捐赠不能证明某位委员个人付款。缺少核心证据时先补查。材料通过后，填确认人并「确认并收录检索材料」，或在检索任务中保存人物构建任务。应急包还须核对 `research_complete=false` 和未处置区间。[范围核验与旧交接](../../workflows/search-scope-recovery.md) · [工作台交接](../../workflows/catalog-collection.md)
 4. **辨认三个输入文件。** Search 运行里的 `builder_input.json` 是此次组装。事件 `search/builder-input.json` 是适配后确认的输入，同目录有 `sources.csv`、`manifest.json` 和 `search-summary.md`。Builder 运行里的 `input.json` 是该图实际使用的输入，含原文 `samples`、`person_event` 和 `source_registry`。开启构建期补搜后须以运行的生效版本审核。[输入协议](../builder/1-input-and-facts.md) · [开始构建](3-build-and-visualize.md)

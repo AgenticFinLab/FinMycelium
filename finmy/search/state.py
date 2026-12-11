@@ -54,8 +54,11 @@ class SearchConfig:
     # repository search profile enables both; explicit overrides enable ablation.
     research_direction: dict = field(default_factory=lambda: {'enabled': False})
     adaptive_reading: dict = field(default_factory=lambda: {'enabled': False, 'short_document_max_chars': 6000})
+    pdf_ocr: dict = field(default_factory=dict)
 
     def __post_init__(self):
+        from .pdf_ocr import normalize_options
+        self.pdf_ocr = normalize_options(self.pdf_ocr)
         from .retrieval import validate_options
         validate_options(self.retrieval)
         if self.memory_mode not in ('legacy', 'tiered'):
@@ -131,7 +134,7 @@ class SearchConfig:
         # A machine-specific model path or an individual policy switch only
         # overrides that setting. Model-generation and retrieval options keep
         # their historical whole-field semantics.
-        for key in ('research_direction', 'adaptive_reading'):
+        for key in ('research_direction', 'adaptive_reading', 'pdf_ocr'):
             policy = overrides.get(key)
             if isinstance(policy, dict) and isinstance(values.get(key), dict):
                 merged = {**values[key], **policy}
@@ -214,6 +217,8 @@ class SearchState:
                 if mode == 'agent':
                     from .handoff_context import REVISION
                     self.data["handoff_context_revision"] = REVISION
+            from .scope import initialize
+            initialize(self)
             self.save()
 
     def save(self):
