@@ -27,8 +27,10 @@ FIELDS = ('source_id','version','block','start','end')
 
 
 def validate_options(opts):
-    if not isinstance(opts,dict) or set(opts)-set(DEFAULT):
+    if not isinstance(opts,dict) or set(opts)-set(DEFAULT)-{'timeout'}:
         raise ValueError('Invalid research_direction.embedding options')
+    if 'timeout' in opts and (type(opts['timeout']) is not int or opts['timeout'] <= 0):
+        raise ValueError('embedding.timeout must be a positive integer')
     if opts.get('provider', DEFAULT['provider']) not in ('local_qwen', 'ark'):
         raise ValueError('embedding.provider must be local_qwen or ark')
     if 'model' in opts and opts['model'] != ARK_MODEL:

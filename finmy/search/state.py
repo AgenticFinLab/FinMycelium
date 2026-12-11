@@ -43,6 +43,7 @@ class SearchConfig:
     baidu_rewrite: bool = False
     allow_network: bool = False
     timeout: int = 120
+    search_timeout: int = 15
     max_download_bytes: int = 20000000
     max_model_context_chars: int = 180000
     lm_name: str | None = 'ark/deepseek-v4-1-flash-261017'
@@ -91,7 +92,7 @@ class SearchConfig:
             raise ValueError('Unknown search provider')
         for name in ('max_search_requests', 'max_read_sources',
                      'max_model_calls', 'max_read_chars', 'max_builder_material_chars',
-                     'timeout', 'max_download_bytes', 'max_model_context_chars'):
+                     'timeout', 'search_timeout', 'max_download_bytes', 'max_model_context_chars'):
             value = getattr(self, name)
             if type(value) is not int or value <= 0:
                 raise ValueError(name + ' must be a positive integer')

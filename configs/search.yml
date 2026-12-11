@@ -16,7 +16,8 @@ allow_network: false
 lm_name: ark/deepseek-v4-1-flash-261017  # Uses ARK_API_KEY.
 generation_config:
   max_tokens: 16384  # Ark's search preset applies high reasoning and JSON output.
-timeout: 120  # Per-request timeout; saved tasks retain their own values.
+timeout: 15  # Source-fetch connect/read timeout; model and PDF/OCR settings are independent.
+search_timeout: 15  # Search-provider connect/read timeout, not a model-stream deadline.
 max_download_bytes: 20000000
 max_model_context_chars: 180000  # Conservative character guard, not a model token guarantee.
 # Select {mode: topic} to use the topic reader explicitly.
@@ -35,6 +36,7 @@ research_direction:
   context_reset: reflexion  # "off" | reset | reflexion; one reorientation per low-gain episode
   embedding:
     enabled: true
+    timeout: 10  # Wall-clock deadline per embedding attempt; retries are unchanged.
     provider: ark  # Set provider to local_qwen for local weights, or enabled to false.
     model: doubao-embedding-vision-251215
     dimensions: 2048

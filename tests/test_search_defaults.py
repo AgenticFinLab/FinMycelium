@@ -177,3 +177,51 @@ def test_summary_does_not_confuse_program_limit_and_model_assessment(tmp_path):
     assert 'model assessment: supported' in text
     assert finalization_label(state.data)=='模型上下文达到上限'
     assert finalization_label({'stop_reason':'supported'})==''
+
+
+def test_search_timeout_profile_and_workbench_preferences(tmp_path):
+    assert SearchConfig.from_profile().search_timeout == 15
+    assert SearchConfig.from_profile().research_direction['embedding']['timeout'] == 10
+    assert load_defaults(tmp_path / 'missing.json')['search_timeout'] == 15
+    profile = tmp_path / 'profile.json'
+    profile.write_text(json.dumps({'search_timeout': 23}))
+    assert load_defaults(profile)['search_timeout'] == 23
+
+
+@pytest.mark.parametrize('search_timeout', [None, 23])
+def test_search_timeout_saved_run_compatibility(tmp_path, search_timeout):
+    task = dict(target_type='event', target_name='Example', query_text='Trace decisions')
+    state = SearchState(tmp_path, 'case', task=task, config=SearchConfig(timeout=47))
+    path = state.run_dir / 'run.json'
+    saved = json.loads(path.read_text())
+    if search_timeout is None:
+        del saved['config']['search_timeout']
+    else:
+        saved['config']['search_timeout'] = search_timeout
+    saved['usage'] = {'model': 5, 'search': 2}
+    path.write_text(json.dumps(saved))
+    before = path.read_bytes()
+    restored = SearchState(tmp_path, 'case')
+    assert restored.config.search_timeout == (15 if search_timeout is None else search_timeout)
+    assert restored.config.timeout == 47
+    assert restored.data == saved
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize('value', [0, -1, True, 1.5, '15'])
+def test_search_timeout_requires_positive_integer(value):
+    with pytest.raises(ValueError, match='search_timeout must be a positive integer'):
+        SearchConfig(search_timeout=value)
+
+
+@pytest.mark.parametrize('value', [0, -1, True, 1.5, '10'])
+def test_embedding_timeout_requires_positive_integer(value):
+    with pytest.raises(ValueError, match='embedding.timeout must be a positive integer'):
+        SearchConfig(research_direction={'embedding': {'timeout': value}})
+
+
+def test_unknown_config_fields_are_still_rejected():
+    with pytest.raises(TypeError):
+        SearchConfig(search_timeuot=15)
+    with pytest.raises(ValueError, match='Invalid research_direction.embedding options'):
+        SearchConfig(research_direction={'embedding': {'timeuot': 10}})
