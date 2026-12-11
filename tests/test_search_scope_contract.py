@@ -156,6 +156,19 @@ def test_later_fact_checks_cannot_upgrade_a_frozen_selection(tmp_path):
         require_ready(state, selection, payload)
 
 
+def test_saving_manual_preview_keeps_missing_core_insufficient(tmp_path):
+    from finmy.workbench.search_bridge import save_preview
+    state, tools = scoped(tmp_path)
+    sid, _ = original(tools, 'https://example.org/committee', 'The school formed a committee.')
+    _, complete = prepare_complete_sources(state, [sid], reason='manual_preview')
+    ctrl = SearchController(tmp_path)
+    payload = save_preview(ctrl, 'case', complete, 10000)
+    assert payload['samples']
+    assert ctrl.inspect('case')['status'] == 'insufficient'
+    with pytest.raises(ValueError, match='核心范围证据尚未交付'):
+        freeze_search_input(ctrl, 'case', confirmed=True)
+
+
 def test_e0005_same_archive_title_is_not_document_identity(tmp_path):
     case = CASES[1]
     sample = case['samples'][0]['content']
