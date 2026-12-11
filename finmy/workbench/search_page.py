@@ -170,6 +170,11 @@ def material_panel(controller, task_id, store, data, active, read_only=False):
         checks = selection.get('fact_checks', [])
         gaps = selection.get('gaps', [])
         with st.expander('本轮材料覆盖与待核对事项'):
+            coverage = selection.get('scope_coverage')
+            if coverage:
+                required = [r for r in coverage['requirements'] if r.get('required', True)]
+                supported_core = sum(r['status'] == 'supported' for r in required)
+                st.write(f'有交接原文支持的核心问题：{supported_core} / {len(required)}')
             if checks:
                 supported = sum(c['status'] == 'supported' for c in checks)
                 st.write(f'交接包中有支持记录的事项 {supported} / {len(checks)} 项。此判断限于本次核对过的事项和材料。')

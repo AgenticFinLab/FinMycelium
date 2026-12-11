@@ -217,10 +217,8 @@ class SearchState:
                 if mode == 'agent':
                     from .handoff_context import REVISION
                     self.data["handoff_context_revision"] = REVISION
-            self.save()
-
-        from .scope import initialize
-        if initialize(self):
+            from .scope import initialize
+            initialize(self)
             self.save()
 
     def save(self):

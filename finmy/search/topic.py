@@ -293,7 +293,8 @@ def allocate(state, complete, budget):
                    and ref.get('source_id') in check['source_ids']
                    ] if complete.get('evidence_policy') in {'located_support_v2','question_flow_v3'} else []
         deduplicate = complete.get('evidence_policy') in {'located_delivery_v1','located_support_v2','question_flow_v3'}
-        core_questions = {r['question'] for r in complete.get('scope_contract', {}).get('requirements', [])}
+        from .scope import required_questions
+        core_questions = required_questions(complete.get('scope_contract', {}))
         core_support = [ref for check in complete.get('fact_checks', []) if check['status'] == 'supported'
                         and core_questions.intersection({check['question'], *check.get('replaces', [])})
                         for ref in check.get('evidence', []) if ref.get('source_id') in check['source_ids']]

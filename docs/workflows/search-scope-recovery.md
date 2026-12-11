@@ -1,15 +1,15 @@
 # Search scope, recovery and delivery
 
-Confirmed `person_event` tasks now carry `scope_contract`. At creation (or first
-resume after upgrade), the confirmed `research_scope.include` is conservatively
-split at list separators and copied into missing `fact_checks`; examples stay
-with their clause. One question tracks the focal person's evidenced participation.
-Planning text and document leads remain clues, never supported facts. Other search
-task types retain their existing completion contract.
+New confirmed `person_event` searches open two required questions. One covers the
+event's central action or decision. The other covers the focal person's own action
+or statement. Each needs a separate assessment tied to an inspected original
+passage that actually reaches the Builder input. Both may cite the same passage
+when its wording supports both claims. Details from `research_scope.include`
+guide additional questions. Unresolved details stay in the handoff's gaps.
 
 The agent sees core questions first in `core_scope` and receives normal
 `next_research_steps`. Questions may be refined using the existing `replaces`
-history; the original obligations remain traceable. The model must judge the
+history. Each required question keeps its own assessment through a rename. The model must judge the
 claim and actor from original text. The deterministic gate verifies inspected
 source/version/coordinates, selected ranges and the actual delivered text. It
 does not infer a personal donation from trustee totals or interpret membership
@@ -51,10 +51,13 @@ budget. The delivered assessment belongs to that handoff version.
 versions and actual samples. Confirmation of an incomplete input no longer bypasses
 a missing core requirement. Supplement the research or explicitly adjust and
 reconfirm the scope in a new task. Unresolved non-core details may remain gaps.
-Simple collection and emergency handoff also preserve this distinction: producing
-an artifact does not make it eligible for a scoped build. Earlier confirmed tasks
-without located core checks need that review before they can be newly frozen;
-already frozen artifacts are not rewritten.
+Simple collection and emergency handoffs can deliver original text before the
+two assessments exist. Such material still requires evidence review for a new
+build. A legacy handoff can be replayed byte-for-byte when a saved build
+confirmation or dataset receipt matches the task ID, revision and input hash.
+A legacy handoff with no such record needs a reviewed successor. An unfinished
+legacy agent search adopts the questions when it runs again, keeping its source
+versions, earlier calls and budget. Opening an old result preserves its checkpoint.
 
 This patch also includes the cached PDF OCR continuation described in
 [PDF OCR](search-pdf-ocr.md): completed pages are retained and only unfinished

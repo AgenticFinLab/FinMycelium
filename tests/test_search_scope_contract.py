@@ -109,6 +109,53 @@ def test_e0026_membership_and_aggregate_giving_do_not_complete_scope(tmp_path):
         require_ready(state, selection, payload)  # Recompute; do not trust a saved flag.
 
 
+def test_independent_obligations_survive_direct_and_transitive_question_merges(tmp_path):
+    state, tools = scoped(tmp_path)
+    _, ref = original(tools, 'https://example.org/roster', 'Howard Marks is a committee member.')
+    event, person = [r['question'] for r in state.data['scope_contract']['requirements'] if r['required']]
+    support(state, 'Which membership is documented?', ref, replaces=[person])
+    for other in (person, 'Which membership is documented?'):
+        row = dict(question='Which role is listed?', status='supported', detail='Membership only.',
+                   evidence=[ref], source_ids=[ref['source_id']], replaces=[event, other])
+        record_checks(state, [row], mark_support=True)
+        assert state.data['evidence_feedback']['fact_checks']['rejected']
+        assert not coverage(state)['ready']
+    # An ambiguous row saved by an earlier version must also fail the delivery check.
+    stale = dict(row, replaces=[event, person])
+    assert not coverage(state, checks=[stale])['ready']
+
+
+def test_legacy_handoff_does_not_change_on_read_or_gain_approval_without_receipt(tmp_path):
+    state, tools = scoped(tmp_path)
+    _, ref = original(tools, 'https://example.org/roster', 'A school committee existed.')
+    state.data.pop('scope_contract')
+    state.data.pop('fact_checks')
+    assemble(state, [ref], reason='low_gain')
+    state.data['status'] = 'finished'
+    state.save()
+    original_run = (state.run_dir/'run.json').read_bytes()
+    ctrl = SearchController(tmp_path)
+    with pytest.raises(ValueError, match='旧版交接'):
+        freeze_search_input(ctrl, 'case', confirmed=True)
+    assert (state.run_dir/'run.json').read_bytes() == original_run
+
+
+def test_later_fact_checks_cannot_upgrade_a_frozen_selection(tmp_path):
+    state, tools = scoped(tmp_path)
+    sid, ref = original(tools, 'https://example.org/letter', 'Howard Marks pledged funding.')
+    event, person = [r['question'] for r in state.data['scope_contract']['requirements'] if r['required']]
+    support(state, event, ref)
+    payload, selection = handoff(state, [sid])
+    support(state, person, ref)
+    assert coverage(state)['ready']
+    with pytest.raises(ValueError, match='核心范围证据尚未交付'):
+        require_ready(state, selection, payload)
+    # Older span selections saved their judgments inside the coverage report.
+    selection.pop('fact_checks')
+    with pytest.raises(ValueError, match='核心范围证据尚未交付'):
+        require_ready(state, selection, payload)
+
+
 def test_e0005_same_archive_title_is_not_document_identity(tmp_path):
     case = CASES[1]
     sample = case['samples'][0]['content']
@@ -139,8 +186,9 @@ def test_core_evidence_must_survive_budget_and_actual_frozen_input(tmp_path):
     event['scope']['include'] = 'Approval'
     state, tools = scoped(tmp_path, event)
     sid, ref = original(tools, 'https://example.org/original', 'Ada Vale approved the Orion endowment plan.')
-    names = [r['question'] for r in state.data['scope_contract']['requirements']]
-    support(state, 'What did Ada approve?', ref, replaces=names)
+    names = [r['question'] for r in state.data['scope_contract']['requirements'] if r['required']]
+    support(state, 'What did Ada approve?', ref, replaces=[names[0]])
+    support(state, names[1], ref)
     assert coverage(state)['ready']
     _, small = handoff(state, [sid], budget=20)
     assert not small['scope_coverage']['ready'] and small['reason'] == 'insufficient'
@@ -148,6 +196,7 @@ def test_core_evidence_must_survive_budget_and_actual_frozen_input(tmp_path):
     assert coverage(state)['ready']
     payload, selection = handoff(state, [sid], budget=10000)
     assert selection['scope_coverage']['ready']
+    assert any(g.startswith('Secondary question:') for g in selection['gaps'])
     frozen, provenance = freeze_search_input(SearchController(tmp_path), 'case', confirmed=True)
     assert 'Ada Vale approved' in frozen['samples'][0]['content']
     assert provenance['scope_coverage']['ready']
@@ -218,8 +267,9 @@ def test_core_citation_is_prioritized_over_other_citations(tmp_path):
         ('a', 'The school anniversary was marked by a reception.' * 8),
         ('b', 'Ada Vale approved the Orion endowment plan.')]]
     sid, ref = ids[1]
-    names = [r['question'] for r in state.data['scope_contract']['requirements']]
-    support(state, 'What did Ada approve?', ref, replaces=names)
+    names = [r['question'] for r in state.data['scope_contract']['requirements'] if r['required']]
+    support(state, 'What did Ada approve?', ref, replaces=[names[0]])
+    support(state, names[1], ref)
     support(state, 'How was the anniversary marked?', ids[0][1])
     _, complete = prepare_complete_sources(state, [s for s, _ in ids], reason='supported')
     # Enough for either citation, but not both. Suppress optional reading context

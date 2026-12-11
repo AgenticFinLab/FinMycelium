@@ -478,14 +478,15 @@ def context_for(state, *, finalize=False):
         from .review import research_steps
         report = coverage(state)
         context['core_scope'] = dict(ready=report['ready'], requirements=[
-            {k:r[k] for k in ('question', 'status', 'detail')} for r in report['requirements']],
+            {k:r[k] for k in ('question', 'required', 'status', 'detail')} for r in report['requirements']],
             document_clues=targets(state), instruction=(
-                'Prioritize missing core questions. Refine via replaces without dropping inherited requirements. '
-                'A narrow answer does not settle an entire merged question. Cite located, selected originals. '
+                'Prioritize the central event and the named person’s action or statement. Assess each required '
+                'question separately with located, selected original text. A passage may support both when its '
+                'wording establishes both. Record specific unresolved secondary questions as gaps. '
                 'Verify archive number, reporting year and target page; similar titles do not prove document identity. '
                 'Document clues are navigation, not evidence. Attribute organizational decisions and aggregate '
                 'donations to their actors; membership alone does not prove personal decisions or payments. '
-                'If bounded recovery fails, finish insufficient and propose an explicit scope adjustment; do not narrow silently.'))
+                'Use insufficient if a required question still lacks original support. Secondary gaps alone allow delivery.'))
         if not finalizing:
             context['next_research_steps'] = research_steps(state)
     if gain_enabled:
@@ -820,7 +821,9 @@ def _execute_action(state, tools, action):
     feedback = require_source_leads(state)
     if feedback:
         return feedback
-    steps = source_recovery_steps(state, prepare=True)
+    from .scope import coverage
+    scoped = coverage(state)
+    steps = [] if scoped and scoped['ready'] else source_recovery_steps(state, prepare=True)
     if steps:
         return dict(kind='source_recovery_pending', operation_deferred=True, next_steps=steps,
             hint='Use ordinary search/read_source to complete the remaining source recovery attempts. '
@@ -889,6 +892,12 @@ def _run_agent(state, tools, model=None, *, max_steps=None):
         raise ValueError('max_steps must be positive')
     if state.data['status'] in {'finished','insufficient'}:
         return state.data
+    # Upgrade an unfinished legacy search only when it actually runs. Opening
+    # an old handoff for inspection or replay must preserve its decisions.
+    if not state.data.get('handoff_revision'):
+        from .scope import initialize
+        if initialize(state):
+            state.save()
     direction = state.config.research_direction
     if direction.get('embedding', {}).get('provider') == 'ark':
         from .semantic_memory import strict_embedding_issue

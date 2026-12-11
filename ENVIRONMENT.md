@@ -70,6 +70,8 @@ PYTHONPATH=../lmbase python -m finmy.workbench --dataset-root ../EPG-dataset --p
 
 ## 配置模型与检索
 
+扫描 PDF 的本地文字识别使用 Poppler 的 `pdftoppm` 和 Tesseract。运行 `tesseract --list-langs` 确认包含英文 `eng`。普通文本 PDF 直接提取正文。[OCR 安装、页码和续读](docs/workflows/search-pdf-ocr.md)
+
 在「设置 → 接口与工作区」选择服务，输入 API Key，点击「保存到本机 .env」。首次保存会用根目录的 `.env.example` 建立本机配置。使用终端的成员也可复制该模板到 `.env` 再填写。启动终端中已有的同名环境变量优先生效。更新后新启动的工作进程读取配置。
 
 | 使用场景 | 成员需要配置 |

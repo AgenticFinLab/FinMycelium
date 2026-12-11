@@ -10,6 +10,7 @@ import sqlite3
 import pytest
 
 from dataset_fixture import fixture_dataset
+from search_review_fixture import APPOINTMENT, review_appointment
 from finmy.dataset import DatasetCatalog, accepted_artifact_paths, catalog_event_directory
 from finmy.search.control import SearchController
 from finmy.search.state import digest
@@ -36,7 +37,7 @@ def setup(tmp_path):
             {'url': 'https://example.org/notice', 'name': 'Notice'},
             {'url': 'https://example.org/closing', 'name': 'Closing'}]}}}
     controller = SearchController(store.root/'search', transport=transport,
-        fetcher=lambda url: (('PRIVATE ORIGINAL: synthetic source '+url).encode(), 'txt', 'utf-8'))
+        fetcher=lambda url: (('PRIVATE ORIGINAL: synthetic source '+url+' '+APPOINTMENT).encode(), 'txt', 'utf-8'))
     return root, store, controller, calls
 
 
@@ -48,6 +49,9 @@ def finish(setup, *, person=True):
         period=choice['period'], include=choice['scope_include'], exclude=choice['scope_exclude'],
         confirmed=True, seeds=[])
     controller.start(tid); controller.threads[tid].join(10)
+    if person:
+        assert controller.inspect(tid)['status'] == 'insufficient'
+        review_appointment(controller, tid)
     assert not controller.active(tid) and controller.inspect(tid)['status'] == 'finished'
     return tid, choice
 

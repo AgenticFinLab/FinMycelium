@@ -11,7 +11,7 @@ from finmy.search import summary
 from finmy.workbench.search_bridge import create_catalog_search
 from finmy.workbench.store import Store
 from dataset_fixture import fixture_dataset
-from search_review_fixture import review_sources
+from search_review_fixture import APPOINTMENT, review_sources
 
 
 @pytest.fixture(autouse=True)
@@ -37,7 +37,9 @@ def setup(root, workspace, *, person=False):
 def finish(c, tid):
     c.start(tid); c.threads[tid].join(5)
     assert not c.active(tid)
-    assert c.inspect(tid)['status'] == 'finished'
+    data = c.inspect(tid)
+    unreviewed = data['mode'] == 'simple' and data['task'].get('catalog', {}).get('kind') == 'person_event'
+    assert data['status'] == ('insufficient' if unreviewed else 'finished')
 
 
 @pytest.mark.parametrize('person', [False, True])
@@ -166,11 +168,16 @@ def test_agent_mode_completion_uses_same_summary_path(tmp_path):
         if len(steps) == 1: return {'action':'search','query':'synthetic appointment'}
         sid = context['sources'][0]['source_id']
         if len(steps) == 2: return {'action':'read_source','source':sid}
+        review = review_sources(context, [sid])
+        checks = [dict(question=r['question'], status='supported', source_ids=[sid],
+                       evidence=review['priority_passages'], detail=APPOINTMENT)
+                  for r in context['core_scope']['requirements'] if r['required']]
+        gains = [dict(ref, kind='new', detail=APPOINTMENT) for ref in review['priority_passages']]
         return {'action':'finish','source_ids':[sid],'gaps':['Exact date unverified'],'reason':'supported',
-                **review_sources(context, [sid])}
+                **({'fact_checks': checks, 'information_gain': gains} if gains else {}), **review}
     c = SearchController(store.root / 'search',model=model,
         transport=lambda *a:{'data':{'webPages':{'value':[{'url':'https://example.org/a'}]}}},
-        fetcher=lambda u:(b'An entirely fictional appointment notice.', 'txt','utf-8'))
+        fetcher=lambda u:(('An entirely fictional appointment notice. '+APPOINTMENT).encode(), 'txt','utf-8'))
     selection = DatasetCatalog(root).select('PERSON-EVENT-TEST','PERSON-TEST')
     tid = create_catalog_search(store,c,selection,{'research_direction': {'embedding': {'enabled': False}}},'agent',period='1990s',include='Appointment',exclude='',confirmed=True,seeds=[])
     finish(c,tid)

@@ -32,7 +32,7 @@ def research_steps(state, checks=None):
     from .scope import ordered_checks, coverage
     checks = ordered_checks(state, checks)
     report = coverage(state, checks=checks)
-    missing = {q for r in (report or {}).get('requirements', []) if r['status'] != 'supported'
+    missing = {q for r in (report or {}).get('requirements', []) if r['required'] and r['status'] != 'supported'
                for q in [r['question'], *r['questions']]}
     steps = []
     for check in checks:
@@ -210,7 +210,7 @@ def prepare_source_recovery(state):
         return saved_recovery
     from .scope import ordered_checks, coverage
     report = coverage(state)
-    core = {q for r in (report or {}).get('requirements', []) if r['status'] != 'supported'
+    core = {q for r in (report or {}).get('requirements', []) if r['required'] and r['status'] != 'supported'
             for q in [r['question'], *r['questions']]}
     checks = [c for c in ordered_checks(state) if c['status'] != 'supported'
               or core.intersection({c['question'], *c.get('replaces', [])})]
@@ -510,7 +510,8 @@ def review_before_finish(state, issues, *, gaps=(), selected=None):
     if not issues:
         names = {q for c in state.data.get('fact_checks', [])
                  for q in [c['question'], *c.get('replaces', [])]}
-        notes = [g for g in gaps if not any(g == q or g.startswith(q+':') for q in names)]
+        notes = [g for g in gaps if not g.startswith(('Core scope: ', 'Secondary question: '))
+                 and not any(g == q or g.startswith(q+':') for q in names)]
         if (not notes or state.data.get('finish_gap_review') is not None
                 or not saved_gap_evidence(state,notes,max_chars=3200,selected=selected)):
             return None
@@ -716,6 +717,13 @@ def _validate_check(state, check, previous, updated):
         raise ValueError('replaces must refer to a saved question')
     if any(q in updated for q in replaces):
         raise ValueError('Do not replace a question that is also updated in this action')
+    if replaces and state.data.get('scope_contract'):
+        from .scope import required_questions
+        inherited = {check['question'], *replaces}
+        for name in (check['question'], *replaces):
+            inherited.update(previous.get(name, {}).get('replaces', []))
+        if len(required_questions(state.data['scope_contract']) & inherited) > 1:
+            raise ValueError('Assess each core question separately; cite the same original twice if it supports both.')
     for sid in check['source_ids']:
         entry=state.data['sources'].get(sid,{}) if isinstance(sid,str) else {}
         if not any(r['version']==entry.get('version') and r['end']>r['start'] for r in entry.get('read_ranges',[])):

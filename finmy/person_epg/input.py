@@ -77,6 +77,12 @@ def freeze_search_input(controller, task_id, *, confirmed=False):
                 raise ValueError('交接记录与保存版本不一致，请重新检查')
         from finmy.search.scope import require_ready
         scope_coverage = require_ready(state, data['selection'], original)
+        if scope_coverage is None:
+            from finmy.workbench.catalog_actions import collected_search
+            from finmy.workbench.material_status import confirmed_builds, saved_confirmations
+            records = saved_confirmations(controller.root.resolve().parent)
+            if not confirmed_builds(task_id, data, records) and not collected_search(data, task_id):
+                raise ValueError('旧版交接尚无本版本的构建确认或收录回执。请用增强检索核实事件核心及人物行动的原文，生成新版交接。')
         event = {k: catalog[k] for k in ('person_id', 'person_name', 'storyline_id', 'storyline_name', 'event_id', 'event_name')}
         event.update(scope=deepcopy(task['research_scope']), aliases=deepcopy(catalog.get('aliases', [])))
         validate_scope(event)
