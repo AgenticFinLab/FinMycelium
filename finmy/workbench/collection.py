@@ -188,6 +188,10 @@ def prepare_collection(task_id, body, adoptions, *, created_at):
         if a.get('core_review'):
             review = a['core_review']
             total = review['cumulative_usage']
+            if review.get('presentation'):
+                counts = ', '.join(f"{name.replace('_', ' ')} {row['count']} ({row['characters']} chars)"
+                                   for name, row in review['presentation'].items())
+                lines.append(f"  Reading and classification at handoff — {counts}.")
             if review['parents'] and total is None:
                 lines.append('  Historical parent usage unavailable.')
             elif review['parents']:

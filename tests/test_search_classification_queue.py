@@ -8,6 +8,7 @@ from finmy.search import classification as queue, research_gain as gain
 from finmy.search.agent import context_for, model_context, run_agent
 from finmy.search.evidence import record_passages
 from finmy.search.finalization import emergency_handoff
+from finmy.search.handoff import presentation_counts, presentation_diagnostics
 from finmy.search.inspection import accept_presentation, unpresented_passages
 from finmy.search.model_transport import ModelIdleTimeout
 from finmy.search.state import SearchState
@@ -162,8 +163,36 @@ def test_unshown_is_a_diagnostic_and_deferred_stays_deliverable(tmp_path, emerge
         execute_action(st, tools, finish([sid], source_exclusions={other: 'Other program.'}))
     record = json.loads((st.run_dir / 'selection.json').read_text())
     assert record['presentation']['unpresented_ranges'] == unseen
+    counts = presentation_counts(record)
+    assert counts['deferred'] == {'count': 1, 'characters': ref['end']}
+    assert counts['unpresented']['count'] == len(unseen)
+    assert counts['unclassified']['count'] == counts['undecided']['count'] == 0
     assert not any(other in g or 'deferred' in g for g in record['gaps'])
     assert 'Ada approved' in (st.run_dir / 'builder_input.json').read_text()
+
+
+def test_snapshot_separates_semantics_and_deferral_without_excerpt_or_recount(tmp_path):
+    st, tools, (first, second, third) = marked(tmp_path, 3)
+    st.data['substantive_progress'] = dict(history=[], unclassified_ranges=[first, second, third],
+        deferred_ranges=[dict(second, attempts=1, reason='no_valid_classification')],
+        semantic_pending=[dict(id='Q1', claim=dict(first, detail='private claim'))])
+    sid, doc = original(tools, 'Undecided', [dict(text='One more passage.')])
+    tools.read_source(sid)
+    accept_presentation(st, dict(pending_evidence=[dict(source_id=sid, version=doc['version'],
+        block=0, start=0, end=8, text='One more')]))
+    before = deepcopy(st.data)
+    selection = presentation_diagnostics(st)
+    counts = presentation_counts(selection)
+    assert counts['undecided'] == {'count': 1, 'characters': 8}
+    assert counts['unpresented'] == {'count': 1, 'characters': len(' passage.')}
+    for name, item in [('semantic_pending', first), ('deferred', second), ('unclassified', third)]:
+        assert selection['presentation'][name + '_ranges'] == [item]
+        assert counts[name] == {'count': 1, 'characters': item['end']}
+    assert st.data == before
+    assert 'private claim' not in json.dumps(selection) and 'One more' not in json.dumps(selection)
+    assert presentation_counts({}) == {}
+    assert presentation_counts({'presentation': {'unpresented_ranges': [first]}}) == {
+        'unpresented': {'count': 1, 'characters': first['end']}}
 
 
 def test_migrated_duplicate_preserves_retry_and_deferred(tmp_path):

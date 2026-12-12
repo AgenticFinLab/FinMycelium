@@ -4,17 +4,35 @@ from .sources import SourceStore
 from .metadata import source_metadata
 
 
+PRESENTATION_GROUPS = ('unpresented', 'undecided', 'unclassified', 'deferred', 'semantic_pending')
+
+
+def presentation_counts(selection):
+    """Project only observed, frozen counters. Absent historical queues stay unknown."""
+    snapshot = selection.get('presentation', {})
+    return {name: dict(count=len(rows), characters=sum(r['end'] - r['start'] for r in rows))
+            for name in PRESENTATION_GROUPS
+            if (rows := snapshot.get(name + '_ranges')) is not None}
+
+
 def presentation_diagnostics(state):
     """Snapshot delivery-independent queue locations, without copying bodies."""
-    from .inspection import unpresented_passages
+    from .classification import coordinates, queues
+    from .inspection import pending_passages, unpresented_passages
+    from .research_gain import enabled, pending_reviews
     from .topic import POLICY
     if state.data.get('retrieval_plan', {}).get('policy') != POLICY:
         return {}
     unseen = unpresented_passages(state)
-    if not unseen:
-        return {}
-    return dict(presentation=dict(unpresented_ranges=unseen, count=len(unseen),
-                                  characters=sum(r['end'] - r['start'] for r in unseen)))
+    snapshot = dict(unpresented_ranges=unseen, count=len(unseen),
+                    characters=sum(r['end'] - r['start'] for r in unseen),
+                    undecided_ranges=pending_passages(state))
+    if enabled(state):
+        active, deferred = queues(state)
+        snapshot.update(unclassified_ranges=[coordinates(r) for r in active],
+                        deferred_ranges=[coordinates(r) for r in deferred],
+                        semantic_pending_ranges=[coordinates(r['claim']) for r in pending_reviews(state)])
+    return dict(presentation=snapshot)
 
 
 def assemble(state, selections, *, gaps=None, reason='', max_chars=None):

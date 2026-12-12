@@ -43,6 +43,15 @@ task=(python -m finmy.person_epg.supervisor --dataset "$DATASET" --person "$PERS
 
 `materials` 报告选中样本、总字符、已知缺口、交接版本和材料指纹。`ready=true` 表示适配器可以读取。打开 `input_path` 指向的实际交接，按[原文核对要求](2-search-and-handoff.md)检查两项核心事实，逐项写出支持位置。空包、机构行为冒充个人行动、原文未交付或关键说法无法定位，均先暂停。若 `ready=false`，按[检索缺口处理手册](search-recovery.md)选择重新组装、离线补核或定向补搜。不能用说明文字跳过核心原文校验。旧版已确认交接可以按原回执复用。
 
+`materials.presentation` 和共享回执 `core_review.presentation` 按类别给出交接时的区间数和字符数。需要定位时打开 `selection_path`，查看 `presentation` 下对应的 `*_ranges`。未记录的类别表示未知。
+
+| 字段 | 核对方法 |
+| --- | --- |
+| `unpresented` | 工具已返回、模型未见。涉及核心疑点时回查原文。 |
+| `undecided` | 已展示、待取舍。应急交接尤其要检查这些区间。 |
+| `unclassified` / `deferred` | 已保留、尚待判断增量或已延后分类。按实际样本核对，无需清空队列。 |
+| `semantic_pending` | 尚待比对命题是否重复。请勿将重复出处当成独立佐证。 |
+
 将 `revision`、`material_sha256` 和审核说明分别赋给 `REV`、`MATERIAL`、`NOTE`。说明含事件核心与人物行动的样本 ID、原文区间和剩余缺口。执行后核对返回的 `build_id` 与 `directory`。
 
 ```bash

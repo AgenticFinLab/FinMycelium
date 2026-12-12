@@ -6,6 +6,8 @@ Use this route only for a supervisor assignment to recheck one Search. Confirm t
 
 Read the selected input and original blocks. Check the event itself and the focal person's own action or statement separately. Prefer the original statement when a second-hand account and the statement are both available. Identify the speaker, time, and any conditions in the surrounding paragraphs or table headings. A partial source can support a specific claim. Flag truncated qualifications. A collective “we”, a board title or an organization's total alone cannot establish individual execution or an individual amount.
 
+Use `materials.presentation` to locate possible omissions via `selection_path`. Unpresented passages still need inspection. Deferred classification preserves the original mark. Check the actual delivered text before judging coverage. For migrated OCR citations marked `needs_review`, check page context, negations and repeated passages against the original document.
+
 If any required question lacks support, return the question, inspected locations and next targeted lead to the supervisor. When all are supported, save a local JSON file with these fields.
 
 | Field | Content |

@@ -6,7 +6,23 @@ import requests
 
 from finmy.search.state import SearchConfig, SearchState
 from finmy.search.tools import SearchTools
-from finmy.workbench.search_evidence import split_gaps
+from finmy.workbench.search_evidence import show_presentation, show_published, split_gaps
+
+
+def test_workbench_distinguishes_presentation_and_deferred_classification(monkeypatch):
+    labels = []
+    monkeypatch.setattr('finmy.workbench.search_evidence.st.caption', labels.append)
+    counts = dict(unpresented=dict(count=3, characters=1300), deferred=dict(count=2, characters=95))
+    show_presentation({})
+    assert labels == []
+    show_presentation(counts)
+    local = list(labels)
+    assert '已返回未展示 3 段（1,300 字符）' in local[0] and '已延后分类 2 段' in local[0]
+    assert '待语义比对' not in local[0]
+    labels.clear()
+    show_published(dict(core_review=dict(core=[], cumulative_usage=None, parents=[], presentation=counts)),
+                   dict(samples=[]))
+    assert labels == local
 
 
 def simulation(tmp_path, *, enabled=True, other=True):
