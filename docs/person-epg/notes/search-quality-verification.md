@@ -81,3 +81,19 @@ python -m pytest -q
 ```
 
 下一批新事件优先记录每项核心判断的原文支持、审核补证率、阅读参数冲突次数和整条检索链费用。将相同范围、来源类型和上限放在一起比较，保留未改善的例子。
+
+## PR #44 集成复核
+
+在 [PR #45](https://github.com/AgenticFinLab/FinMycelium/pull/45) 的基础上集成 [PR #44](https://github.com/AgenticFinLab/FinMycelium/pull/44) 的 OCR 引用迁移与分类队列，代码版本为 `904a39d`。本节只使用离线测试与已有记录，前文的实测时间和费用只适用于合入前的版本。
+
+- 同页原文未变化时可按原位置迁移。新增否定词、两个旧段落只剩一个匹配等样例均转入复核。同一位置支持两项事实的样例仍能正确迁移。
+- 合成 39 段已标记原文，模拟连续六轮没有有效分类。每轮依次给出 4 段，最终 24 段延后、15 段待分类，39 个原始标记都在。
+- 按 E0018 保存的第 7、10、12 次决策分别重放。第 7 次有 40 段未展示，复核上下文仍能提供 12 段已保存原文，提示区分本人表述与第三方说法。若固定重复旧结束请求，第 7 次仍会漏掉第 10 次材料中的执笔澄清。实际能否解决分歧取决于后续判断，审核时须回查说话人和原句。
+- 集成回归按测试标识去重后，2,088 项测试和 82 个子测试通过。其中 8 项因沙箱限制无法启动 Chromium，本机重新运行完整渲染测试文件后全部通过。10 人 418 项预览成功。40 项已收录事件的验收结果与基准一致，实际读取的 1,950 个文件与数据集提交 `9dead23` 匹配。
+
+针对性回归可在仓库根目录执行。
+
+```bash
+python -m pytest -q tests/test_search_ocr_references.py tests/test_search_classification_queue.py \
+  tests/test_search_scope_contract.py tests/test_person_search_recovery.py tests/test_search_provider_recovery.py
+```

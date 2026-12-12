@@ -59,7 +59,7 @@ def emergency_handoff(state, reason):
     """
     from .handoff import assemble
     from .review import delivered_checks, check_gaps
-    from .inspection import pending_passages, unpresented_passages
+    from .inspection import pending_passages
     from .state import write_json
     if state.data.get('status') in ('finished','insufficient') and (state.run_dir/'builder_input.json').exists():
         return state.data
@@ -73,9 +73,8 @@ def emergency_handoff(state, reason):
     gaps = list(state.data.get('proposed_gap_notes') or [])
     gaps.append('Emergency handoff: '+reason+'; research completeness was not certified.')
     gaps.extend(pending_gap(state))
-    for name, pending in (('Shown but undecided',pending_passages(state)),('Returned but unshown',unpresented_passages(state))):
-        for r in pending:
-            gaps.append(f"{name}: {r['source_id']} version={r['version']} block={r['block']} chars={r['start']}:{r['end']}.")
+    for r in pending_passages(state):
+        gaps.append(f"Shown but undecided: {r['source_id']} version={r['version']} block={r['block']} chars={r['start']}:{r['end']}.")
     gaps = check_gaps(state.data.get('fact_checks',[]), gaps)
     payload = assemble(state,merge_ranges(marks),gaps=gaps,reason='low_gain')
     selection = json.loads((state.run_dir/'selection.json').read_text(encoding='utf-8'))

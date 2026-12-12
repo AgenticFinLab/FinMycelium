@@ -149,14 +149,13 @@ def close_pending(state):
 
 
 def review(state, claims, before, *, semantic_reviews=None, offered_ids=(), offered_targets=None,
-           pending_material=False):
+           classification_offer=()):
     """Evidence commit precedes gain review. Reviews reference only offered IDs.
 
     Pending comparisons persist until a valid verdict or terminal handoff.
     Semantic verdicts are model judgments, never fact verification. Coordinates,
     actual presentation, retained marks and duplicate-credit checks are repeated
-    at settlement. Pending work suspends the no-gain counter within a separate
-    bounded review window; it never earns credit or resets accumulated no-gain.
+    at settlement. Queue membership alone never suspends the no-gain counter.
     """
     from . import semantic_memory, redundant_sources
     comparison_configured = semantic_memory.options(state)['enabled'] and semantic_memory.options(state)['novelty']
@@ -346,25 +345,23 @@ def review(state, claims, before, *, semantic_reviews=None, offered_ids=(), offe
             credited.append(claim)
         except (ValueError, KeyError, TypeError, IndexError, OSError) as exc:
             rejected.append(str(exc)[:180])
-    unclassified = {loc(r) for r in ledger.get('unclassified_ranges', [])}
-    if 'unclassified_ranges' not in ledger:
-        # Upgrade older checkpoints: an existing mark is not proof that its
-        # usefulness was adjudicated. Preserve the old history and budgets.
-        reviewed = [loc(r) for row in ledger.get('history', [])
-                    for r in row.get('accepted', []) + row.get('context_only', [])]
-        reviewed += [loc(row['claim']) for row in [*pending.values(), *resolved.values()]
-                     if row.get('claim')]
-        unclassified.update(m for m in marks if not covered(m, reviewed))
-    unclassified.update(m for m in marks if not covered(m, before))
-    classified = handled | {loc(r) for r in credited + contextual}
-    unclassified = {r for r in unclassified if r in marks and r not in classified}
-    ledger['unclassified_ranges'] = [dict(zip(FIELDS, r)) for r in sorted(unclassified)]
-    waiting = bool(pending or unclassified or pending_material)
+    from . import classification
+    # Only validated results or a real handoff to semantic review cover a mark.
+    # A malformed proposal may already be in "handled" for duplicate filtering.
+    classified = credited + contextual + [v['claim'] for v in pending.values()]
+    classified += [v['claim'] for v in resolved.values() if v.get('claim')]
+    classification.settle(state, classification_offer, classified=classified)
+    unclassified = ledger['unclassified_ranges']
+    attempted = bool(classification_offer or offered)
+    # A newly requested comparison or one actually shown and still pending
+    # has its own allowance. A skipped classification is a settled no-gain.
+    waiting = bool(offered & pending.keys()) or (bool(pending) and not ledger.get('semantic_pending'))
     outcome = 'gain' if credited else 'pending_review' if waiting else 'no_gain'
     count = 0 if credited else ledger['consecutive_no_gain'] + (not waiting)
-    pending_rounds = ledger.get('pending_rounds', 0) + 1 if waiting and not credited else 0
+    pending_rounds = 0 if credited else ledger.get('pending_rounds', 0) + int(attempted)
     row = dict(call=call, accepted=credited, redundant=redundant,
                new_mark_ranges=sum(not covered(m,before) for m in marks),
+               classification_offered=[classification.coordinates(r) for r in classification_offer],
                unclassified=bool(unclassified), outcome=outcome, pending_rounds=pending_rounds,
                rejected=rejected, consecutive_no_gain=count)
     if materiality:
@@ -388,16 +385,13 @@ def gains(state):
             for m in row['accepted']]
 
 
-def stalled(state, waiting):
+def stalled(state, waiting=None):
+    """Legacy callers can still pass waiting. Only settled counters control stops."""
     if not enabled(state):
         return False
     ledger = state.data.get('substantive_progress', {})
     count = ledger.get('consecutive_no_gain', 0)
-    waiting = waiting or ledger.get('semantic_pending') or ledger.get('unclassified_ranges')
-    if waiting:
-        # Older checkpoints may have charged their pending rounds as no-gain.
-        return ledger.get('pending_rounds', count) >= STALL + REVIEW_GRACE
-    return count >= STALL
+    return count >= STALL or ledger.get('pending_rounds', 0) >= STALL + REVIEW_GRACE
 
 
 def summary(state):
@@ -405,7 +399,7 @@ def summary(state):
     last = p.get('latest',{})
     return dict(consecutive_no_gain=p.get('consecutive_no_gain',0),
                 outcome=last.get('outcome'), pending_rounds=p.get('pending_rounds',0),
-                unclassified_ranges=p.get('unclassified_ranges',[])[:4],
+                unclassified_ranges=[],  # Filled after memory projection and budget checks.
                 latest=[dict(kind=r['kind'],detail=r['detail']) for r in last.get('accepted',[])[:6]],
                 latest_total=len(last.get('accepted',[])),
                 counts=dict(Counter(r['kind'] for r in last.get('accepted',[]))),
@@ -429,9 +423,10 @@ GUIDANCE = ('Operational gain (new URLs, read/shown characters, marks, reviewed 
     'If neither gain nor a redundant source is found, return information_gain: []. Before choosing the next action ask what it can add beyond known facts. '
     'Prefer a genuinely different gap or finish with honest gaps over repeating a low-yield path. '
     'Six settled decisions without substantive gains trigger a bounded recovery check. '
-    'Unclassified originals and pending semantic comparisons are pending_review, not no_gain. '
-    'Classify unclassified_ranges through information_gain and settle offered comparisons. '
-    'Eight consecutive pending-review decisions exhaust the review window; hard budgets still apply.')
+    'Classify the offered unclassified_ranges via information_gain in this same response. '
+    'Copy coordinates only, omit original_text. Skipped ranges leave automatic review after one offer. '
+    'You may submit information_gain later for a specific deferred original. Settle offered semantic comparisons. '
+    'Eight review opportunities without a gain exhaust the review window; hard budgets still apply.')
 
 
 def guidance(state):

@@ -7,6 +7,7 @@ from pathlib import Path
 from finmy.dataset import DatasetCatalog, dataset_root, output_directory, save_dataset_root, search_task
 from finmy.local_environment import load_search_environment
 from finmy.search.control import SearchController, task_lock
+from finmy.search.handoff import presentation_counts
 from finmy.search.state import SearchConfig, digest as search_digest, now
 from finmy.search.receipt import cumulative_usage, parent_chain
 from finmy.search.recovery import binding, successor
@@ -141,6 +142,7 @@ class Supervisor:
         raw = data.get('builder_input') or {}
         samples = raw.get('samples', [])
         info = dict(search_summary(tid, data), samples=len(samples), characters=sum(len(s['content']) for s in samples),
+                    presentation=presentation_counts(selection),
                     coverage=selection.get('scope_coverage'), gaps=selection.get('gaps', []), ready=False)
         task = data['task']
         info.update(config=search_config(data['config']), lineage_limits=task.get('lineage_limits'),

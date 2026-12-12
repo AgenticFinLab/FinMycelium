@@ -4,6 +4,37 @@ from .sources import SourceStore
 from .metadata import source_metadata
 
 
+PRESENTATION_GROUPS = ('unpresented', 'undecided', 'unclassified', 'deferred', 'semantic_pending')
+
+
+def presentation_counts(selection):
+    """Project only observed, frozen counters. Absent historical queues stay unknown."""
+    snapshot = selection.get('presentation', {})
+    return {name: dict(count=len(rows), characters=sum(r['end'] - r['start'] for r in rows))
+            for name in PRESENTATION_GROUPS
+            if (rows := snapshot.get(name + '_ranges')) is not None}
+
+
+def presentation_diagnostics(state):
+    """Snapshot delivery-independent queue locations, without copying bodies."""
+    from .classification import coordinates, queues
+    from .inspection import pending_passages, unpresented_passages
+    from .research_gain import enabled, pending_reviews
+    from .topic import POLICY
+    if state.data.get('retrieval_plan', {}).get('policy') != POLICY:
+        return {}
+    unseen = unpresented_passages(state)
+    snapshot = dict(unpresented_ranges=unseen, count=len(unseen),
+                    characters=sum(r['end'] - r['start'] for r in unseen),
+                    undecided_ranges=pending_passages(state))
+    if enabled(state):
+        active, deferred = queues(state)
+        snapshot.update(unclassified_ranges=[coordinates(r) for r in active],
+                        deferred_ranges=[coordinates(r) for r in deferred],
+                        semantic_pending_ranges=[coordinates(r['claim']) for r in pending_reviews(state)])
+    return dict(presentation=snapshot)
+
+
 def assemble(state, selections, *, gaps=None, reason='', max_chars=None):
     limit = state.config.max_builder_material_chars if max_chars is None else max_chars
     if type(limit) is not int or limit <= 0:
@@ -46,6 +77,7 @@ def assemble(state, selections, *, gaps=None, reason='', max_chars=None):
     record = dict(selected=adopted, omitted=omitted, gaps=gaps or [], reason=reason,
                   material_chars=used, max_material_chars=limit,
                   unselected_sources=sorted(set(state.data['sources']) - {s['source_id'] for s in adopted}))
+    record.update(presentation_diagnostics(state))
     from .scope import annotate
     annotate(state, record, payload)
     # Keep previous handoffs for review, including reassembly at a different budget.
@@ -159,6 +191,7 @@ def prepare_complete_sources(state, source_ids, *, gaps=None, reason='', version
                   unselected_sources=sorted(set(state.data['sources'])-set(source_ids)), review_required=True,
                   scope='All retained saved bodies after cleanup; not a claim of complete source acquisition or fact verification')
     from .state import digest
+    record.update(presentation_diagnostics(state))
     record['scope_queries'] = research_scope_queries(task)
     queries = list(record['scope_queries'])
     retained_versions = {d['source_id']: d['version'] for d in documents}
@@ -271,6 +304,8 @@ def derive_input(state, complete, *, max_chars=None, budget_policy='balanced', a
         unselected_sources=complete['unselected_sources'], review_required=True,
         retrieval_queries=queries, allocation=allocation,
         scope='Budgeted input derived from independently retained complete material')
+    if 'presentation' in complete:
+        record['presentation'] = complete['presentation']
     if 'source_review' in complete:
         record['source_review'] = complete['source_review']
     if complete.get('additional_sources'):

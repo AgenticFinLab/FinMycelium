@@ -92,7 +92,7 @@ def test_first_acquisition_uses_only_one_ocr_slice(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize('use_cursor', [False, True])
-def test_old_evidence_stays_frozen_and_new_version_requires_inspection(tmp_path, monkeypatch, use_cursor):
+def test_unchanged_evidence_migrates_but_new_text_requires_inspection(tmp_path, monkeypatch, use_cursor):
     reader(monkeypatch, ['', ''])
     calls = commands(monkeypatch, {2: 'The new fee appendix identifies the payment.'})
     state, tools, sid, old = cached_partial(tmp_path)
@@ -105,8 +105,8 @@ def test_old_evidence_stays_frozen_and_new_version_requires_inspection(tmp_path,
     changed = tools.read_source(sid, **kwargs)
     assert changed['kind'] == 'source_version_changed' and changed['operation_deferred']
     assert not changed['spans'] and changed['progress']['new_chars'] == 0
-    assert state.data['priority_passages'] == marks
-    assert state.data['sources'][sid]['read_ranges'] == [old_range]
+    assert state.data['priority_passages'] == [dict(marks[0], version=changed['version'])]
+    assert state.data['sources'][sid]['read_ranges'] == [old_range, dict(old_range, version=changed['version'])]
     assert validate_passage(state, marks[0], versions={sid: old['version']}) == marks[0]
     assert (state.root/'sources'/sid/old['version']/'parsed.json').read_bytes() == before
     read = tools.read_source(sid, query='fee appendix')

@@ -72,10 +72,13 @@ def test_recheck_pins_parent_and_transports_evidence(setup):
     review = manifest['search_handoffs'][0]['core_review']
     assert manifest['confirmation']['note'] == 'Verified the two core claims.'
     assert len(review['core']) == 2 and review['cumulative_usage'] == child['cumulative_usage']
+    assert child['presentation'] == review['presentation'] and 'unpresented' in review['presentation']
+    assert b'Reading and classification at handoff' in files['search-summary.md']
+    assert all(row.keys() == {'count', 'characters'} for row in review['presentation'].values())
     assert review['parents'][0]['revision'] == view['revision']
     assert b'PRIVATE ORIGINAL' not in files['manifest.json']
     assert 'quote' not in review['core'][0]['evidence'][0]
-    for defect in ('range', 'source', 'hash', 'parent', 'questions', 'status'):
+    for defect in ('range', 'source', 'hash', 'parent', 'questions', 'status', 'counter', 'text'):
         broken = deepcopy(manifest)
         report = broken['search_handoffs'][0]['core_review']
         loc = report['core'][0]['evidence'][0]
@@ -91,6 +94,10 @@ def test_recheck_pins_parent_and_transports_evidence(setup):
             report['parents'][0]['usage']['search'] += 1
         if defect == 'questions':
             report['core'].pop()
+        if defect == 'counter':
+            report['presentation']['unpresented']['count'] = -1
+        if defect == 'text':
+            report['presentation']['unpresented']['text'] = 'PRIVATE ORIGINAL'
         broken['core_review_sha256'] = digest(report)
         with pytest.raises(ValueError,match='核心证据'):
             verify_receipt(broken, files)

@@ -2,6 +2,17 @@
 import streamlit as st
 
 
+def show_presentation(counts):
+    labels = {'unpresented': '已返回未展示', 'undecided': '已展示待取舍', 'unclassified': '待分类',
+              'deferred': '已延后分类', 'semantic_pending': '待语义比对'}
+    rows = [f"{label} {counts[key]['count']:,} 段（{counts[key]['characters']:,} 字符）"
+            for key, label in labels.items() if key in counts]
+    if rows:
+        st.caption('交接时的阅读与分类记录 · ' + ' · '.join(rows))
+        if counts.get('deferred', {}).get('count'):
+            st.caption('延后分类的原文仍可入选。请结合核心引证判断材料是否充分。')
+
+
 def split_gaps(gaps):
     groups = {'待核事实': [], '来源获取与恢复': [], '阅读与选材记录': []}
     for gap in dict.fromkeys(gaps):
@@ -47,6 +58,7 @@ def show_core(rows, payload):
 def show_published(handoff, payload):
     review = handoff.get('core_review')
     if review:
+        show_presentation(review.get('presentation', {}))
         show_core(review['core'], payload)
         total = review['cumulative_usage']
         if review['parents'] and total:

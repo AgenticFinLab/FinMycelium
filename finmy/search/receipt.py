@@ -3,6 +3,7 @@ import csv
 import io
 import json
 
+from .handoff import PRESENTATION_GROUPS, presentation_counts
 from .scope import requirements_for, require_ready
 from .sources import SourceStore
 from .state import digest
@@ -80,7 +81,9 @@ def make_receipt(state, selection, payload):
         return None
     task = state.data['task']
     parents = parent_chain(task)
+    counts = presentation_counts(selection)
     return dict(version=1, scope_sha256=report['scope_sha256'],
+                **({'presentation': counts} if counts else {}),
                 assembly_history=state.data.get('assembly_history', []),
                 core=locate(state, selection, payload, report),
                 core_questions=task.get('core_questions', []),
@@ -97,6 +100,15 @@ def verify_receipt(manifest, files):
     try:
         h, = hands
         review = h['core_review']
+        if 'presentation' in review:
+            counts = review['presentation']
+            if not isinstance(counts, dict) or not counts or counts.keys() - set(PRESENTATION_GROUPS):
+                raise ValueError
+            for row in counts.values():
+                if (row.keys() != {'count', 'characters'}
+                        or any(type(v) is not int or v < 0 for v in row.values())
+                        or row['characters'] < row['count'] or (not row['count'] and row['characters'])):
+                    raise ValueError
         payload = json.loads(files['builder-input.json'])
         rows = list(csv.DictReader(io.StringIO(files['sources.csv'].decode('utf-8-sig'))))
         sources = {r['input_sample_id']: r for r in rows}

@@ -24,6 +24,9 @@ def source_pool(state, proposed, exclusions=None):
                    or not reason.strip() or len(reason) > 300 for sid, reason in exclusions.items())):
         raise ValueError('source_exclusions must map known source IDs to brief nonempty reasons (up to 300 characters)')
     sources = state.data['sources']
+    store = SourceStore(state)
+    for sid in sources:
+        store.synchronize_ocr_references(sid)
     inspected = {sid:entry['version'] for sid,entry in sources.items()
                  if entry.get('version') and entry.get('status') in {'success','partial'}
                  and any(r['version']==entry['version'] and r['end']>r['start']
@@ -199,6 +202,8 @@ def retained_passages(state, versions):
                 raise ValueError('Source not retained by final selection')
             accepted.append(validate_passage(state,item,versions=versions))
         except (ValueError,KeyError,IndexError,TypeError,OSError) as exc:
-            omitted.append(dict(passage=item,reason=str(exc) if isinstance(exc,ValueError)
-                                else 'Saved annotation is unavailable'))
+            from .ocr_references import needs_review, REVIEW_REASON
+            reason = (REVIEW_REASON if needs_review(state, item) else
+                      str(exc) if isinstance(exc, ValueError) else 'Saved annotation is unavailable')
+            omitted.append(dict(passage=item, reason=reason))
     return accepted,omitted

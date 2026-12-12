@@ -508,18 +508,30 @@ def review_before_finish(state, issues, *, gaps=(), selected=None):
             or state.data['usage']['model'] >= state.config.max_model_calls):
         return None
     if not issues:
-        names = {q for c in state.data.get('fact_checks', [])
-                 for q in [c['question'], *c.get('replaces', [])]}
+        if state.data.get('finish_gap_review') is not None:
+            return None
+        checks = state.data.get('fact_checks', [])
+        names = {q for c in checks for q in [c['question'], *c.get('replaces', [])]}
         notes = [g for g in gaps if not g.startswith(('Core scope: ', 'Secondary question: '))
                  and not any(g == q or g.startswith(q+':') for q in names)]
-        if (not notes or state.data.get('finish_gap_review') is not None
-                or not saved_gap_evidence(state,notes,max_chars=3200,selected=selected)):
+        # A named dispute is filtered out of free-form gaps above. Give it the
+        # same single review opportunity, independent of classification backlog.
+        scoped = state.data.get('scope_contract', {}).get('version') == 2
+        disputes = [c['question'] for c in checks if scoped and c['status'] == 'conflicting']
+        if not disputes and (not notes or not saved_gap_evidence(state, notes, max_chars=3200,
+                                                                 selected=selected)):
             return None
-        feedback = dict(kind='finish_gap_review', operation_deferred=True, gaps=notes,
+        feedback = dict(kind='finish_gap_review', operation_deferred=True, gaps=disputes + notes,
             hint='Compare these proposed gaps with saved_gap_evidence. Preserve facts and '
                  'announced quantities already present; distinguish missing confirmation of '
-                 'completion. Correct fact_checks and gaps together, then finish. '
+                 'completion. Correct fact_checks and gaps together. '
                  'Do not search or reread solely to restate saved evidence.')
+        if scoped:
+            feedback['hint'] += (
+                ' Compare the named person’s own words with third-party descriptions. Check who acted, '
+                'who decided, whose amounts are reported and in what order. Pursue a specific lead only '
+                'if it can resolve a material dispute and research is allowed. Otherwise retain the '
+                'conflict in fact_checks and finish with the limitation.')
         state.data['finish_gap_review'] = state.data['feedback'] = feedback
         state.save()
         state.trace(dict(action='finish_gap_review', **feedback))

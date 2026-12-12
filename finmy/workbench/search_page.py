@@ -19,7 +19,7 @@ from finmy.workbench.search_history import budget_policy_label, experiment_runs
 from finmy.workbench.material_status import confirmed_builds, saved_confirmations
 from .cost_panel import cost_panel
 from .task_cost import search_cost
-from .search_evidence import show_core, show_gaps
+from .search_evidence import show_core, show_gaps, show_presentation
 
 
 @st.cache_resource
@@ -166,8 +166,10 @@ def summary_panel(controller, task_id, data, *, active, read_only):
 
 
 def material_panel(controller, task_id, store, data, active, read_only=False):
+    from finmy.search.handoff import presentation_counts
     selection = data.get('selection')
     if selection:
+        show_presentation(presentation_counts(selection))
         st.caption(f"实际交接 {selection['material_chars']:,} / {selection['max_material_chars']:,} 字符 · " + ("完整材料保留预算遗漏的原文" if data.get("complete_material") else "原始正文保存在来源记录中"))
         checks = selection.get('fact_checks', [])
         gaps = selection.get('gaps', [])
