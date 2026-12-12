@@ -4,6 +4,8 @@
 
 ## 从哪一版开始
 
+主管本机从 [`handoff`](supervisor-execution.md) 取得输入目录和绑定信息。对原生运行先查看 `triage` 的覆盖、分流建议和归并组。每组列出原任务、纠错记录、已采纳项目和证据位置。每条未决记录仍须单独核销。按[职责表](0-overview.md#builder-和审核-skill-的分工)完成内容审核，再自审同一版报告。
+
 | 手上的材料 | 操作 |
 | --- | --- |
 | 原生运行目录，完整 `draft` | Codex 直接做内容审核，按原文自行修订归属、时间、关系等问题，在最后一个版本自审 `review.md`。独立试跑交付到单独的工作目录。 |
@@ -11,7 +13,7 @@
 | 原生运行中断或只有部分结果，必要构建步骤缺少可用结果 | 定位尚未完成的步骤，核对原任务及可复用检查点。工作台「准备恢复构建」后，按该任务获准的调用范围启动。若原任务无法恢复，记录具体原因及所需输入。 |
 | 成员批量提交的 `partial` 或 `draft` | 在「任务中心 → 批量送审」每个事件选一个版本，一次推送一个 PR。主管检出原分支，从 partial 的 `intake/<版本>/run/` 或 draft 的版本目录进入审核，把收尾记录或最终报告回交原 PR。[成员设置](../../../ENVIRONMENT.md) · [主管操作手册](supervisor-collection.md) |
 
-在 FinMycelium 检出目录打开 Codex，选 `gpt-6.2-sol` 和 `high`。成员 PR 使用启动模板的 **Review a member batch PR**。对独立运行复制 **Review a partial build or a draft**，填入运行目录或审核包、独立审核工作目录。团队送审时再填负责人的本地 EPG-dataset 路径。收到退修意见或要复核既有报告时，使用同一模板的 **Revisit a review**，指定原版本、报告和反馈。[审核启动模板](../../../skills/review-person-epg/references/launch-template.md) · [审核 Skill](../../../skills/review-person-epg/SKILL.md)
+在 FinMycelium 检出目录打开 Codex，选 `gpt-6.2-sol` 和 `high`。成员 PR 使用启动模板的 **Review a member batch PR**。对独立运行复制 **Review a partial build or a draft**，填入运行目录或审核包、独立审核工作目录。团队送审时再填负责人的本地 EPG-dataset 路径。已确认需要补证时，主管为每个事件新开一个窗口，使用 **Supplement and revise one event**，由该窗口完成补证、修图和自审。只需复核既有报告时，使用 **Revisit a review**，指定原版本、报告和反馈。[审核启动模板](../../../skills/review-person-epg/references/launch-template.md) · [审核 Skill](../../../skills/review-person-epg/SKILL.md)
 
 ## Codex 如何完成审核
 

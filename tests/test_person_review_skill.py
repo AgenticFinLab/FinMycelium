@@ -316,3 +316,88 @@ def test_apply_feedback_reaudit_and_stage_only_for_owner(draft, monkeypatch, tmp
     collected = graph_collection(catalog)
     assert not app.exception and collected['files']['epg.json'] == files['epg.json']
     assert collected['review']['decision'] == 'accepted' and collected['review']['recommendation'] == 'accept'
+
+
+def test_supplement_input_replays_through_owner_queue(draft, tmp_path):
+    from copy import deepcopy
+    from finmy.workbench.review_material import material_delta
+    root, builds, task, catalog = draft
+    artifacts = reviewed_artifacts(builds.inspect(task))
+    item, = review_selection.nominate_batch(builds, [(catalog, artifacts['binding'], digest(None))])
+    parent = read_package(catalog, item)
+    original = json.loads(parent['input.json'])
+    extended = deepcopy(original)
+    sample = dict(extended['samples'][0], sample_id='additional-sample', content='Lee confirmed receipt in a later interview.')
+    extended['samples'].append(sample)
+    note = {sample['sample_id']: 'The additional interview corroborates receipt. Personal capacity remains grounded in EV-3.'}
+    change = dict(collection='actions', object_id='ACTION-1', field='/description',
+                  before='Lee received and acknowledged the disclosure restriction.',
+                  after='Lee acknowledged the restriction in her personal capacity.',
+                  reason='The original record identifies the recipient.', evidence_ids=['EV-3'])
+    from finmy.person_epg.event.records import ground_quote, evidence_samples
+    quote = ground_quote(dict(sample_id=sample['sample_id'], quote=sample['content']),
+                         evidence_samples(extended), 'EV-additional')
+    add_quote = dict(collection='evidence', object_id=quote['evidence_id'], field='', before=None, after=quote,
+                     evidence_ids=[quote['evidence_id']], reason='The new interview directly confirms receipt.')
+    support = json.loads(parent['epg.json'])['actions'][0]['support']
+    link = dict(collection='actions', object_id='ACTION-1', field='/support', before=support,
+                after=support + [dict(target='/description', mode='A', evidence_ids=['EV-additional'])],
+                evidence_ids=['EV-additional'], reason='Add the corroborating source for receipt.')
+    session = dict(profile='gpt6.2-sol-high', model='gpt-6.2-sol', reasoning_effort='high', session_id='test-thread')
+    plan = dict(parent_binding=item['binding'], editor='Reviewer', revision_session=session,
+                changes=[change, add_quote, link], sample_reviews=note)
+    path = version_directory(catalog, item['package_version'])
+    extra = tmp_path/'input.json'
+    extra.write_text(json.dumps(extended))
+    ledger = tmp_path/'ledger.json'
+    ledger.write_text(json.dumps(plan))
+    out = tmp_path/'versions'
+    for _ in range(2):
+        call = run_cli(path, '--supplement-input', extra, '--apply-repairs', ledger, '--output', out)
+        assert call.returncode == 0, call.stderr
+    candidate, = (p for p in out.iterdir() if p.is_dir())
+    files = {p.name: p.read_bytes() for p in candidate.iterdir()}
+    manifest = verify_package(files, version=candidate.name)
+    assert files['base-input.json'] == parent['input.json'] and json.loads(files['input.json']) == extended
+    receipt = json.loads(files['revision.json'])
+    assert receipt['revision_session'] == session
+    with pytest.raises(ValueError, match='窗口记录'):
+        revised_package(parent, dict(receipt, revision_session={'profile': 'gpt6.2-sol-high'}))
+    assert revised_package(parent, receipt) == (candidate.name, files)
+    followup = deepcopy(extended)
+    followup['samples'].append(dict(sample, sample_id='followup', content='The exact date remains unknown.'))
+    next_change = dict(change, before=change['after'], after='Lee personally acknowledged the disclosure restriction.')
+    again = dict(parent_binding=manifest['binding'], editor='Reviewer', changes=[next_change],
+                 material_extension=material_delta(extended, followup, {'followup': 'No date can be assigned.'}))
+    _, later = revised_package(files, again)
+    verify_package(later)
+    assert later['base-input.json'] == parent['input.json'] and json.loads(later['input.json']) == followup
+    with pytest.raises(ValueError):
+        revised_package(files, receipt)
+    wrong_quote = deepcopy(receipt)
+    wrong_quote['changes'][1]['after']['quote'] = 'Unsupported wording.'
+    with pytest.raises(ValueError):
+        revised_package(parent, wrong_quote)
+    broken = deepcopy(receipt)
+    broken['material_extension']['parent_input_digest'] = '0'*64
+    with pytest.raises(ValueError):
+        revised_package(parent, broken)
+    report = filled(manifest['binding'])
+    prepared = prepare_for_owner(root, files, report)
+    assert read_package(catalog, prepared) == files
+    person_decision.decide(catalog, 'accepted', prepared['package_version'], digest(report), 'Owner', 'Fixture only')
+    from finmy.workbench.build_page import build_status
+    assert build_status(builds.inspect(task))[0] == 'accepted'
+    assert read_package(catalog, item) == parent
+    for mutate in ('rewrite', 'query', 'duplicate', 'omit review', 'replace registry'):
+        bad = deepcopy(extended)
+        if mutate == 'rewrite':
+            bad['samples'][0]['content'] += 'Changed'
+        elif mutate == 'query':
+            bad['user_query']['query_text'] += 'Different scope'
+        elif mutate == 'duplicate':
+            bad['samples'][-1]['sample_id'] = bad['samples'][0]['sample_id']
+        elif mutate == 'replace registry':
+            bad['user_query']['extras']['source_registry'][sample['raw_data_id']]['title'] = 'Changed'
+        with pytest.raises(ValueError):
+            material_delta(original, bad, {} if mutate == 'omit review' else note)

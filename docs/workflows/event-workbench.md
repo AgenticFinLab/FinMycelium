@@ -8,6 +8,10 @@ For a person event, the owner confirms the research scope. Members select the ev
 
 ## Start
 
+For a foreground run, use the [supervisor CLI](../person-epg/workflow/supervisor-execution.md). It writes the same local records and uses the same production settings. Search, source fetching and Ark embedding have [separate client timeouts](../person-epg/search/4-execution-and-workbench.md). A stopped build shows the suggested next step, unresolved consolidation groups and a breakdown of available costs. Preserve the underlying task receipts when resolving a group.
+
+For an accepted event, **检索材料** shows the verified effective input first, including any added passages. The initial Search handoff is listed separately. **用已收录材料创建构建** starts from the initial handoff. The catalog keeps accepted events visible after local runs are archived. [Person-level checks](../person-epg/workflow/6-person-closeout.md)
+
 From the repository root, in the existing FinMycelium Python environment:
 
 ```bash

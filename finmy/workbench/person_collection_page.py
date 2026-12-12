@@ -8,6 +8,8 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from .records import public_url
+from .search_evidence import show_published, show_gaps
+from .review_package import accepted_package
 from .review_record import review_parts
 from .ui import local_timestamp
 
@@ -41,11 +43,14 @@ def _search_details(material, sources):
         handoffs = manifest.get('search_handoffs', [])
         gaps = dict.fromkeys(gap for run in handoffs for gap in run.get('gaps', []))
         if gaps:
-            for gap in gaps:
-                st.write('• '+gap)
+            show_gaps(gaps)
         else:
             st.caption('交接记录未列出缺口。')
+        if manifest.get('confirmation', {}).get('note'):
+            st.text(manifest['confirmation']['note'])
         for run in handoffs:
+            if 'builder-input.json' in material['files']:
+                show_published(run, json.loads(material['files']['builder-input.json']))
             st.caption(f"检索任务 {run['search_task_id']} · 交接版本 {run['handoff_revision']}")
 
     if sources:
@@ -86,7 +91,45 @@ def _official_graph(accepted):
         components.html(frame, height=850, scrolling=False)
 
 
-def collected_event_details(material, accepted, *, material_error=''):
+def _effective_input(catalog, accepted, material):
+    version = accepted['review'].get('package_version')
+    if not version:
+        st.caption('历史收录未绑定审核包，请从正式图的引文核查证据。')
+        return
+    try:
+        _, files, manifest = accepted_package(catalog, accepted)
+        payload = json.loads(files['input.json'])
+        samples = payload['samples']
+        registry = payload['user_query']['extras']['source_registry']
+        revision = json.loads(files.get('revision.json', b'{}'))
+    except (OSError, KeyError, ValueError, TypeError):
+        st.warning('正式版输入未通过版本核对，请检查已收录审核包。下方仅列初始 Search 交接。')
+        return
+    st.markdown('**正式图使用的材料**')
+    st.caption(f"审核包 {version[:12]} · 输入 {manifest['binding']['input_sha256'][:12]} · "
+               f"{len(samples)} 份材料 · {sum(len(s['content']) for s in samples):,} 字符")
+    if material and 'builder-input.json' in material['files']:
+        initial = json.loads(material['files']['builder-input.json'])['samples']
+        if initial == samples[:len(initial)]:
+            st.caption(f'初始检索 {len(initial)} 份 · 后续追加 {len(samples)-len(initial)} 份')
+        else:
+            st.warning('初始检索与生效输入有差异，请核对版本映射。')
+    if samples:
+        def title(index):
+            sample = samples[index]
+            entry = registry.get(sample['raw_data_id'], {})
+            return f"{sample['sample_id']} · {entry.get('title') or sample['raw_data_id']}"
+        i = st.selectbox('生效原文', list(range(len(samples))), format_func=title, key='accepted-'+version)
+        st.text_area('正式版原文片段', samples[i]['content'], disabled=True, height=205,
+                     key='accepted-text-'+version+'-'+str(i))
+    with st.expander('版本与修订'):
+        if revision:
+            st.caption(f"直接父版本 {revision['parent_version']} · 本次修改 {len(revision['changes'])} 项")
+        _downloads({k: files[k] for k in ('input.json', 'base-input.json', 'revision.json') if k in files},
+                   'accepted-input-'+version)
+
+
+def collected_event_details(material, accepted, *, material_error='', catalog=None):
     graph = json.loads(accepted['files']['epg.json'])
     sources = _sources(material) if material else {}
     if graph['event'].get('summary'):
@@ -103,7 +146,10 @@ def collected_event_details(material, accepted, *, material_error=''):
         _official_graph(accepted)
         _downloads({n: accepted['files'][n] for n in ('epg.json', 'gantt.html')}, 'person-result')
     with evidence:
+        if catalog:
+            _effective_input(catalog, accepted, material)
         if material:
+            st.markdown('**初始检索交接**')
             _search_details(material, sources)
         elif material_error:
             st.warning(material_error)

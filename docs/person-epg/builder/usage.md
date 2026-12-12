@@ -1,5 +1,7 @@
 # Build one person event
 
+Use the [supervisor CLI](../workflow/supervisor-execution.md) for foreground production runs with the local task records, material checks and the same Kimi limits as the workbench. It accepts one event per command. [Audit a person's registered events](../workflow/6-person-closeout.md) after collection.
+
 A task reconstructs one confirmed `person / storyline / event`, using
 `person-event-1.0` and the [engineering contract](0-overview.md).
 The ordinary AgentEventBuilder and SparseRagBuilder paths retain their own protocols.
@@ -153,6 +155,7 @@ Freeze identity, scope, source metadata and actual input
   -> extract candidates across every handed body range
   -> optional single full-handoff supplement
   -> exact deduplication and scoped semantic consolidation where needed
+  -> at most one pre-organization review for repeated, high-impact Action groups
   -> jointly organize Stage / Phase and assign each Action
   -> complete typed relations and baseline / delta Context
   -> optional evidence-gap review and public Search round
@@ -273,11 +276,11 @@ import json
 from pathlib import Path
 from dotenv import load_dotenv
 from finmy.person_epg.build import run_event
-from finmy.person_epg.event.runtime import EventBuildConfig
+from finmy.person_epg.event.runtime import kimi_workbench_config
 
 load_dotenv('.env', override=False)
 payload = json.loads(Path('confirmed-input.json').read_text())
-state = run_event(payload, config=EventBuildConfig(), allow_network=True)
+state = run_event(payload, config=kimi_workbench_config(), allow_network=True)
 ```
 
 An explicit directory may be supplied. Use the same directory and `resume=True`

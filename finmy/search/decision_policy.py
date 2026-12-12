@@ -234,6 +234,10 @@ def choose(state,action):
         feedback['hint'] = ('Return to the factual gap, not the document-specific query. Choose an independent '
             'evidentiary route or another worthwhile gap; defer an existing low-yield question if appropriate. '
             'A repeated path rejection is not a new lead. Do not invent a fallback or a new fact check.')
+    if rejected and rejected[0].get('reason','').startswith('Choose query OR location'):
+        feedback['hint'] = ('Keep the same question. Fix only the reading selector. For a keyword lookup '
+                            'send query without location/block/offset. For a cursor send location without '
+                            'query. Put the factual question in question. This was not a failed source.')
     state.trace(dict(action='research_actions_rejected',**{k:v for k,v in feedback.items() if k!='kind'}))
     state.save()
     return None,feedback

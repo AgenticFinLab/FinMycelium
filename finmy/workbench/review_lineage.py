@@ -4,6 +4,8 @@ from pathlib import Path
 
 from finmy.dataset import component, output_directory, within
 from finmy.search.state import digest
+from finmy.person_epg.event.records import json_bytes
+from .review_material import extend_input
 from .review_intake import intake_directory, member_binding, native_file
 from .review_package import IDENTITY, selection_path, version_directory
 from .review_record import FIELDS
@@ -121,8 +123,18 @@ def reviewed_successor(row, review):
             return False
         raw = _read_record(root, folder/'revision.json')
         revision = json.loads(raw)
-        if (digest(raw) != pin or revision['kind'] != 'content_review_revision' or revision['binding'] != expected
-                or revision['parent_binding']['input_sha256'] != expected['input_sha256']):
+        if (digest(raw) != pin or revision['kind'] != 'content_review_revision' or revision['binding'] != expected):
             return False
+        if revision['parent_binding']['input_sha256'] != expected['input_sha256']:
+            if 'material_extension' not in revision:
+                return False
+            parent = version_directory(catalog, revision['parent_version'])
+            original = _read_record(root, parent/'input.json')
+            if digest(original) != revision['parent_binding']['input_sha256']:
+                return False
+            replayed = extend_input(json.loads(original), revision['material_extension'])
+            effective = _read_record(root, folder/'input.json')
+            if digest(effective) != expected['input_sha256'] or json_bytes(replayed) != effective:
+                return False
         version, expected = revision['parent_version'], revision['parent_binding']
     return False

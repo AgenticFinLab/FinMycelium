@@ -44,6 +44,7 @@ class SearchConfig:
     allow_network: bool = False
     timeout: int = 120
     search_timeout: int = 15
+    provider_backoff: bool = False
     max_download_bytes: int = 20000000
     max_model_context_chars: int = 180000
     lm_name: str | None = 'ark/deepseek-v4-1-flash-261017'
@@ -96,6 +97,8 @@ class SearchConfig:
             value = getattr(self, name)
             if type(value) is not int or value <= 0:
                 raise ValueError(name + ' must be a positive integer')
+        if type(self.provider_backoff) is not bool:
+            raise ValueError('provider_backoff must be boolean')
         if type(self.allow_network) is not bool or type(self.baidu_rewrite) is not bool:
             raise ValueError('Network/rewrite flags must be booleans')
         if not isinstance(self.generation_config, dict):
@@ -207,6 +210,7 @@ class SearchState:
                 raise ValueError('key_words must be a list of strings')
             self.config = SearchConfig.for_new_task(task, config, mode)
             self.data = dict(task=task, config=asdict(self.config), mode=mode, created_at=now(),
+                             timeout_policy='separate_v1',
                              input_sha256=digest(task), code_sha256=digest({p.name:digest(p.read_bytes()) for p in Path(__file__).parent.glob('*.py')}),
                              status='ready', usage={'search': 0, 'model': 0},
                              read_sources=[], sources={}, cache={}, feedback=None)

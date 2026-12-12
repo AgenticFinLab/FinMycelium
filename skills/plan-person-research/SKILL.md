@@ -191,7 +191,7 @@ Carry names, memberships, and scope from the adopted plan into the catalogs; upd
 
 Present the main storylines and events, significant uncertainties, and suggested research priorities. Priorities are recommendations, not a substitute for user confirmation. Focus user confirmation on the catalog, material boundaries, and priority tasks. Carry out routine searching, reading, and fact checking without per-step approval; seek clarification promptly when identity ambiguity or a material scope change would alter the research task.
 
-The user may confirm only a subset of events. Record confirmed event IDs, scopes, and the actual confirmation basis in the same plan. Other planning-ready events remain unselected and do not block the confirmed subset. Confirmation does not upgrade source-support labels or imply graph acceptance.
+The owner may confirm individual events or a batch. In section 7 record the confirmed IDs, scopes and actual confirmation basis. When the scope changes, keep the previous confirmation and identify the affected events. Reconstruct a historical decision only from its recorded task snapshot or other attributable evidence. Leave unknown dates or approvals unspecified. Use `events.csv` for current progress and ownership. Other planning-ready events remain unselected and do not block the confirmed subset. Confirmation does not upgrade source-support labels or imply graph acceptance.
 
 Each downstream task retains the plan content and confirmed scope actually used in its run record, so later plan edits do not change ongoing work. Record agreed scope changes against the affected task. Git references or content hashes can support this traceability.
 

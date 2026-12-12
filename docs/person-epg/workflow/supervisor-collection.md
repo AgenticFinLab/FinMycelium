@@ -4,6 +4,8 @@
 
 ## 1. 在成员原 PR 中接手
 
+主管直接运行的事件先按[原生执行手册](supervisor-execution.md)导出交接，转到[本机草稿与独立归档](#本机草稿与独立归档)。成员批次从本节开始。整理决定前逐条预览事件 ID、最终版本、报告指纹、建议和授权，保留尚未明确的条目。合并、退修或补证导致版本变化时重新核对，旧决定不顺延。
+
 成员可以把多个事件的 `partial` 和 `draft` 放进一个 EPG-dataset PR，每个事件选一个构建版本。主管在原 PR 分支审核，负责人最后亲自合并。以下命令从可信的 FinMycelium 人物分支根目录运行，使用项目 Python。将 `PR` 设为成员的 PR 号，`DATASET` 指向平时使用的 EPG-dataset 的 `main` 检出，`WORK` 指向本批独立工作目录。
 
 ```bash
@@ -60,6 +62,14 @@ git -C "$PR_DATASET" rev-parse HEAD
 
 对本机已选草稿，以 `"$DATASET"` 为 `--prepare-for-owner` 的目标。对独立归档，以经过原生核验的完整 draft 为 `--archive-parent`，在最终校验时登记归档。工具输出 `prepared_version` 和 `recommendation_sha256`，归档映射在事件送审目录 `imports/<数据集版本>.json`。同一事件已有另一待审选择时，主管先核对两版。冻结输入随审核包保存，单独办理检索材料收录见[材料收录](../../workflows/catalog-collection.md#confirm-search-material)。
 
+### 已有草稿退修后补到新材料
+
+主管固定事件 ID、父版本、上一份审核报告、已有材料和独立工作目录，填写[单事件英文启动模板](../../../skills/review-person-epg/references/launch-template.md#supplement-and-revise-one-event)。每个事件新开一个 `gpt6.2-sol-high` 窗口，由同一窗口完成补证、修图、重放和自审。主管回读父子版本、材料溯源、回执和建议，向负责人汇报；负责人确认后，由主管办理正式决定和获准的同步。
+
+启动审核时显式指定模型和推理档位。每个实际执行内容审核的回合先按启动模板核验会话记录，并在交接中保留模型、档位、窗口及回合 ID。若已有报告出自其他档位，保留原报告和对应版本，后续正式复核在已验证的 High 回合完成。原生 Builder 按原任务配置继续执行。
+
+从选中或退修的具体版本复制生效的 `input.json`，保留原样本和顺序，再追加有出处的正文。审核窗口逐份核对，编写绑定旧版本的字段修改记录，然后执行 `review_event.py "$parent" --apply-repairs "$ledger" --supplement-input "$input" --output "$versions"`。在独立目录重放回执并比较文件，复核新图、引文、时间线和 Gantt，最后以新的审核报告走步骤 2。补证修订不会产生 Builder 调用，旧任务的模型检查点只用于原输入的中断恢复。[补证格式与重放命令](../../../skills/review-person-epg/references/revising-drafts.md#extending-a-reviewed-draft-with-new-evidence)
+
 ## 3. 按负责人决定办理
 
 成员 PR 合并后，回到数据集 main 检出执行下列命令。先核对 PR 已合并、分支同步成功，再按清单中的最终版本与报告指纹执行负责人的逐事件决定。
@@ -91,6 +101,8 @@ python -m finmy.workbench.person_decision status "${CASE[@]}" --version "$VERSIO
 - **接续或重试。** 正式报告保留原建议，并记录负责人、执行人 `supervisor-codex`、授权依据、决定时间、版本和建议指纹。用相同参数重试会读回既有决定和时间。指纹变化、另一正式决定或缺少回执时，核对状态及版本记录。已收录成果如需替换，按[撤回流程](../../workflows/catalog-collection.md#withdraw-a-collection)办理。
 
 ## 4. 记录完成与同步
+
+逐事件回读后再运行[人物验收](6-person-closeout.md)。验收可以随时重复，待续建和待决定的事件继续保留原件与任务，按本次授权范围办理其余事件。
 
 主管报告事件 ID、数据集版本、决定、正式报告及回执路径，并区分本地写入与远端同步。归档登记还应报告原始版本到数据集版本的对应关系。成员送审 PR 和主管的正式决定各有各的记录。
 

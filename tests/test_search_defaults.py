@@ -225,3 +225,34 @@ def test_unknown_config_fields_are_still_rejected():
         SearchConfig(search_timeuot=15)
     with pytest.raises(ValueError, match='Invalid research_direction.embedding options'):
         SearchConfig(research_direction={'embedding': {'timeuot': 10}})
+
+def test_pre_split_full_form_keeps_repository_policies_and_user_limits(tmp_path):
+    path = tmp_path / 'profile.json'
+    saved = asdict(SearchConfig(max_model_calls=61, timeout=42))
+    del saved['search_timeout']
+    del saved['provider_backoff']
+    path.write_text(json.dumps(saved))
+    before = path.read_bytes()
+    effective = load_defaults(path)
+    assert effective['adaptive_reading']['enabled']
+    assert effective['research_direction']['enabled']
+    assert effective['max_model_calls'] == 61 and effective['timeout'] == 42
+    assert effective['search_timeout'] == 15 and path.read_bytes() == before
+    path.write_text(json.dumps({'adaptive_reading': {'enabled': False},
+                                'research_direction': {'enabled': False}}))
+    assert not load_defaults(path)['adaptive_reading']['enabled']
+    assert not load_defaults(path)['research_direction']['enabled']
+
+
+def test_timeout_controls_preserve_nested_options_and_legacy_snapshots(tmp_path):
+    from finmy.workbench.search_defaults import runtime_timeouts, with_timeout_values
+    path = tmp_path / 'profile.json'
+    save_preferences(path, {'timeout': 43, 'search_timeout': 25}, embedding_timeout=9)
+    cfg = load_defaults(path)
+    assert [x[2] for x in runtime_timeouts(dict(config=cfg, timeout_policy='separate_v1'))] == [43,25,9]
+    assert [x[2] for x in runtime_timeouts(dict(config=cfg))] == [43]
+    edit = with_timeout_values(cfg, dict(embedding_timeout=17, search_timeout=24))
+    new = SearchConfig(**{**cfg, **edit})
+    assert new.research_direction['embedding'] == {**cfg['research_direction']['embedding'],'timeout':17}
+    assert cfg['research_direction']['embedding']['timeout'] == 9
+    assert new.search_timeout == 24 and new.timeout == 43

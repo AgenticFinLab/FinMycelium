@@ -43,9 +43,9 @@ member branch, merge after the owner confirms the event list, then collect autho
 
 SEARCH_KEYS = ('providers', 'max_results', 'max_search_requests', 'max_read_sources',
                'max_model_calls', 'max_read_chars', 'max_builder_material_chars',
-               'max_model_context_chars', 'timeout', 'max_download_bytes',
+               'max_model_context_chars', 'timeout', 'search_timeout', 'max_download_bytes',
                'publication_start', 'publication_end', 'include_domains',
-               'exclude_domains', 'baidu_rewrite', 'lm_name', 'allow_network', 'memory_mode')
+               'exclude_domains', 'baidu_rewrite', 'lm_name', 'allow_network', 'memory_mode', 'provider_backoff')
 CATALOG_KEYS = ('kind', 'person_id', 'person_name', 'storyline_id', 'storyline_name',
                 'event_id', 'event_name', 'event_dir', 'snapshot_sha256', 'files')
 SOURCE_FIELDS = ('source_id', 'title', 'url', 'published_at', 'status', 'version', 'in_input')
@@ -89,7 +89,7 @@ def search_config(config):
     embedding = config['research_direction'].get('embedding') if 'research_direction' in result else None
     if isinstance(embedding, dict):
         # The local model path belongs only in the runtime snapshot.
-        fields = ('model', 'dimensions') if embedding.get('provider') == 'ark' else ('device', 'dtype', 'batch_size', 'max_length')
+        fields = ('model', 'dimensions', 'timeout') if embedding.get('provider') == 'ark' else ('device', 'dtype', 'batch_size', 'max_length')
         result['research_direction']['embedding'] = pick(embedding, (
             'enabled', 'provider', 'memory', 'novelty', 'directions', 'comparison_threshold', 'on_error', *fields))
     return result
@@ -406,6 +406,7 @@ def export_search(search_root, task_id):
                   'scope_sha256': task.get('scope_hash'),
                   'seed_urls': [u for u in map(public_url, task.get('seed_urls', [])) if u],
                   'scope_confirmation': task.get('scope_confirmation'),
+                  'timeout_policy': data.get('timeout_policy', 'shared_legacy'),
                   'input_sha256': data.get('input_sha256'), 'code_sha256': data.get('code_sha256'),
                   'configuration': search_config(config),
                   'configuration_history': [
@@ -461,6 +462,15 @@ def export_search(search_root, task_id):
                    'gaps': selection.get('gaps', []), 'token_usage': token_usage,
                    'monetary_cost': search_cost(run, data), 'content_review': 'not_implied_by_execution',
                    'handoff': input_manifest(payload) if payload else None}
+        if task.get('supersedes_search'):
+            from finmy.search.receipt import cumulative_usage, parent_chain
+            parents = parent_chain(task)
+            record['search_parents'] = parents
+            summary['cumulative_requests'] = cumulative_usage(data['usage'], parents)
+        if data.get('reading_totals'):
+            summary['reading_totals'] = data['reading_totals']
+        if data.get('provider_health'):
+            summary['provider_health'] = data['provider_health']
         if embedding_batches:
             from finmy.search.embedding import usage_summary
             summary['embedding_usage'] = usage_summary(embedding_batches)

@@ -244,12 +244,24 @@ def _supplement_meta(path, version):
     return None
 
 
+def build_stage(task):
+    task = (task or '').removeprefix('revised.')
+    if task == 'consolidate.review':
+        return '组织前复核'
+    if task.startswith('consolidate.') and '.correct.' in task:
+        return '归并纠错'
+    return {'extract': '正文抽取', 'whole-corpus': '全文补读', 'consolidate': '事实归并',
+            'organize': '阶段组织', 'relate': '关系发现', 'repair': '最终修正',
+            'supplement': '补证处理'}.get(task.split('.')[0], '构建')
+
+
 def build_cost(workspace, row):
     if row['status'] in {'running', 'queued'}:
         return pending_cost()
     body = row['body']
     directory = Path(body.get('artifact_directory') or Path(workspace) / 'builds' / row['id'])
     book = Charges('构建')
+    by_stage = {}
     extra = []
     if body.get('kind') == 'person_event':
         state = body.get('run_state') or {}
@@ -293,9 +305,11 @@ def build_cost(workspace, row):
     if isinstance(calls, list):
         for call in calls:
             if isinstance(call, dict):
-                book.model(model, call.get('usage', call), *_call_times(call))
+                stage = build_stage(call.get('task_id')) if body.get('kind') == 'person_event' else '构建'
+                charges = book if stage == '构建' else by_stage.setdefault(stage, Charges(stage))
+                charges.model(model, call.get('usage', call), *_call_times(call))
             else:
                 book.unknown(model or '模型', '调用记录无法读取')
     elif row['status'] not in {'ready', 'cancelled'}:
         book.unknown(model or '模型', '缺少构建调用记录')
-    return summarize(book.lines() + extra)
+    return summarize(book.lines() + [row for charges in by_stage.values() for row in charges.lines()] + extra)

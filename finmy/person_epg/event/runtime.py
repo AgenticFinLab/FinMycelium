@@ -254,6 +254,48 @@ class Corpus:
         raise ValueError('Unknown read tool; allowed: read_sample, read_records, search')
 
 
+    def relation_pages(self, request):
+        """Page complete child fields and the in-bounds portion of a relation read."""
+        if not isinstance(request, dict):
+            raise ValueError('Read requests must be objects')
+        if request.get('tool') == 'read_sample' and set(request) == {'tool', 'sample_id', 'start', 'end'}:
+            start, end = request['start'], request['end']
+            size = len(self.samples[request['sample_id']]['content'])
+            if type(start) is int and type(end) is int and 0 <= start < min(end, size):
+                end = min(end, size)
+                pages = []
+                for lo in range(start, end, self.config.read_chars):
+                    part = dict(request, start=lo, end=min(end, lo + self.config.read_chars))
+                    pages.append((part, self.read(part)))
+                return pages
+        if request.get('tool') != 'read_records':
+            return self.pages(request)
+        if (set(request) != {'tool', 'refs'} or not isinstance(request['refs'], list)
+                or not 1 <= len(request['refs']) <= 20):
+            raise ValueError('read_records needs between 1 and 20 refs')
+        indexes = index_records(self.package)
+
+        def divide(ref):
+            try:
+                self.read(dict(tool='read_records', refs=[ref]))
+                return [ref]
+            except ValueError as exc:
+                if not str(exc).startswith('Record read exceeds limit:'):
+                    raise
+                value = pointer(indexes[ref['collection']][ref['object_id']], ref['field'])
+                if not value or not isinstance(value, (list, dict)):
+                    raise  # A scalar cannot be divided without changing its value.
+            children = value if isinstance(value, dict) else range(len(value))
+            result = []
+            for child in children:
+                key = str(child).replace('~', '~0').replace('/', '~1')
+                result.extend(divide(dict(ref, field=ref['field'] + '/' + key)))
+            return result
+
+        refs = [part for ref in request['refs'] for part in divide(ref)]
+        return [page for i in range(0, len(refs), 20)
+                for page in self.pages(dict(tool='read_records', refs=refs[i:i+20]))]
+
     def pages(self, request):
         """Partition complete refs before delivery; no model-assisted splitting."""
         if request.get('tool') != 'read_records':
@@ -456,7 +498,8 @@ class Execution:
                     for read in value['read_requests']:
                         if request.get('role') == 'extraction' and read.get('tool') == 'search':
                             raise InvalidResponse('Initial extraction reads its continuous body ranges; local search is for later roles')
-                        pages.extend((read, part, result) for part, result in corpus.pages(read))
+                        paginate = corpus.relation_pages if request.get('role') == 'relations' else corpus.pages
+                        pages.extend((read, part, result) for part, result in paginate(read))
                     # Each delivered page spends existing read quotas. Save progress before stopping.
                     for number, (original, read, result) in enumerate(pages):
                         chars = len(json_bytes(result).decode('utf-8'))

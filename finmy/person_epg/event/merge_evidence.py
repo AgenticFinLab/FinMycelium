@@ -7,6 +7,76 @@ from .records import pointer
 ANNOTATIONS = ('support', 'conflicts', 'gaps')
 
 
+def field_merge(originals, patch, id_field, sources, references):
+    """Resolve explicitly named fields and bindings within one assigned group.
+
+    The survivor supplies the base. Other inputs never supply an assertion by
+    position. Indexes refer to the immutable support list on an input ID.
+    Returned citations are checked again by the normal decision receiver.
+    """
+    records = {r[id_field]: r for r in originals}
+    base = records[patch[id_field]]
+    if not isinstance(sources, dict) or not isinstance(references, list) or not (sources or references):
+        raise ValueError('Provide inherit_fields as a field-to-input-ID map or support_refs as [ID,index] pairs')
+    if any(not isinstance(patch.get(k, []), list) for k in ANNOTATIONS):
+        raise ValueError('Annotations must be lists')
+    target = deepcopy(base)
+    declared = deepcopy(patch.get('support', []))
+    for key, value in patch.items():
+        if key not in ANNOTATIONS:
+            target[key] = deepcopy(value)
+
+    # A compact choice must not silently transfer a role or a point of view.
+    frame = ('actor', 'perspective', 'category', 'action_type', 'entity_refs')
+    if any(old.get(key) != target.get(key) for old in originals for key in frame):
+        raise ValueError('Different actors, perspectives or matters require a full supported decision')
+    if ('object' in target and target['object'] is not None and not isinstance(target['object'], dict)):
+        raise ValueError('Expected an object with entity references')
+    if any((old.get('object') or {}).get('entity_refs') != (target.get('object') or {}).get('entity_refs')
+           for old in originals):
+        raise ValueError('Different object entities require a full supported decision')
+    for key, oid in sources.items():
+        if (not isinstance(oid, str) or oid not in records or key in patch
+                or key in ANNOTATIONS or key == id_field or key not in records[oid]):
+            raise ValueError('Each inherited field needs exactly one assigned input and no patch: ' + str(key))
+        old = records[oid]
+        target[key] = deepcopy(old[key])
+        path = '/' + key
+        declared.extend(deepcopy(s) for s in old.get('support', [])
+                        if s['target'] == path or s['target'].startswith(path + '/'))
+
+    selected = set()
+    for ref in references:
+        if (not isinstance(ref, list) or len(ref) != 2 or not isinstance(ref[0], str)
+                or ref[0] not in records or type(ref[1]) is not int
+                or not 0 <= ref[1] < len(records[ref[0]].get('support', []))):
+            raise ValueError('support_refs must name assigned input IDs and valid zero-based support indexes')
+        item = records[ref[0]]['support'][ref[1]]
+        selected.add(tuple(ref))
+        declared.append(deepcopy(item))
+    # Never move an inference to a new claim by reference. Preserve it as
+    # prior support, but require explicit evidence for the new field value.
+    usable = deepcopy(patch.get('support', []))
+    for old in originals:
+        for key in ANNOTATIONS:
+            for position, item in enumerate(old.get(key, [])):
+                field = item['target']
+                same = same_field(old, target, field)
+                if key == 'support':
+                    if same and item in declared:
+                        usable.append(item)
+                    if (not same and (old[id_field], position) not in selected
+                            and item not in patch.get('support', [])):
+                        raise ValueError(f"Explicitly retain {old[id_field]} support on {field} with support_refs")
+                if item not in target.get(key, []):
+                    target.setdefault(key, []).append(deepcopy(item))
+    for key in ANNOTATIONS:
+        for item in patch.get(key, []):
+            if item not in target.get(key, []):
+                target.setdefault(key, []).append(deepcopy(item))
+    return target, usable
+
+
 def assertion(record, id_field):
     return {k: v for k, v in record.items() if k != id_field and k not in ANNOTATIONS}
 
@@ -88,13 +158,17 @@ def preserve_bindings(old, target):
     return retained
 
 
-def check_reworded_fields(old, target, id_field, stated_support, decision_evidence):
-    """Regrouping citations cannot supply the basis for a changed claim."""
+def reworded_fields(old, target, id_field, stated_support, decision_evidence):
+    """A decision needs the same citations with separate and grouped bindings."""
     before, after = assertion(old, id_field), assertion(target, id_field)
     for key in sorted(before.keys() | after.keys()):
         if before.get(key) == after.get(key):
             continue
         path = '/' + key
-        if not any((s['target'] == path or s['target'].startswith(path + '/'))
-                   and decision_evidence.intersection(s['evidence_ids']) for s in stated_support):
-            raise ValueError('Regrouped citations need an explicit decision citation for changed field ' + path)
+        cited = any((s['target'] == path or s['target'].startswith(path + '/'))
+                    and decision_evidence.intersection(s['evidence_ids']) for s in stated_support)
+        disputed = any(c['target'] == path and any(
+            decision_evidence.intersection(s['evidence_ids'])
+            for a in c['alternatives'] for s in a['support']) for c in target.get('conflicts', []))
+        if not (cited or disputed):
+            yield path

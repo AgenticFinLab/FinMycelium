@@ -73,7 +73,7 @@ def save_preview(controller, task_id, complete, limit):
 
 
 def create_catalog_search(store, controller, selection, config, mode, *, period, include, exclude,
-                          confirmed=False, keywords=None, seeds=None, queries=None):
+                        confirmed=False, keywords=None, seeds=None, queries=None, supervisor=False):
     """Freeze one catalog event; only explicit scope confirmation creates a task."""
     from finmy.dataset import search_task
     from finmy.search.state import SearchConfig, digest, now
@@ -91,7 +91,8 @@ def create_catalog_search(store, controller, selection, config, mode, *, period,
     for url in task['seed_urls']: validate_url(url)
     if queries: task['search_queries'] = queries
     task['scope_confirmation'] = {'time': now(), 'scope_sha256': digest(task['research_scope']),
-                                  'basis': 'Explicit scope confirmation in the local workbench'}
+                                  'basis': ('Explicit scope confirmation in the supervisor CLI' if supervisor
+                                            else 'Explicit scope confirmation in the local workbench')}
     if selection['kind'] == 'event':
         # Local records are scope snapshots, not another catalog or an overwrite of existing data.
         row = selection['event_row']

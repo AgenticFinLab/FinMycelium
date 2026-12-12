@@ -11,7 +11,7 @@ from finmy.search.control import SearchController
 from finmy.search.state import SearchConfig, SearchState, digest
 from finmy.search.sources import SourceStore
 from finmy.workbench.domain import display_name
-from finmy.workbench.search_defaults import BUDGET_FIELDS, MODEL_ASSESSMENTS, load_defaults, request_preview, finalization_label
+from finmy.workbench.search_defaults import BUDGET_FIELDS, MODEL_ASSESSMENTS, load_defaults, request_preview, finalization_label, runtime_timeouts, with_timeout_values
 from finmy.workbench.workflow import navigate, open_local_event, SEARCH_STATUS as STATUS, search_run_status, search_status_label
 from finmy.workbench.search_process import render_process, PROVIDERS
 from finmy.workbench.ui import heading, status as show_status, stats, empty
@@ -19,6 +19,7 @@ from finmy.workbench.search_history import budget_policy_label, experiment_runs
 from finmy.workbench.material_status import confirmed_builds, saved_confirmations
 from .cost_panel import cost_panel
 from .task_cost import search_cost
+from .search_evidence import show_core, show_gaps
 
 
 @st.cache_resource
@@ -121,14 +122,15 @@ def task_panel(controller, task_id, store, read_only=False, data=None):
                 with st.form('limits-'+task_id):
                     values = {}
                     cols = st.columns(2)
-                    for i,(field,label) in enumerate([('max_search_requests','搜索请求上限'),('max_read_sources','阅读来源上限'),
-                                      ('max_model_calls','模型请求上限'),('max_model_context_chars','模型上下文字符上限'),
-                                      ('timeout','单次请求超时（秒）')]):
-                        values[field] = cols[i%2].number_input(label, min_value=1, value=data['config'][field], key=task_id+field)
+                    fields = [(k, label, data['config'][k]) for k, label in BUDGET_FIELDS
+                              if k in ('max_search_requests','max_read_sources','max_model_calls','max_model_context_chars')]
+                    for i,(field,label,value) in enumerate(fields + runtime_timeouts(data)):
+                        values[field] = cols[i%2].number_input(label, min_value=1, value=value, key=task_id+field)
+                    st.caption('网络超时按单次请求生效。部分正文补抓最多 20 秒，模型流另有超时。')
                     enabled = st.checkbox('允许此任务调用外部接口', value=data['config']['allow_network'], key='enabled-'+task_id)
                     if st.form_submit_button('保存运行上限', disabled=active):
                         try:
-                            controller.configure(task_id, {**values,'allow_network':enabled})
+                            controller.configure(task_id, with_timeout_values(data['config'], {**values,'allow_network':enabled}))
                             st.success('配置已修订，累计调用次数保留。')
                         except ValueError as exc:
                             st.error(str(exc))
@@ -175,6 +177,13 @@ def material_panel(controller, task_id, store, data, active, read_only=False):
                 required = [r for r in coverage['requirements'] if r.get('required', True)]
                 supported_core = sum(r['status'] == 'supported' for r in required)
                 st.write(f'有交接原文支持的核心问题：{supported_core} / {len(required)}')
+                from finmy.search.receipt import locate
+                try:
+                    local = SearchState(controller.root, task_id)
+                    rows = locate(local, selection, data['builder_input'], coverage)
+                    show_core(rows, data['builder_input'])
+                except (KeyError, IndexError, ValueError, OSError, TypeError):
+                    st.warning('无法在本机复核原始坐标，请检查冻结版本与收录回执。')
             if checks:
                 supported = sum(c['status'] == 'supported' for c in checks)
                 st.write(f'交接包中有支持记录的事项 {supported} / {len(checks)} 项。此判断限于本次核对过的事项和材料。')
@@ -189,12 +198,6 @@ def material_panel(controller, task_id, store, data, active, read_only=False):
             if personal.get('status') in {'limited', 'unattempted'} and personal.get('detail'):
                 st.write('人物参与的依据')
                 st.caption(personal['detail'])
-            item_notes = {f"{c['question']}: {c['status']}; {c['detail']}" for c in checks if c['status'] != 'supported'}
-            notes = [note for note in gaps if note not in item_notes]
-            if notes:
-                st.markdown('**检索备注**')
-                for note in notes:
-                    st.text(note)
         if not read_only and data['task'].get('event_id') and st.button('纳入事件待审资料',disabled=active,key='adopt-'+task_id,type='primary',icon=':material/fact_check:'):
             from finmy.workbench.search_bridge import adopt_sources
             try:
@@ -233,7 +236,7 @@ def material_panel(controller, task_id, store, data, active, read_only=False):
         st.caption('本次交接策略：' + budget_policy_label(selection))
         if selection.get('mode') == 'sources' and not selection['omitted']:
             st.caption('所选完整材料已全部放入预算，本次未裁减正文。')
-        for gap in selection['gaps']:st.warning('简单搜索尚未评估过程证据覆盖，请检查所收集材料。' if gap=='Simple search has no semantic coverage assessment' else gap)
+        show_gaps(selection['gaps'])
         unit = '份来源' if selection.get('mode') == 'sources' else '段'
         st.caption(f"采用 {len(selection['selected'])} {unit} · 遗漏记录 {len(selection['omitted'])} 项 · {selection['material_chars']} 字符")
         st.download_button('下载 Builder 输入',json.dumps(data['builder_input'],ensure_ascii=False,indent=2),
@@ -409,7 +412,9 @@ def search_form(store, catalog=None, previous_task=''):
             st.caption('留空可纳入事后报道和总结；与事件发生时间不同。')
         with advanced:
             lm_name = model_picker(defaults.get('lm_name') or '', config_key+'model', purpose='search', label='搜索模型')
-            options = {}
+            options = {'provider_backoff': st.checkbox('连续连接失败时允许单个渠道短暂退避',
+                value=defaults['provider_backoff'], key=config_key+'provider_backoff',
+                help='仅在其他渠道有结果且连续三次连接失败时生效。最多跳过一轮，下一轮恢复探测。')}
             cols = st.columns(2)
             for i,(field,label) in enumerate(BUDGET_FIELDS):
                 options[field] = cols[i%2].number_input(label,min_value=1,value=defaults[field],key=config_key+field)
