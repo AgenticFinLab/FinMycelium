@@ -1,5 +1,9 @@
 # 5 · 工程验收与真实样例
 
+## 2026-12-12 · Search 与材料交接
+
+在内存中回放 Marks 的 13 份检索交接，核对 26 项核心判断、52 处交付引证。另在独立目录对 E0018 完整检索一次。模型请求从 95 次降至 77 次，阅读参数冲突从 8 次降至 0 次。两笔计费回执缺失，实际费用高低尚无法确认。[检索验收记录与费用](../notes/search-quality-verification.md) · [主管处理检索缺口](search-recovery.md)
+
 ## 2026-12-12 · 首个完整人物与方案 B
 
 Howard Marks 的 5 条 storyline、33 条事件均从正式检出回读。核对 4 批 9 条成员交接、40 次包内修订及 2,899 条原文位置。另对照 Warren Buffett 的 7 条正式收录。恢复、归并和费用按离线回放及合成测试验证。[验收记录与适用边界](../notes/builder-and-supervision-verification.md) · [复跑人物验收](6-person-closeout.md)
