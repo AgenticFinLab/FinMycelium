@@ -2,7 +2,7 @@
 from copy import deepcopy
 
 from jsonschema import Draft202012Validator
-from .merge_evidence import check_reworded_fields, preserve_bindings, unchanged_survivor
+from .merge_evidence import field_merge, preserve_bindings, reworded_fields, unchanged_survivor
 
 from .records import evidence_samples, fingerprint, ground_quote, index_records, pointer
 from .schema import COLLECTION_IDS, FACTS_SCHEMA, FACTS_VERSION, GRAPH_VERSION, schema_for
@@ -390,7 +390,7 @@ class Receiver:
         # fact ID or authority to widen the assigned scope; retain it in the raw
         # response while all semantic fields still pass the normal checks.
         if (not isinstance(decision, dict) or not required <= decision.keys()
-                or decision.keys() - required - {'decision_id', 'inherit_unchanged'}):
+                or decision.keys() - required - {'decision_id', 'inherit_unchanged', 'inherit_fields', 'support_refs'}):
             raise ValueError('Decision fields differ from the contract')
         if 'decision_id' in decision and (not isinstance(decision['decision_id'], str)
                 or not decision['decision_id'].strip()):
@@ -417,7 +417,21 @@ class Receiver:
                or not isinstance(o['record'].get(COLLECTION_IDS[o['collection']]), str) for o in outputs):
             raise ValueError('Each output needs collection and record')
         output_ids = [(o['collection'], o['record'][COLLECTION_IDS[o['collection']]]) for o in outputs]
-        if 'inherit_unchanged' in decision:
+        stated_support = None
+        if 'inherit_fields' in decision or 'support_refs' in decision:
+            if ('inherit_unchanged' in decision or operation != 'merge' or len(inputs) < 2
+                    or len(outputs) != 1 or output_ids[0] not in inputs or
+                    any(c != output_ids[0][0] for c, _ in inputs) or output_ids[0][0] not in ('actions', 'contexts')):
+                raise ValueError('Field inheritance requires a single surviving Action or Context merge')
+            collection, survivor = output_ids[0]
+            fields, support_refs = decision.get('inherit_fields', {}), decision.get('support_refs', [])
+            record, stated_support = field_merge(originals, outputs[0]['record'],
+                COLLECTION_IDS[collection], fields, support_refs)
+            outputs = [dict(collection=collection, record=record)]
+            if retained is not None:
+                retained.append(dict(survivor=survivor, inherit_fields=deepcopy(fields),
+                                     support_refs=deepcopy(support_refs)))
+        elif 'inherit_unchanged' in decision:
             if (decision['inherit_unchanged'] is not True or operation not in ('merge', 'keep')
                     or len(outputs) != 1 or output_ids[0] not in inputs
                     or any(c != output_ids[0][0] for c, _ in inputs)):
@@ -470,14 +484,18 @@ class Receiver:
                 if perspectives and perspectives != {target['perspective']}:
                     raise ValueError('A Context merge must preserve the perspective of each known account')
             preserve_known_fields(originals, target, decision, package)
-            stated_support = decision['outputs'][0]['record'].get('support', [])
+            if stated_support is None:
+                stated_support = decision['outputs'][0]['record'].get('support', [])
+            missing = set()
             for ref, old in zip(refs, originals):
                 bindings = preserve_bindings(old, target)
-                if bindings:
-                    check_reworded_fields(old, target, COLLECTION_IDS[ref['collection']],
-                                          stated_support, set(decision['evidence_ids']))
-                    if retained is not None:
-                        retained.append(dict(input_ref=ref, support=bindings))
+                if ref['collection'] in ('actions', 'contexts', 'relation_candidates'):
+                    missing.update(reworded_fields(old, target, COLLECTION_IDS[ref['collection']],
+                                                   stated_support, set(decision['evidence_ids'])))
+                if bindings and retained is not None:
+                    retained.append(dict(input_ref=ref, support=bindings))
+            if missing:
+                raise ValueError('Provide an explicit decision citation for changed field ' + ', '.join(sorted(missing)))
         if any(c == 'entities' and oid == package['person']['person_id'] for c, oid in inputs):
             if operation != 'keep' or (outputs and outputs[0]['record'] != originals[0]):
                 raise ValueError('Confirmed person identity is immutable')

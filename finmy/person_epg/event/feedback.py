@@ -1,9 +1,10 @@
 """Small, deterministic scopes for repairing rejected fact operations."""
 from copy import deepcopy
+import re
 
 from .merge_evidence import missing_support_message
 from .proposals import FIELDS, replace_references, validate_envelope
-from .records import fingerprint
+from .records import evidence_samples, fingerprint, index_records
 from .schema import COLLECTION_IDS
 
 
@@ -72,6 +73,47 @@ def correction_issues(issues, allowed):
     return projected
 
 
+def extraction_guidance(issues, facts, payload, body):
+    """Return bounded hints from the current readable body, never inferred offsets."""
+    if not body:
+        return {}
+    index = index_records(facts)
+    sample = evidence_samples(payload)[body['sample_id']]
+    seen, entities, quotes = set(), [], []
+    for item in issues:
+        if item.get('item', '').startswith('entities:') and isinstance(item.get('proposal'), dict):
+            oid = item['proposal'].get('entity_id')
+            if isinstance(oid, str) and oid in index['entities'] and oid not in seen and len(entities) < 4:
+                entities.append(index['entities'][oid])
+                seen.add(oid)
+        for problem in item.get('issues', []):
+            if problem['code'] != 'SUPPORT_UNLOCATED':
+                continue
+            for eid in problem['evidence_ids']:
+                record = index['evidence'].get(eid)
+                if (not record or record['sample_id'] != body['sample_id'] or eid in seen or len(quotes) >= 4):
+                    continue
+                seen.add(eid)
+                quote = record['quote']
+                # A short exact prefix can guide a re-read when a long quote is inexact.
+                anchor = quote if quote in body['text'] else quote[:32].strip()
+                locations = []
+                if anchor:
+                    for lo, hi in sample['_body_ranges']:
+                        lo, hi = max(lo, body['start']), min(hi, body['end'])
+                        for match in re.compile(re.escape(anchor)).finditer(sample['content'], lo, hi):
+                            start, end = match.span()
+                            locations.append(dict(start=start, end=end, exact=anchor == quote,
+                                before=sample['content'][max(lo, start-48):start],
+                                after=sample['content'][end:min(hi, end+48)]))
+                            if len(locations) == 3:
+                                break
+                        if len(locations) == 3:
+                            break
+                quotes.append(dict(evidence_id=eid, sample_id=body['sample_id'], locations=locations))
+    return dict(original_entities=entities, quote_hints=quotes) if entities or quotes else {}
+
+
 def merge_correction_issues(issues, allowed, indexes):
     """Give the remaining group its latest failures and proposed differences; the receipt keeps complete proposals."""
     permitted = {(c, oid) for c, ids in allowed.items() for oid in ids}
@@ -105,6 +147,18 @@ def merge_correction_issues(issues, allowed, indexes):
                     k: v for k, v in record.items() if k not in previous or previous[k] != v}))
             entry['previous_decision'] = dict(operation=proposal.get('operation'), reason=proposal.get('reason'),
                                               evidence_ids=proposal.get('evidence_ids', []), changes=changes)
+            for option in ('inherit_fields', 'support_refs', 'inherit_unchanged'):
+                if option in proposal:
+                    entry['previous_decision'][option] = deepcopy(proposal[option])
+            if 'correction' in proposal:
+                entry['hint'] = 'Remove correction from the result. Use keep, merge, split, exclude or pending.'
+            if proposal.get('operation') in ('keep', 'merge'):
+                entry['binding_options'] = [
+                    dict(object_id=oid, supports=[[oid, i] for i, s in enumerate(indexes[c][oid].get('support', []))
+                        if s['target'] and (s['target'] in issue['reason'] or
+                            s['target'].partition('/')[2].partition('/')[0] in {
+                                key for diff in changes for key in diff['fields']})])
+                    for c, oid in sorted(refs) if oid in indexes[c]]
         result.append(entry)
     result.reverse()
     for c, oid in sorted(permitted - explained):

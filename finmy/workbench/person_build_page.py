@@ -123,6 +123,26 @@ def person_build_panel(store, controller, row, labels):
            ('尝试次数',run.get('attempts',0),'恢复复用有效检查点')])
     if body['person_config'].get('automatic_search'):
         supplementary_panel(tid, body, run)
+    if code != 'accepted' and run.get('execution_status'):
+        from finmy.person_epg.progress import inspect_progress
+        try:
+            overview = inspect_progress(runtime.parent, run)
+            groups = overview['groups']
+            if run.get('consolidation_progress'):
+                counts = run['consolidation_progress']
+                st.caption(f"归并进度 {counts['processed']} / {counts['total']} 组")
+            if row['status'] not in {'queued', 'running', 'ready'}:
+                st.info(overview['guidance'])
+                if overview['corrections']:
+                    st.caption(f"归并纠错回执 {overview['corrections']} 次 · 有新增采纳 {overview['effective_corrections']} 次")
+                if groups:
+                    with st.expander(f'待核对归并组 · {len(groups)}'):
+                        st.dataframe([{'归并组': g['group'], '候选数': len(g['refs']),
+                            '回执数': len(g['tasks']), '最近原因': ' / '.join(i['reason'] for i in g['latest'])}
+                            for g in groups], hide_index=True, width='stretch')
+                        st.caption('重复提示已按原任务归组，审核时仍须逐项核销。')
+        except (OSError, ValueError, KeyError, TypeError):
+            st.warning('构建回执不完整或版本不一致，请先核对原生记录。')
     if run.get('calls'):
         last=run['calls'][-1]
         progress = last.get('task_id', last.get('phase', 'unknown')) + ' · ' + last['status']

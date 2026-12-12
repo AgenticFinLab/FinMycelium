@@ -57,6 +57,8 @@ class Construction:
         if role == 'relations':
             reserve = max(reserve, self.run.config.max_context_chars // 4)
             base['read_limits']['max_record_refs'] = 20
+            base['read_limits']['sample_lengths'] = {
+                s['sample_id']: len(s['content']) for s in self.run.payload['samples']}
         limit = self.run.config.max_context_chars - len(system_prompt(role))
         request = sized_request(base, package, limit, reserve=reserve, payload=self.run.payload)
         if role in ('consolidation', 'organization') and not (role == 'organization' and fields.get('correction')):
@@ -140,6 +142,11 @@ class Construction:
             else:
                 projected = correction_issues(issues, allowed)
             fields['correction'] = dict(issues=projected, allowed_records=allowed)
+            if role == 'extraction':
+                from .feedback import extraction_guidance
+                hints = extraction_guidance(projected, result, self.run.payload, fields.get('body'))
+                if hints and len(prompt_json(hints)) + len(prompt_json(fields)) + len(system) + 8192 < self.run.config.max_context_chars:
+                    fields['correction'].update(hints)
             if role == 'consolidation':
                 scope = dict(assigned={(c, oid) for c, ids in allowed.items() for oid in ids})
                 fields['assigned'] = [reference(c, oid) for c, oid in sorted(scope['assigned'])]
@@ -284,8 +291,10 @@ class Construction:
             self.save_facts()
 
     def consolidate(self):
+        from .consolidation_review import review_before_organization
         self.facts = exact_deduplicate(self.facts, self.run.payload)
         groups = ambiguity_groups(self.facts)
+        self.run.state['consolidation_progress'] = dict(total=len(groups), processed=0)
         assigned_all = {ref for group in groups for ref in group}
         for collection in ('entities', 'actions', 'contexts', 'relation_candidates'):
             for record in self.facts[collection]:
@@ -294,6 +303,7 @@ class Construction:
                     self.facts['lineage'].append(dict(operation='keep', input_refs=[ref], output_refs=[ref],
                         reason='Retained without semantic merge: no bounded ambiguity group selected.', step_id='consolidate.keep'))
         for number, group in enumerate(groups):
+            self.run.state['consolidation_progress']['processed'] = number
             assigned = {(c, oid) for c, oid in group if oid in index_records(self.facts)[c]}
             if len(assigned) < 2:
                 continue
@@ -301,6 +311,8 @@ class Construction:
                 candidates=[dict(collection=c, record=index_records(self.facts)[c][oid]) for c, oid in sorted(assigned)])
             self.facts, _ = self.receive('consolidate.' + str(number), 'consolidation', self.facts, request, assigned=assigned)
             self.save_facts()
+        self.run.state['consolidation_progress']['processed'] = len(groups)
+        review_before_organization(self)
         self.save_facts()
 
     def organize(self):

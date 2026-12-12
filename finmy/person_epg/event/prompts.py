@@ -229,6 +229,20 @@ the unresolved candidate. Preserve all previous support and competing claims in
 keep/merge. No source or scope changes. Do not copy every old quote indiscriminately
 to each split child. Report ambiguous remappings instead of inventing multiple edges.
 For an unchanged keep, return outputs:[].
+Correction feedback is INPUT ONLY. Never return correction, issues or previous_decision, or an operation
+named correction. The only optional decision keys are decision_id, inherit_unchanged, inherit_fields,
+support_refs. Do not repeat accepted decisions.
+For the same Action or Context prefer a compact merge. Pick a surviving input ID. To select whole
+fields, set inherit_fields on the decision, e.g. {"time":"ACT-A","object":"ACT-B"} with actual input
+IDs. Return one output record containing the surviving ID and only edits or new annotations.
+Omitted fields come from the survivor. Never supply a field both in the patch and inherit_fields.
+To retain other original supports verbatim use support_refs on the decision, e.g. [["ACT-B",0]],
+using the zero-based position in that candidate's support list. Reference all previous supports
+on differing values. Keep time explanations, conflicting accounts and gaps intact. Never combine
+different actors, roles or matters. Different factual frames require full supported decisions.
+For a new assertion supply its field support explicitly in the record. For every field that differs
+from ANY input include the matching evidence ID in decision.evidence_ids, even for separate citations.
+This includes /name and /action_type. If evidence is insufficient keep distinct acts or mark pending.
 When a merge retains one input statement verbatim, you may set inherit_unchanged:true and
 return its surviving ID with only additional support, gaps or conflicts in the output record.
 The receiver retains the unchanged assertion and its annotations. For a differently worded
@@ -236,7 +250,7 @@ account, explicitly cite its /description support in the output and its original
 decision.evidence_ids. The receiver can then retain identical fields in the same actor, matter,
 perspective and time frame. Otherwise bind each source to its fields or keep separate accounts.
 Preserve conflicts and qualifications. Direct citations with the same target and mode may list several
-evidence IDs. Changed assertions need a full output and explicit field evidence.
+evidence IDs. With no compact option, supply a full output and explicit field evidence.
 When correcting a rejected decision use correction.issues and the assigned originals;
 previous_decision.changes describes the rejected output relative to its surviving input.
 The assigned group is a review shortlist, not a claim that its members are identical.
@@ -350,6 +364,8 @@ Use pending for work not completed, unsupported for a checked lead lacking suppo
 Zero relations is valid after an honest review; there is no minimum edge count.
 Do not describe undispatched work as complete. This receipt declares work performed;
 it is not evidence of semantic correctness. Keep explanations brief and specific.
+Read ends are exclusive. Observe sample_lengths. Oversized records may arrive as
+separate child fields and sample ranges stop at the frozen end. Use the returned offsets.
 In a local correction, return only the failed Context operations and/or requested
 review. Do not regenerate accepted edges or accepted associations. Review-only
 corrections use empty Context/relations/update arrays. The discovery scope stays
@@ -459,6 +475,10 @@ do not invent a precise date. Event summary applies only when supplied.
 If correction feedback is present, return only the rejected operations with their given
 IDs and necessary evidence. Already accepted records are read-only. Empty arrays or
 silence do not resolve rejected work. All correction calls share the task attempt limit.
+In extraction, preserve original_entities exactly except for supported alias additions.
+quote_hints are navigation only. Re-read the body, disambiguate occurrences with exact
+surrounding text, and submit a NEW temporary evidence ID with the verbatim span. Never
+overwrite existing evidence or count a partial prefix as support for the whole claim.
 '''
     common = COMMON_START + OUTPUT_GUIDANCE if is_supplement else COMMON
     instruction = SUPPLEMENT_ROLE + '\n' + CANDIDATE_DIRECTION if is_supplement else ROLES[role]
