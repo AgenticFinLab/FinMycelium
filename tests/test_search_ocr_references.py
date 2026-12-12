@@ -108,6 +108,8 @@ def test_offsets_and_paragraph_boundaries(new_blocks, expected):
 
 @pytest.mark.parametrize('new_blocks', [
     [dict(page=1, text='Marks will not donate.')],
+    [dict(page=1, text='It is false that Marks will donate.')],
+    [dict(page=1, text='It is false that '), dict(page=1, text='Marks will donate.')],
     [dict(page=1, text='Marks will donate.'), dict(page=1, text='Marks will donate.')],
     [dict(page=2, text='Marks will donate.')],
     [dict(page=1, text='Marks will '), dict(page=1, text='donate.')],
@@ -129,6 +131,39 @@ def test_changed_ambiguous_cross_page_or_split_reference_requires_review(tmp_pat
     accepted, omitted = retained_passages(state, {sid: new['version']})
     assert not accepted and omitted[0]['reason'] == REVIEW_REASON
     assert not any(x['version'] == new['version'] for x in state.data['sources'][sid]['read_ranges'])
+
+
+@pytest.mark.parametrize('before, after', [
+    (['Approved.', 'Approved.'], ['Approved.']),
+    (['Not ', 'Approved.'], ['Approved.']),
+    (['Approved'], ['Approved only if funded.']),
+    (['资助通过。'], ['未予资助通过。']),
+])
+def test_changed_page_requires_unique_and_unqualified_original_on_both_sides(tmp_path, before, after):
+    state, _, sid, old, new = versions(tmp_path, [dict(page=1, text=t) for t in before],
+                                      [dict(page=1, text=t) for t in after])
+    refs = [ref(sid, old, i) for i, text in enumerate(before) if text != 'Not ']
+    for r in refs:
+        inspect(state, r)
+    state.data['fact_checks'] = [dict(question='Decision?', status='supported', source_ids=[sid],
+                                      detail='Approved.', evidence=refs)]
+    migrate(state, sid, old, new)
+    receipt = state.data['ocr_reference_migrations'][0]
+    assert not receipt['mappings'] and len(receipt['unresolved']) == len(refs)
+    assert state.data['fact_checks'][0]['citation_status'] == 'needs_review'
+    assert state.data['fact_checks'][0]['evidence'] == refs
+
+
+def test_two_facts_can_still_share_one_unambiguous_original(tmp_path):
+    state, _, sid, old, new = versions(tmp_path, [dict(page=1, text='Ada signed.')],
+                                      [dict(page=1, text='Terms. Ada signed.')])
+    r = ref(sid, old)
+    inspect(state, r)
+    state.data['fact_checks'] = [dict(question=q, status='supported', evidence=[r])
+                                 for q in ('Who?', 'What?')]
+    migrate(state, sid, old, new)
+    assert len(state.data['ocr_reference_migrations'][0]['mappings']) == 1
+    assert all(c['evidence'] == [ref(sid, new, start=7)] for c in state.data['fact_checks'])
 
 
 def test_changed_raw_pdf_is_never_migrated(tmp_path):

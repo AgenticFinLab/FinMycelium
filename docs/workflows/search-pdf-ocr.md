@@ -70,10 +70,11 @@ Additional text becomes a new immutable parse with `raw_sha256` and
 `parent_version`. Old raw files, parsed versions, historical read coverage and
 frozen handoffs remain intact. Live references to unchanged text are synchronized
 at the version transition. This requires the same raw PDF and exact text on the
-same page: either unchanged page text supplies positional context, or the entire
-old paragraph occurs uniquely within a new paragraph. Global paragraph indices
-and offsets may change. Changed text, ambiguous matches and spans crossing new
-paragraph boundaries require rechecking; fuzzy text similarity is never enough.
+same page. Unchanged page text supplies positional context, including for
+repeated words. On a changed page the entire old paragraph must be unique in
+both versions and retain sentence boundaries, even across adjacent OCR blocks.
+A new negation, a lost duplicate or a citation split between blocks requires
+review. Multiple facts may still cite the same original location.
 
 The transition carries selections, fact citations, presentation decisions and
 gain classifications together. It preserves gain identities and all budget/stop

@@ -5,6 +5,21 @@ FIELDS = ('source_id', 'version', 'block', 'start', 'end')
 REVIEW_REASON = 'OCR version changed; original reference needs rechecking'
 
 
+def _paragraph_offset(page, paragraph):
+    """Locate a unique, self-contained paragraph on a changed page."""
+    start = page.find(paragraph)
+    if start < 0 or page.find(paragraph.strip()) != page.rfind(paragraph.strip()):
+        return None
+    # Inspect across OCR block boundaries. A new prefix such as "Not " in
+    # another block changes the meaning even if every cited byte survives.
+    before = page[:start].rstrip()
+    after = page[start + len(paragraph):].lstrip()
+    stops = '.!?。！？'
+    if (before and before[-1] not in stops) or (after and paragraph.rstrip()[-1] not in stops):
+        return None
+    return start
+
+
 class ReferenceMap:
     def __init__(self, sid, old, new):
         self.sid, self.old, self.new = sid, old, new
@@ -34,28 +49,23 @@ class ReferenceMap:
         # Identical page text supplies positional context even for repeated words
         # and changed paragraph boundaries. A span crossing new blocks is left
         # for review rather than silently dropping part of its original text.
-        candidates = []
-        if ''.join(t for _, t in old_page) == ''.join(t for _, t in new_page):
+        previous = ''.join(t for _, t in old_page)
+        current = ''.join(t for _, t in new_page)
+        if previous == current:
             offset = sum(len(t) for i, t in old_page if i < b)
-            cursor = 0
-            for i, t in new_page:
-                if cursor <= offset + a < offset + z <= cursor + len(t):
-                    candidates.append((i, offset + a - cursor, offset + z - cursor))
-                cursor += len(t)
         else:
-            # Require the entire original paragraph, not a short quote which
-            # could now have different qualifiers. Never match across PDF pages.
-            for i, t in new_page:
-                start = t.find(text)
-                while start >= 0:
-                    candidates.append((i, start + a, start + z))
-                    start = t.find(text, start + 1)
-        if len(candidates) != 1:
-            return None
-        i, left, right = candidates[0]
-        if self.new['blocks'][i]['text'][left:right] != text[a:z]:
-            return None
-        return dict(source_id=self.sid, version=self.new['version'], block=i, start=left, end=right)
+            # An old duplicate disappearing must not collapse two references
+            # onto one remaining occurrence. Multiple facts may share one ref.
+            offset = _paragraph_offset(current, text)
+            if offset is None or _paragraph_offset(previous, text) is None:
+                return None
+        cursor = 0
+        for i, t in new_page:
+            left, right = offset + a - cursor, offset + z - cursor
+            if 0 <= left < right <= len(t) and t[left:right] == text[a:z]:
+                return dict(source_id=self.sid, version=self.new['version'], block=i, start=left, end=right)
+            cursor += len(t)
+        return None
 
 
 def migrate(state, sid, old, new):
