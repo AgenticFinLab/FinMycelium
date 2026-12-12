@@ -19,6 +19,27 @@ BUDGET_FIELDS = (
 )
 
 
+def runtime_timeouts(data):
+    config = data['config']
+    if data.get('timeout_policy') != 'separate_v1':
+        return [('timeout', '旧任务共用超时（秒）', config['timeout'])]
+    fields = [(key, label, config[key]) for key, label in BUDGET_FIELDS if key in ('timeout','search_timeout')]
+    policy = config.get('research_direction', {})
+    embed = policy.get('embedding', {})
+    if policy.get('enabled') and embed.get('enabled') and embed.get('provider') == 'ark':
+        fields.append(('embedding_timeout', '向量请求超时（秒）', embed.get('timeout', config['timeout'])))
+    return fields
+
+
+def with_timeout_values(config, values):
+    result = dict(values)
+    if 'embedding_timeout' in result:
+        direction = config['research_direction']
+        result['research_direction'] = {
+            **direction, 'embedding': {**direction['embedding'], 'timeout': result.pop('embedding_timeout')}}
+    return result
+
+
 def _workspace_preferences(path):
     path = Path(path)
     if not path.is_file():
@@ -29,7 +50,9 @@ def _workspace_preferences(path):
     # Older Settings forms wrote a full dataclass, including hidden library
     # defaults which the user could not edit. Partial profiles are explicit.
     library = asdict(SearchConfig())
-    if library.keys() <= saved.keys():
+    # 888b8f8 introduced search_timeout. A full pre-split form still has the
+    # hidden dataclass fields. Profiles saved as explicit overrides lack them.
+    if library.keys() - {'search_timeout', 'provider_backoff'} <= saved.keys():
         for key in ('research_direction', 'adaptive_reading', 'memory_mode'):
             if saved[key] == library[key]:
                 saved.pop(key)
@@ -52,20 +75,22 @@ def with_embedding(direction, enabled, provider=None):
     return {**direction, 'embedding': embedding}
 
 
-def save_preferences(path, values, *, embedding_enabled=None, embedding_provider=None):
+def save_preferences(path, values, *, embedding_enabled=None, embedding_provider=None, embedding_timeout=None):
     preferences = {**_workspace_preferences(path), **values}
     preferences.pop('allow_network', None)
     preferences.pop('baidu_rewrite', None)
     if embedding_enabled is not None:
         preferences['research_direction'] = with_embedding(preferences.get('research_direction', {}),
                                                           embedding_enabled, embedding_provider)
+    if embedding_timeout is not None:
+        preferences.setdefault('research_direction', {}).setdefault('embedding', {})['timeout'] = embedding_timeout
     SearchConfig.from_profile(**preferences, allow_network=False)
     write_json(Path(path), preferences)
 
 
 def clear_search_controls(session):
     # Research scopes/drafts, historic tasks and network consent are not rewritten.
-    names = {'providers','count','model','tokens'} | {field for field,_ in BUDGET_FIELDS}
+    names = {'providers','count','model','tokens','provider_backoff','embedding-timeout','embedding-provider'} | {field for field,_ in BUDGET_FIELDS}
     for key in list(session):
         if key in {'ui-search-'+name for name in names} or key.startswith(('ui-search-model-', 'ui-search-count-')):
             session.pop(key, None)

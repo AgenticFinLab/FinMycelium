@@ -125,6 +125,33 @@ def normalize(provider, response):
     return results
 
 
+def _provider_health(state, provider, result):
+    health = state.data.setdefault('provider_health', {}).setdefault(provider, {})
+    health['attempts'] = health.get('attempts', 0) + 1
+    transient = result.get('error_type') in {
+        'ProxyError', 'ConnectionError', 'ConnectTimeout', 'ReadTimeout', 'Timeout'}
+    health['consecutive'] = health.get('consecutive', 0) + 1 if transient else 0
+    health['last_status'] = result['status']
+    health['probe_due'] = False
+    if result['status'] == 'failed':
+        health['failures'] = health.get('failures', 0) + 1
+        health['last_error'] = result['error_type']
+    health['retry_at'] = time.time() + 60 if health['consecutive'] >= 3 else 0
+
+
+def _defer_provider(state, provider, found):
+    # Never use an empty alternative as a substitute. Cache hits run first.
+    record = state.data.get('provider_health', {}).get(provider)
+    if (not state.config.provider_backoff or not found or not record or record.get('probe_due')
+            or not 0 < record.get('retry_at',0) - time.time() <= 60):
+        return False
+    record['probe_due'] = True
+    record['deferred'] = record.get('deferred',0) + 1
+    state.trace(dict(action='provider_deferred', provider=provider, reason='transport_backoff'))
+    state.save()
+    return True
+
+
 class SearchTools:
     def __init__(self, state, *, transport=None, fetcher=None):
         self.state = state
@@ -168,6 +195,10 @@ class SearchTools:
                 outcomes.append(dict(provider=provider, query=queries[provider], status='cached'))
                 found.extend(cached)
                 continue
+            if _defer_provider(self.state, provider, found):
+                outcomes.append(dict(provider=provider, query=queries[provider], status='deferred',
+                                     hint='Temporary connection failures. Next uncached request will probe this provider.'))
+                continue
             try:
                 self.state.consume('search')
             except LimitReached:
@@ -198,6 +229,7 @@ class SearchTools:
                 outcomes.append(dict(provider=provider,query=queries[provider],status='failed',error_type=type(exc).__name__))
                 configuration_error = (exc if isinstance(exc, SearchConfigurationError)
                                        else api_configuration_error(exc, provider + ' search API'))
+            _provider_health(self.state, provider, outcomes[-1])
             self.state.trace(dict(action='provider_result',**outcomes[-1],
                                   result_count=len(ids) if outcomes[-1]['status'] in {'success','no_results'} else None,
                                   duration_seconds=round(time.monotonic()-started,3)))
@@ -300,6 +332,17 @@ class SearchTools:
                 'use an unread location, another source or a targeted search, or finish with gaps. '
                 'Changing keywords on a fully read saved body does not acquire missing article parts.')
         self.state.data['sources'][source]['last_read'] = result['progress']
+        # Observe rereading without suppressing new questions or valid verification passes.
+        stats = self.state.data.setdefault('reading_totals', {})
+        if result.get('reading', {}).get('replay_suppressed'):
+            category = 'suppressed'
+        elif not result.get('spans'):
+            category = 'empty'
+        elif not new_chars:
+            category = 'verification'
+        else:
+            category = 'new_text'
+        stats[category] = stats.get(category,0) + 1
         if guarded:
             record_query_read(self.state, source, query, result, question=question)
         self.state.save()

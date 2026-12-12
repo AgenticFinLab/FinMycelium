@@ -12,6 +12,7 @@ exclude_domains: []
 publication_start: null
 publication_end: null
 baidu_rewrite: false
+provider_backoff: false  # Opt in to skipping at most one query after repeated transport failures.
 allow_network: false
 lm_name: ark/deepseek-v4-1-flash-261017  # Uses ARK_API_KEY.
 generation_config:
