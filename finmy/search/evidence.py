@@ -1,4 +1,6 @@
 """Located selection advice from the Search Agent, separate from source evidence."""
+from bisect import bisect_left
+from functools import lru_cache
 import re
 from .reading import unread_ranges
 from .sources import SourceStore
@@ -61,17 +63,23 @@ def source_pool(state, proposed, exclusions=None):
     return retained, review
 
 
+_ABBREVIATION = re.compile(r'\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|Inc|Ltd|Co|Corp|No|vs|e\.g|i\.e|[A-Z])\.\Z', re.I)
+
+
 def closed_sentences(text):
     """Yield original offsets for complete prose sentences."""
     left = 0
+    last_content_end = len(text.rstrip())
     for match in re.finditer(r'''\n[ \t]*\n|(?:[。！？]+|[.!?]+(?=["'”’»）)\]」』]*(?:\s|$)))["'”’»）)\]」』]*''', text):
         if match.group().isspace():
             left = match.end()
             continue
         # Decimal points are excluded above. Titles/initials are not sentence ends.
-        if (text[match.start()] == '.' and text[match.end():].strip()
-                and re.search(r'\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|Inc|Ltd|Co|Corp|No|vs|e\.g|i\.e|(?:[A-Z]\.)*[A-Z])\.$',
-                              text[:match.start()+1], re.I)):
+        # The final initial in a dotted name has its own word boundary.
+        # Each alternative (including its period) is at most five characters.
+        dot_end = match.start() + 1
+        if (text[match.start()] == '.' and match.end() < last_content_end
+                and _ABBREVIATION.search(text, max(0, dot_end - 5), dot_end)):
             continue
         right = match.end()
         yield left, right
@@ -80,16 +88,27 @@ def closed_sentences(text):
             left += 1
 
 
+@lru_cache(maxsize=8)
+def _sentence_offsets(text):
+    return tuple(closed_sentences(text))
+
+
 def sentence_bounds(block, start, end):
     """Expand clipped prose to closed sentences; keep tables and unfinished tails."""
     text = block['text']
     if (start == 0 and end == len(text)) or block.get('table') or block.get('cells') or '|' in text:
         return start, end
-    for left, right in closed_sentences(text):
-        if left < start < right and text[left:start].strip():
-            start = left
-        if left < end < right:
-            end = right
+    # Do not retain unusually large filings in the process-wide LRU.
+    offsets = _sentence_offsets(text) if len(text) <= 512_000 else tuple(closed_sentences(text))
+    for pos in (start, end):
+        index = bisect_left(offsets, (pos,)) - 1
+        if index >= 0:
+            left, right = offsets[index]
+            if left < pos < right:
+                if pos == start and text[left:start].strip():
+                    start = left
+                if pos == end:
+                    end = right
     return start, end
 
 
