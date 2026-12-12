@@ -128,6 +128,7 @@ Builder tasks use confirmed inputs and a separate build-only worker.
 
 - [Data Preparation Guide](docs/instruction.md) - PDF processing, keyword search, and data import
 - [Person-EPG documentation](docs/person-epg/README.md) - Research, search, build, visualization and review of a person event. [Workbench build guide](docs/person-epg/builder/usage.md)
+  - [Supervisor commands](docs/person-epg/workflow/supervisor-execution.md) · [Person-level acceptance checks](docs/person-epg/workflow/6-person-closeout.md)
 - [Event Workbench](docs/workflows/event-workbench.md) - Local workspace and review workflow
 - [Event Master](docs/workflows/event-master.md) - Fields, scope and table import rules
 - [Search Workflow](docs/workflows/search-enhancement.md) - Source acquisition and Builder handoff

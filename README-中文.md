@@ -123,6 +123,7 @@ python -m finmy.workbench --port 8537
 
 - [数据准备指南](docs/instruction.md) - PDF 处理、关键词检索与数据导入
 - [Person-EPG 人物事件文档](docs/person-epg/README.md)　从研究计划到检索、构建、绘图和审核收录。[工作台构建操作](docs/person-epg/builder/usage.md)
+  - [主管直接执行](docs/person-epg/workflow/supervisor-execution.md) · [人物级验收](docs/person-epg/workflow/6-person-closeout.md)
 - [事件工作台](docs/workflows/event-workbench.md) - 本地工作区与审核流程
 - [事件主表规范](docs/workflows/event-master.md) - 字段、范围与表格导入规则
 - [检索工作流](docs/workflows/search-enhancement.md) - 来源获取与构建输入交接

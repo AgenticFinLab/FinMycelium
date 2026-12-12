@@ -4,6 +4,8 @@
 
 ## 首次启动
 
+主管在同一环境可用[原生执行手册](docs/person-epg/workflow/supervisor-execution.md)处理本机任务，无需启动界面。只读[人物验收](docs/person-epg/workflow/6-person-closeout.md)无需外部服务密钥。同步数据集 main 只更新本机数据集，升级 FinMycelium 代码前要为未完成的检查点保留原代码版本。
+
 ### 1. 准备工具
 
 - **Linux（含 Windows WSL2）**　在 Linux 终端安装 Python 3.12、`venv`、Git 和 GitHub CLI（`gh`）。例如在 Ubuntu 24.04 上可运行 `sudo apt update` 和 `sudo apt install python3.12 python3.12-venv git gh`。使用 WSL2 时，后续命令都在同一个 Linux 终端执行。
