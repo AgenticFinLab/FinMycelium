@@ -14,7 +14,8 @@ BUDGET_FIELDS = (
     ('max_read_chars','单次正文字符上限'),
     ('max_builder_material_chars','交付材料字符总上限'),
     ('max_model_context_chars','模型上下文字符上限'),
-    ('timeout','单次请求超时（秒）'),
+    ('timeout','来源抓取超时（秒）'),
+    ('search_timeout','搜索渠道超时（秒）'),
 )
 
 

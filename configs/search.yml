@@ -36,7 +36,7 @@ research_direction:
   context_reset: reflexion  # "off" | reset | reflexion; one reorientation per low-gain episode
   embedding:
     enabled: true
-    timeout: 10  # Wall-clock deadline per embedding attempt; retries are unchanged.
+    timeout: 10  # Embedding client timeout per attempt. Retries have their own timeouts.
     provider: ark  # Set provider to local_qwen for local weights, or enabled to false.
     model: doubao-embedding-vision-251215
     dimensions: 2048

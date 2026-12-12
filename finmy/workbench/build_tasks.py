@@ -140,9 +140,18 @@ class BuildController:
         self._save_prepared(task_id, event_id, body, adoptions)
         return task_id
 
-    def create_person(self, search_controller, search_task_id, config=None, *, confirmed=False, artifact_root=None):
+    def create_person(self, search_controller, search_task_id, config=None, *, confirmed=False, artifact_root=None,
+                      expected_revision=None, expected_material=None, confirmation_note=None):
         from finmy.person_epg.input import freeze_search_input
         bundle, provenance = freeze_search_input(search_controller, search_task_id, confirmed=confirmed)
+        if expected_revision is not None and expected_revision != provenance['handoff_revision']:
+            raise ValueError('交接版本已变化，请重新检查材料')
+        if expected_material is not None and expected_material != digest(dict(input=bundle, provenance=provenance)):
+            raise ValueError('交接材料或来源已变化，请重新检查材料')
+        if confirmation_note is not None:
+            if not confirmation_note.strip():
+                raise ValueError('请记录本次核对的核心原文和次要缺口')
+            provenance['supervisor_confirmation'] = confirmation_note.strip()
         with task_lock(search_controller.root, search_task_id):
             current = search_controller.inspect(search_task_id)
             if current.get('build_disposition') == 'excluded':
@@ -153,7 +162,8 @@ class BuildController:
             raise ValueError('检索交接已变化，请重新确认构建输入')
         return self._save_person(bundle, provenance, config, artifact_root, [adopted])
 
-    def create_person_from_collection(self, catalog, config=None, *, expected_manifest, confirmed=False):
+    def create_person_from_collection(self, catalog, config=None, *, expected_manifest, confirmed=False,
+                                      supervisor_confirmation=None, supervisor_scope=None):
         """Start from the reviewed catalog input even on a checkout with no search runtime."""
         from finmy.dataset import catalog_event_directory
         from finmy.search.summary import directory_lock
@@ -179,6 +189,12 @@ class BuildController:
             handoff = handoffs[0]
             provenance = {key: handoff[key] for key in ('search_task_id', 'handoff_revision', 'search_input_sha256')}
             provenance['catalog'] = {**manifest['catalog'], 'root': str(Path(owner).resolve())}
+            if supervisor_confirmation is not None:
+                event = bundle['user_query']['extras']['person_event']
+                expected = dict(period=catalog['period'], include=catalog['scope_include'], exclude=catalog['scope_exclude'])
+                if event['scope'] != expected or not supervisor_scope or not supervisor_confirmation.strip():
+                    raise ValueError('收录的检索范围与本次确认不一致')
+                provenance.update(supervisor_scope=supervisor_scope, supervisor_confirmation=supervisor_confirmation.strip())
             provenance['collected_input'] = dict(directory=str(collection['directory'].relative_to(owner)),
                 manifest_sha256=collection['sha256'], receipt_id=manifest.get('collection_id') or manifest['build_task_id'])
             return self._save_person(bundle, provenance, config, None, [])
@@ -480,11 +496,18 @@ class BuildController:
             self.save(task_id, row['status'], body)
             return body['run_state']['visualization']
 
-    def run(self, task_id, executor=None):
+    def run(self, task_id, executor=None, *, direct=False, allow_network=False):
+        """Execute in this process. Direct supervisors claim ready rows under the same worker lock."""
+        if direct and not allow_network and executor is None:
+            raise ValueError('主管直接构建需要显式允许模型调用')
         task_path(self.root, task_id).mkdir(parents=True, exist_ok=True)
-        with worker_lock(self.root, task_id):
+        with worker_lock(self.root, task_id, blocking=not direct):
             row = self.inspect(task_id)
-            if row["status"] != "queued":
+            if direct:
+                if row['status'] != 'ready' or row['body'].get('kind') != 'person_event':
+                    raise ValueError('只能直接执行已冻结且等待启动的人物任务')
+                row['body'].update(start_requested=now(), execution_entry='supervisor')
+            elif row["status"] != "queued":
                 return
             body = row["body"]
             directory = Path(body.get('artifact_directory') or task_path(self.root, task_id))

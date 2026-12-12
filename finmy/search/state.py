@@ -207,6 +207,7 @@ class SearchState:
                 raise ValueError('key_words must be a list of strings')
             self.config = SearchConfig.for_new_task(task, config, mode)
             self.data = dict(task=task, config=asdict(self.config), mode=mode, created_at=now(),
+                             timeout_policy='separate_v1',
                              input_sha256=digest(task), code_sha256=digest({p.name:digest(p.read_bytes()) for p in Path(__file__).parent.glob('*.py')}),
                              status='ready', usage={'search': 0, 'model': 0},
                              read_sources=[], sources={}, cache={}, feedback=None)

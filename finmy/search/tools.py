@@ -2,7 +2,7 @@
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from urllib.parse import urlsplit
 from .sources import SourceStore
 from .errors import SearchConfigurationError, api_configuration_error
@@ -89,7 +89,7 @@ def http_transport(provider, payload, config):
         raise SearchConfigurationError('Set ' + key_name + ' before retrying this task.')
     headers = {'Content-Type': 'application/json'}
     headers['x-api-key' if provider == 'exa' else 'Authorization'] = key if provider == 'exa' else 'Bearer ' + key
-    response = requests.post(url, json=payload, headers=headers, timeout=config.timeout)
+    response = requests.post(url, json=payload, headers=headers, timeout=config.search_timeout)
     response.raise_for_status()
     return response.json()
 
@@ -133,6 +133,10 @@ class SearchTools:
 
     def search(self, query, *, provider_queries=None):
         config = self.state.config
+        # Historical runs used the fetch timeout for all providers even if a
+        # different value appeared in their profile. Keep their snapshot intact.
+        if not self.state.data.get('timeout_policy'):
+            config = replace(config, search_timeout=config.timeout)
         if not isinstance(query, str) or not query.strip():
             raise ValueError('Query must be nonempty')
         if provider_queries is None:

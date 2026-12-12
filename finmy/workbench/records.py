@@ -43,7 +43,7 @@ member branch, merge after the owner confirms the event list, then collect autho
 
 SEARCH_KEYS = ('providers', 'max_results', 'max_search_requests', 'max_read_sources',
                'max_model_calls', 'max_read_chars', 'max_builder_material_chars',
-               'max_model_context_chars', 'timeout', 'max_download_bytes',
+               'max_model_context_chars', 'timeout', 'search_timeout', 'max_download_bytes',
                'publication_start', 'publication_end', 'include_domains',
                'exclude_domains', 'baidu_rewrite', 'lm_name', 'allow_network', 'memory_mode')
 CATALOG_KEYS = ('kind', 'person_id', 'person_name', 'storyline_id', 'storyline_name',
@@ -89,7 +89,7 @@ def search_config(config):
     embedding = config['research_direction'].get('embedding') if 'research_direction' in result else None
     if isinstance(embedding, dict):
         # The local model path belongs only in the runtime snapshot.
-        fields = ('model', 'dimensions') if embedding.get('provider') == 'ark' else ('device', 'dtype', 'batch_size', 'max_length')
+        fields = ('model', 'dimensions', 'timeout') if embedding.get('provider') == 'ark' else ('device', 'dtype', 'batch_size', 'max_length')
         result['research_direction']['embedding'] = pick(embedding, (
             'enabled', 'provider', 'memory', 'novelty', 'directions', 'comparison_threshold', 'on_error', *fields))
     return result
@@ -406,6 +406,7 @@ def export_search(search_root, task_id):
                   'scope_sha256': task.get('scope_hash'),
                   'seed_urls': [u for u in map(public_url, task.get('seed_urls', [])) if u],
                   'scope_confirmation': task.get('scope_confirmation'),
+                  'timeout_policy': data.get('timeout_policy', 'shared_legacy'),
                   'input_sha256': data.get('input_sha256'), 'code_sha256': data.get('code_sha256'),
                   'configuration': search_config(config),
                   'configuration_history': [

@@ -140,7 +140,7 @@ class SearchController:
             self._save_summary(task_id)
             return payload
 
-    def start(self, task_id, steps=None):
+    def start(self, task_id, steps=None, *, foreground=False):
         with self.guard:
             if self.active(task_id): raise ValueError('This task is already running')
             state=self.inspect(task_id)
@@ -168,16 +168,23 @@ class SearchController:
                 if self.env_file:
                     from finmy.local_environment import load_search_environment
                     load_search_environment(self.env_file)
+            if foreground:
+                self._worker(task_id, steps, foreground=True)
+                return
             (task_path(self.root,task_id)/'pause_requested').unlink(missing_ok=True)
             thread=threading.Thread(target=self._worker,args=(task_id,steps),daemon=True)
             self.threads[task_id]=thread
             thread.start()
 
-    def _worker(self, task_id, steps):
+    def _worker(self, task_id, steps, *, foreground=False):
         from .pipeline import _run_search
         try:
             with task_lock(self.root,task_id):
                 state=SearchState(self.root,task_id)
+                if foreground:
+                    if state.data['status'] in {'finished', 'insufficient'} or state.data.get('build_disposition') == 'excluded':
+                        raise ValueError('任务已结束或退出构建，请检查最新记录')
+                    (task_path(self.root,task_id)/'pause_requested').unlink(missing_ok=True)
                 try:
                     if state.data.get('mode','agent')=='simple':
                         self._simple(state)
@@ -199,6 +206,8 @@ class SearchController:
                     self._sync_records(task_id)
         except ValueError:
             # Another process owns this task; do not overwrite its state.
+            if foreground:
+                raise
             return
 
     def _save_summary(self, task_id):

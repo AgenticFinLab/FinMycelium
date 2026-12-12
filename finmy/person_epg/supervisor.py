@@ -1,0 +1,282 @@
+"""Run one scoped Person Event in the foreground, using the team's native task records."""
+import argparse
+from dataclasses import asdict
+import json
+from pathlib import Path
+
+from finmy.dataset import DatasetCatalog, dataset_root, output_directory, save_dataset_root, search_task
+from finmy.local_environment import load_search_environment
+from finmy.search.control import SearchController, task_lock
+from finmy.search.state import SearchConfig
+from finmy.workbench.build_tasks import BuildController, ROOT
+from finmy.workbench.catalog_actions import search_collection
+from finmy.workbench.domain import digest
+from finmy.workbench.records import search_config
+from finmy.workbench.review_intake import member_binding
+from finmy.workbench.search_bridge import create_catalog_search
+from finmy.workbench.search_defaults import load_defaults
+from finmy.workbench.store import Store
+from finmy.workbench.task_cost import build_cost
+from .event.runtime import kimi_workbench_config
+from .input import freeze_search_input
+from .progress import inspect_progress
+
+
+def scope_for(selection):
+    return dict(period=selection['period'], include=selection['scope_include'], exclude=selection['scope_exclude'])
+
+
+def identity(catalog):
+    return tuple(catalog[k] for k in ('root', 'kind', 'person_id', 'storyline_id', 'event_id', 'event_dir'))
+
+
+def scope_digest(selection):
+    task = search_task(selection, **scope_for(selection))
+    task.pop('catalog')
+    return digest(dict(identity=identity(selection), task=task))
+
+
+def search_summary(tid, data):
+    return dict(search_id=tid, event=data['task']['catalog']['event_id'], status=data['status'],
+                reason=data.get('stop_reason'), usage=data.get('usage'), revision=data.get('handoff_revision'))
+
+
+class Supervisor:
+    def __init__(self, dataset, person, event, *, env_file=None):
+        self.catalog = DatasetCatalog(dataset)
+        self.selection = self.catalog.select(event, person)
+        self.root = self.catalog.root
+        self.workspace = output_directory(self.root, 'workbench')
+        if self.workspace != self.root / 'output/workbench':
+            raise ValueError('主管工作区不能重定向')
+        self.env_file = env_file or ROOT / '.env'
+        self.searches = SearchController(self.workspace/'search', env_file=self.env_file)
+
+    def plan(self):
+        s = self.selection
+        profile = load_defaults(self.searches.root / 'profile.json')
+        prior = search_collection(s)
+        collected = None
+        if prior and 'builder-input.json' in prior['files']:
+            collected = dict(manifest_sha256=prior['sha256'],
+                             path=str(prior['directory']/'builder-input.json'),
+                             scope=prior['manifest'].get('research_scope'))
+        return dict(person=s['person_id'], person_name=s['person_name'], storyline=s['storyline_id'],
+                    event=s['event_id'], name=s['event_name'], owner=s['event_row'].get('owner'),
+                    status=s['event_row'].get('status'), scope=scope_for(s), scope_sha256=scope_digest(s),
+                    search=search_config(profile), build=asdict(kimi_workbench_config()), collected=collected)
+
+    def _builds(self, *, create=False):
+        configured = dataset_root(self.workspace)
+        if configured and Path(configured).resolve() != self.root:
+            raise ValueError('已有工作区指向不同数据集')
+        if not create and not (self.workspace/'workbench.sqlite3').is_file():
+            raise ValueError('本机还没有构建记录')
+        store = Store(self.workspace)
+        if not configured:
+            save_dataset_root(self.workspace, self.root)
+        return BuildController(store)
+
+    def _active_event(self):
+        s = self.selection
+        live = self.catalog.select(s['event_id'], s['person_id'])
+        if live['event_row'].get('status') == 'accepted':
+            raise ValueError('该事件已有正式收录，保留现有结果')
+        if scope_digest(s) != scope_digest(live):
+            raise ValueError('目录范围已变化，请重新预览')
+
+    def _search(self, tid):
+        data = self.searches.inspect(tid)
+        task = data['task']
+        if (identity(task['catalog']) != identity(self.selection)
+                or scope_digest(task['catalog']) != scope_digest(self.selection)
+                or task['research_scope'] != scope_for(self.selection)):
+            raise ValueError('检索任务与所选事件或当前范围不一致')
+        return data
+
+    def prepare_search(self, expected):
+        self._active_event()
+        if scope_digest(self.selection) != expected:
+            raise ValueError('请按 plan 返回的研究范围指纹确认')
+        with task_lock(self.workspace/'supervisor', digest(identity(self.selection))):
+            for tid in self.searches.tasks():
+                p = self.searches.root / tid / 'runs/initial/run.json'
+                data = json.loads(p.read_bytes())
+                catalog = data['task'].get('catalog') or {}
+                if (catalog.get('kind') == 'person_event' and catalog.get('person_id') == self.selection['person_id']
+                        and catalog.get('event_id') == self.selection['event_id']
+                        and data.get('build_disposition') != 'excluded'):
+                    raise ValueError('已有检索任务，先核对原任务 ' + tid)
+            profile = load_defaults(self.searches.root/'profile.json')
+            tid = create_catalog_search(None, self.searches, self.selection, SearchConfig(**profile), 'agent',
+                                        **scope_for(self.selection), confirmed=True, supervisor=True)
+        return search_summary(tid, self._search(tid))
+
+    def search(self, tid, *, allow_network=False):
+        self._active_event()
+        if not allow_network:
+            raise ValueError('运行或续跑检索需要 --allow-network')
+        current = self._search(tid)
+        if current['status'] in ('finished','insufficient') or current.get('build_disposition') == 'excluded':
+            raise ValueError('检索已结束或退出构建，请先检查已有材料')
+        if not current['config']['allow_network']:
+            self.searches.configure(tid, dict(allow_network=True))
+        self.searches.start(tid, foreground=True)
+        return search_summary(tid, self._search(tid))
+
+    def materials(self, tid):
+        data = self._search(tid)
+        selection = data.get('selection') or {}
+        raw = data.get('builder_input') or {}
+        samples = raw.get('samples', [])
+        info = dict(search_summary(tid, data), samples=len(samples), characters=sum(len(s['content']) for s in samples),
+                    coverage=selection.get('scope_coverage'), gaps=selection.get('gaps', []), ready=False)
+        if data['status'] not in {'finished','insufficient','limit','failed'} or not samples:
+            return info
+        try:
+            bundle, provenance = freeze_search_input(self.searches, tid, confirmed=True)
+        except ValueError as exc:
+            info['blocker'] = str(exc)
+            return info
+        info.update(ready=True, material_sha256=digest(dict(input=bundle, provenance=provenance)),
+                    input_path=str(self.searches.root/tid/'runs/initial/handoffs'/provenance['handoff_revision']/'builder_input.json'))
+        return info
+
+    def _new_build(self):
+        builds = self._builds(create=True)
+        prior = [r for r in builds.tasks(self.selection['event_id'])
+                 if r['body'].get('kind') == 'person_event' and r['body'].get('disposition') != 'discarded'
+                 and r['status'] != 'cancelled']
+        if prior:
+            raise ValueError('已有构建，请先检查原任务 ' + prior[0]['id'])
+        return builds
+
+    def use_collected(self, manifest, note):
+        self._active_event()
+        if not note.strip() or not manifest:
+            raise ValueError('需要核对初始交接并记录确认说明')
+        with task_lock(self.workspace/'supervisor', digest(identity(self.selection))):
+            builds = self._new_build()
+            bid = builds.create_person_from_collection(
+                self.selection, asdict(kimi_workbench_config()), expected_manifest=manifest, confirmed=True,
+                supervisor_confirmation=note, supervisor_scope=scope_digest(self.selection))
+        return self.status(builds, bid)
+
+    def freeze(self, tid, revision, material, note):
+        self._active_event()
+        if not note.strip() or not revision or not material:
+            raise ValueError('冻结需要已核对的版本、材料指纹和说明')
+        self._search(tid)
+        with task_lock(self.workspace/'supervisor', digest(identity(self.selection))):
+            builds = self._new_build()
+            bid = builds.create_person(self.searches, tid, asdict(kimi_workbench_config()), confirmed=True,
+                expected_revision=revision, expected_material=material, confirmation_note=note)
+        return self.status(builds, bid)
+
+    def _row(self, builds, bid):
+        row = builds.inspect(bid)
+        body = row['body']
+        if (body.get('kind') != 'person_event' or identity(body['catalog']) != identity(self.selection)
+                or row['event_id'] != self.selection['event_id']
+                or Path(body['artifact_directory']).resolve() != self.root/'output/builds'/bid):
+            raise ValueError('构建任务与事件身份或本机产物目录不一致')
+        return row
+
+    def status(self, builds, bid):
+        row = self._row(builds, bid)
+        body = row['body']
+        path = Path(body['artifact_directory'])
+        info = dict(event=row['event_id'], build_id=bid, status=row['status'], directory=str(path),
+                    search_id=body['provenance'].get('search_task_id'), input_hash=body['input_hash'],
+                    config=body['person_config'], error_type=body.get('error_type'))
+        if (path/'state.json').is_file():
+            info['progress'] = inspect_progress(path)
+            info['cost'] = build_cost(self.workspace, row)
+        return info
+
+    def build(self, bid, *, allow_network=False, resume=False, executor=None):
+        self._active_event()
+        if not allow_network and executor is None:
+            raise ValueError('直接构建或续建需要 --allow-network')
+        builds = self._builds()
+        row = self._row(builds, bid)
+        body = row['body']
+        saved = body['provenance'].get('supervisor_scope')
+        if saved is None and 'description' in body['catalog']:
+            saved = scope_digest(body['catalog'])
+        if (saved != scope_digest(self.selection)
+                or body['input']['user_query']['extras']['person_event']['scope'] != scope_for(self.selection)):
+            raise ValueError('目录已变化，先核对冻结范围')
+        if executor is None:
+            load_search_environment(self.env_file)
+        if resume:
+            if row['status'] == 'running':
+                builds.reconcile(bid)
+            builds.prepare_person_resume(bid)
+        builds.run(bid, executor=executor, direct=True, allow_network=allow_network)
+        return self.status(builds, bid)
+
+    def handoff(self, bid):
+        builds = self._builds()
+        row = self._row(builds, bid)
+        if row['body'].get('disposition') == 'discarded':
+            raise ValueError('已舍弃的版本不能交接')
+        binding = member_binding(row)
+        directory = Path(row['body']['artifact_directory'])
+        return dict(event=row['event_id'], build_id=bid, binding=binding, input_directory=str(directory),
+                    confirmation=row['body'].get('provenance', {}).get('supervisor_confirmation'),
+                    inspect=['python', 'skills/review-person-epg/scripts/review_event.py', str(directory)],
+                    template='skills/review-person-epg/references/launch-template.md',
+                    progress=inspect_progress(directory, detail=True))
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--dataset', required=True, type=Path)
+    parser.add_argument('--person', required=True)
+    parser.add_argument('--event', required=True)
+    actions = parser.add_subparsers(dest='action', required=True)
+    actions.add_parser('plan')
+    actions.add_parser('prepare-search').add_argument('--scope-sha256', required=True)
+    collected = actions.add_parser('use-collected')
+    collected.add_argument('--manifest-sha256', required=True)
+    collected.add_argument('--note', required=True)
+    for action in ('search','materials','freeze','build','resume','status','handoff'):
+        sub = actions.add_parser(action)
+        sub.add_argument('task_id')
+        if action in ('search','build','resume'):
+            sub.add_argument('--allow-network', action='store_true', required=True)
+            sub.add_argument('--env-file', type=Path)
+        if action == 'freeze':
+            sub.add_argument('--revision', required=True)
+            sub.add_argument('--material-sha256', required=True)
+            sub.add_argument('--note', required=True)
+    args = parser.parse_args(argv)
+    try:
+        sup = Supervisor(args.dataset, args.person, args.event, env_file=getattr(args,'env_file',None))
+        if args.action == 'plan':
+            result = sup.plan()
+        elif args.action == 'prepare-search':
+            result = sup.prepare_search(args.scope_sha256)
+        elif args.action == 'search':
+            result = sup.search(args.task_id, allow_network=args.allow_network)
+        elif args.action == 'use-collected':
+            result = sup.use_collected(args.manifest_sha256, args.note)
+        elif args.action == 'freeze':
+            result = sup.freeze(args.task_id, args.revision, args.material_sha256, args.note)
+        elif args.action == 'materials':
+            result = sup.materials(args.task_id)
+        elif args.action == 'handoff':
+            result = sup.handoff(args.task_id)
+        elif args.action == 'status':
+            result = sup.status(sup._builds(), args.task_id)
+        else:
+            result = sup.build(args.task_id, allow_network=args.allow_network, resume=args.action=='resume')
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 1 if result.get('status') in ('failed','interrupted','limit') else 0
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        parser.exit(1, f'{exc}\n')
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
