@@ -159,3 +159,14 @@ def test_hybrid_recall_does_not_turn_hits_into_evidence(state):
     result=recall_memory(state,dict(type='fact',query='13,062,594'))
     assert result['records'][0]['record']['question']=='exact shares'
     assert state.data==before
+
+def test_read_selector_feedback_preserves_question_and_unambiguous_fallback(state):
+    action = dict(action='read_source', source='a', question='Which board?', query='appointment',
+                  location={'block':0, 'offset':0})
+    snapshot = deepcopy(action)
+    chosen, feedback = dp.choose(state, action)
+    assert chosen is None and 'Keep the same question' in feedback['hint']
+    assert action == snapshot and state.data['usage']['search'] == 1
+    alternative = dict(action='read_source', source='a', location={'block':0, 'offset':0})
+    chosen, feedback = dp.choose(state, dict(action, fallback_action=alternative))
+    assert feedback is None and chosen == alternative
