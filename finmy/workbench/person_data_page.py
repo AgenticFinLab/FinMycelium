@@ -73,6 +73,7 @@ def _material_section(store, ref, current, searches, scope, *, show_details=True
                 st.download_button(name, data, name, key='person-material-'+name, on_click='ignore')
     if current:
         if 'builder-input.json' in current['files']:
+            st.caption('从已收录材料新建时使用初始 Search 交接。正式图审核期间的补证保存在对应审核包。')
             key = 'collected-' + current['sha256']
             opened = st.session_state.get('person-build-form') == key
             button_label = '收起构建设置' if opened else '用已收录材料创建构建'
@@ -178,7 +179,8 @@ def _show_person(store, catalog, person):
     stories = {r['storyline_id']: r['storyline_name'] for r in rows}
     if st.button('批量送审', icon=':material/outbox:'):
         navigate('任务', **{'ui-task-view': '批量送审', 'batch-person': pid})
-    st.caption(f"{pid} · {len(stories)} 条 storyline · {len(rows)} 个 event")
+    registered = sum(r.get('status') == 'accepted' for r in rows)
+    st.caption(f"{pid} · {len(stories)} 条 storyline · {len(rows)} 个 event · 已登记收录 {registered}/{len(rows)}")
     if person.get('coverage'):
         st.write(person['coverage'])
     with st.container(horizontal=True):
@@ -247,7 +249,7 @@ def _show_person(store, catalog, person):
     material = search_collection(ref) if current['检索材料'] == '已收录' else None
     accepted = graph_collection(ref) if current['事件图'] == '已收录' else None
     if accepted:
-        collected_event_details(material, accepted, material_error=material_error)
+        collected_event_details(material, accepted, material_error=material_error, catalog=ref)
     scope = None
     with st.expander('研究范围与来源线索'):
         try:
