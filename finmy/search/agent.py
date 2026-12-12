@@ -20,7 +20,7 @@ from .progress import NO_PROGRESS_LIMIT, provider_observations, record_progress
 from .working_context import context_sizes, compact_context
 from .memory import project_memory, recall_memory
 from . import research_direction as directions
-from . import decision_policy, research_gain, finalization, reflexion
+from . import classification, decision_policy, research_gain, finalization, reflexion
 from .adaptive_reading import short_completion_candidates
 from .model_transport import call_model, stream_action, streaming_timeout, ModelIdleTimeout
 
@@ -299,9 +299,8 @@ def pending_review_available(state):
     return (research_gain.enabled(state)
         and state.data['usage']['model'] < state.config.max_model_calls - finalization_reserve(state.config)
         and not (state.root / 'pause_requested').exists()
-        and ledger.get('pending_rounds', 0) < research_gain.STALL + research_gain.REVIEW_GRACE
-        and bool(ledger.get('semantic_pending') or ledger.get('unclassified_ranges')
-                 or pending_passages(state) or unpresented_passages(state)))
+        and not research_gain.stalled(state)
+        and bool(ledger.get('semantic_pending')))
 
 
 def source_recovery_steps(state, *, prepare=False):
@@ -352,7 +351,7 @@ def context_for(state, *, finalize=False):
                state.data.get('research_progress', {}).get('consecutive_no_gain', 0) >= NO_PROGRESS_LIMIT)
     substantive_stall = False
     if gain_enabled:
-        substantive_stall = research_gain.stalled(state, pending_passages(state) or unpresented_passages(state))
+        substantive_stall = research_gain.stalled(state)
     finalization_reason = state.data.get('finalization_trigger') or (
         'model_call_budget' if remaining_model <= finalization_reserve(state.config)
         else 'substantive_stall' if substantive_stall
@@ -529,6 +528,10 @@ def context_for(state, *, finalize=False):
     # One excerpt budget across all sources. Reading more sources cannot enlarge it.
     available = min(available,max(3200,state.config.max_read_chars))
     outstanding = pending_passages(state)
+    if gain_enabled:
+        # Revisit kept text in the normal decision. Leave room for first presentation.
+        available -= classification.offer(state, context, model_context,
+                                          available // 2 if outstanding or queued else available)
     if finalizing or state.data.get('finish_gap_review'):
         from .review import saved_gap_evidence
         queries = state.data.get('proposed_gap_notes', []) + [
@@ -664,7 +667,8 @@ def prepare_context(state, tools):
 
 
 
-def execute_action(state, tools, action, *, semantic_review_ids=(), semantic_review_targets=None):
+def execute_action(state, tools, action, *, semantic_review_ids=(), semantic_review_targets=None,
+                   classification_offer=()):
     from .review import record_source_recovery
     if not isinstance(action,dict):
         raise ValueError('Action must be an object')
@@ -679,7 +683,7 @@ def execute_action(state, tools, action, *, semantic_review_ids=(), semantic_rev
     if gain_enabled:
         research_gain.review(state,claims,before, semantic_reviews=semantic_reviews,
                              offered_ids=semantic_review_ids, offered_targets=semantic_review_targets,
-                             pending_material=bool(pending_passages(state) or unpresented_passages(state)))
+                             classification_offer=classification_offer)
         action = finalization.prepare_finish(state,action)
     if state.config.research_direction.get('enabled', False):
         # Evidence is committed before the next tool action. Charge a mark to
@@ -816,7 +820,7 @@ def _execute_action(state, tools, action):
     from .review import finish_review, review_before_finish
     if not state.data.get('finalization_trigger') and pending_review_available(state):
         return dict(kind='pending_evidence_review', operation_deferred=True,
-            hint='Classify unclassified originals and settle offered semantic reviews before finishing. '
+            hint='Settle offered semantic reviews before finishing. '
                  'Pending work has a bounded review allowance; it is not substantive gain.')
     feedback = require_source_leads(state)
     if feedback:
@@ -829,14 +833,6 @@ def _execute_action(state, tools, action):
             hint='Use ordinary search/read_source to complete the remaining source recovery attempts. '
                  'Keep the supplied gap/question; judge returned originals through the existing evidence review.')
     finish_review(state, action)
-    from .topic import POLICY
-    unseen = (unpresented_passages(state)
-              if state.data.get('retrieval_plan', {}).get('policy') == POLICY else [])
-    if unseen:
-        action['gaps'] += [f"Tool-returned original not presented: {r['source_id']} version={r['version']} "
-                           f"block={r['block']} chars={r['start']}:{r['end']}." for r in unseen]
-        if action['reason'] == 'supported':
-            action['reason'] = 'low_gain'
     if 'source_ids' in action:
         retained,review=source_pool(state,action['source_ids'],action.get('source_exclusions'))
         _,complete = prepare_complete_sources(state,retained,gaps=action['gaps'],
@@ -904,6 +900,8 @@ def _run_agent(state, tools, model=None, *, max_steps=None):
         issue = strict_embedding_issue(direction)
         if issue:
             raise SearchConfigurationError(issue)
+    # An older checkpoint may need the optional OCR reference upgrade.
+    synchronize = getattr(getattr(tools, 'sources', None), 'synchronize_ocr_references', None)
     model=model or LmbaseModel(state.config)
     steps=0
     if state.data['status'] == 'failed':
@@ -929,6 +927,12 @@ def _run_agent(state, tools, model=None, *, max_steps=None):
         if pending:
             context = pending['context']
         else:
+            # Once per run, after replaying any paid action, before projection.
+            if synchronize and research_gain.enabled(state):
+                for sid, entry in state.data['sources'].items():
+                    if entry.get('ocr_versions'):
+                        synchronize(sid)
+                synchronize = None
             context=prepare_context(state,tools)
             # Retrieve comparison candidates over the actual forthcoming excerpts,
             # after all existing presentation and review-budget decisions.
@@ -968,7 +972,14 @@ def _run_agent(state, tools, model=None, *, max_steps=None):
                                  request_options=getattr(model,'last_request_options',None),
                                  model_call=state.data['usage']['model'],duration_seconds=round(time.monotonic()-started,3)))
                 response_recorded = True
-                action=parse_action(raw)
+                try:
+                    action = parse_action(raw)
+                    if classification.batch(context) and action.get('action') not in (
+                            'search', 'read_source', 'recall', 'finish'):
+                        raise ValueError('Unknown model decision')
+                except ValueError:
+                    classification.failed_attempt(state, context)
+                    raise
                 reflection = action.pop('strategy_reflection', None) if isinstance(action, dict) else None
                 if (context['finalization_reason'] in ('no_reading_progress','research_path_stall','substantive_stall')
                         and isinstance(action, dict) and action.get('action') == 'finish'):
@@ -988,6 +999,7 @@ def _run_agent(state, tools, model=None, *, max_steps=None):
                              'validated priority marks; remaining leads are not certified complete.')])
                 pending = dict(action=deepcopy(action), reflection=reflection,
                     presented_chars=presented_chars,
+                    classification_offer=[classification.coordinates(r) for r in classification.batch(context)],
                     finish_reason=getattr(model, 'last_finish_reason', None),
                     context={k: deepcopy(context[k]) for k in (
                         'phase', 'finalization_reason', 'context_reset', 'semantic_gain_review') if k in context})
@@ -1001,6 +1013,7 @@ def _run_agent(state, tools, model=None, *, max_steps=None):
             marks_before = len(state.data.get('priority_passages', []))
             pending_before = sum(r['end']-r['start'] for r in pending_passages(state))
             feedback=execute_action(state,tools,action,
+                                    classification_offer=pending.get('classification_offer', ()),
                                     semantic_review_ids=offered_review_ids(context),
                                     semantic_review_targets=offered_duplicate_targets(context))
             action=feedback.pop('executed_action',action)

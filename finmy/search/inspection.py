@@ -48,6 +48,12 @@ def review_context(state, context, serialize, system_chars):
             return context
         # Charge the obligation itself to the same context ceiling. Remove only
         # whole previews; never mark a trimmed/unshown original as inspected.
+        # Optional repeat offers yield to first presentation and required decisions.
+        from .classification import batch
+        optional = batch(context)
+        if optional:
+            optional.pop()
+            continue
         containers = [context.get('pending_evidence', [])]
         recent = (context.get('feedback') or {}).get('source_id')
         sources = sorted(context.get('sources', []), key=lambda s:s['source_id'] != recent)

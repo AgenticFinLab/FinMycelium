@@ -295,17 +295,17 @@ def test_core_citation_is_prioritized_over_other_citations(tmp_path):
     assert len(selection['selected']) == 1
 
 
-def test_pending_review_reopens_soft_stop_but_respects_reserve(tmp_path):
+def test_unclassified_marks_do_not_reopen_soft_stop_or_reserve(tmp_path):
     options = dict(enabled=True, version='v2', substantive_gain=True, embedding={'enabled':False})
     state, tools = scoped(tmp_path, research_direction=options)
     sid, ref = original(tools, 'https://example.org/unclassified', 'Ada Vale approved the plan.')
     state.data['substantive_progress'] = dict(consecutive_no_gain=6, history=[], pending_rounds=1,
                                             unclassified_ranges=[ref])
-    # Even without a source recovery action, pending judgments must remain possible.
+    # Classification can ride on the finish call without another research round.
     state.data['source_recovery'] = dict(started_call=-10, cases=[])
     state.data['finalization_trigger'] = 'substantive_stall'
-    assert prepare_context(state, tools)['phase'] == 'research'
-    assert not state.data.get('finalization_trigger')
+    assert prepare_context(state, tools)['phase'] == 'finalize'
+    assert state.data.pop('finalization_trigger') == 'substantive_stall'
     state.data['usage']['model'] = state.config.max_model_calls - 1
     ctx = prepare_context(state, tools)
     assert ctx['phase'] == 'finalize' and ctx['finalization_reason'] == 'model_call_budget'

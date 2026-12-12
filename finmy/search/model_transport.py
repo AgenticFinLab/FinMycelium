@@ -56,6 +56,8 @@ def stream_action(model, parameters, messages):
 
 def call_model(state, model, context):
     """The caller has charged the first attempt; charge every retry before I/O."""
+    from .classification import failed_attempt
+    from .errors import SearchConfigurationError
     decision_call = state.data['usage']['model']
     for attempt in range(MAX_IDLE_RETRIES + 1):
         if attempt:
@@ -74,10 +76,16 @@ def call_model(state, model, context):
             return result
         except ModelIdleTimeout:
             status = 'idle_timeout'
+            failed_attempt(state, context)
             if attempt == MAX_IDLE_RETRIES:
                 raise
             state.trace(dict(action='model_retry', model_call=number, decision_call=decision_call,
                              retry=attempt + 1, reason='idle_timeout', idle_seconds=IDLE_SECONDS))
+        except (SearchConfigurationError, PermissionError):
+            raise
+        except Exception:
+            failed_attempt(state, context)
+            raise
         finally:
             state.trace(dict(action='model_attempt', model_call=number, decision_call=decision_call,
                 attempt=attempt + 1, status=status, duration_seconds=round(time.monotonic()-started, 3),
