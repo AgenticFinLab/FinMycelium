@@ -82,6 +82,8 @@ PYTHONPATH=../lmbase python -m finmy.workbench --dataset-root ../EPG-dataset --p
 | 公共检索 | 默认启用百度、博查、Exa，分别对应 `BAIDUSEARCH_API_KEY`、`BOCHA_API_KEY`、`EXA_API_KEY`。按已开通渠道在「设置 → 搜索默认配置」调整。 |
 | 选用 TokenHub 模型 | 配置 `HUNYUAN_API_KEY`。区域有区别时在本机 `.env` 填写服务商给出的 `HUNYUAN_BASE_URL`。其他环节如继续使用 Ark，仍需 Ark 密钥。 |
 
+成员升级后，在「设置」核对研究策略、自适应阅读、模型和额度。默认不启用渠道退避。新任务可分别设置来源抓取、搜索渠道及方舟向量超时。恢复旧任务时以任务页显示的配置为准。[检索参数与计量](docs/person-epg/search/4-execution-and-workbench.md)
+
 设置页显示密钥的配置来源。保存密钥不产生模型或检索请求。新任务的模型和预算见[检索配置](configs/search.yml)与[人物构建操作](docs/person-epg/builder/usage.md)。
 
 ## 连接 GitHub

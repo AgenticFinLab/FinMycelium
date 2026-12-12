@@ -8,7 +8,7 @@
 | --- | --- |
 | 研究人物，确定一条 Event 的范围 | [研究与范围确认](workflow/1-research-and-scope.md) · [人物研究 Skill](../../skills/plan-person-research/SKILL.md) |
 | 理解 Stage、Phase、Action、Context 和证据 | [结构设计](structures/0-overview.md) · [图与字段约定](builder/2-graph-contract.md) |
-| 检索原文，确认并冻结构建输入 | [工作流中的检索交接](workflow/2-search-and-handoff.md) · [检索器设计](search/0-overview.md) |
+| 检索原文，确认并冻结构建输入 | [工作流中的检索交接](workflow/2-search-and-handoff.md) · [检索缺口处理](workflow/search-recovery.md) · [检索器设计](search/0-overview.md) |
 | 构建草稿，检查输出或恢复任务 | [工作台构建操作](builder/usage.md) · [构建器设计](builder/0-overview.md) |
 | 主管本机直接执行，续建或复用已收录材料 | [原生执行手册](workflow/supervisor-execution.md) · [按版本办理收录或退修](workflow/supervisor-collection.md) |
 | 阅读和导出事件图，沿引文回查来源 | [交互图操作](visualization/usage.md) · [可视化设计](visualization/0-overview.md) |

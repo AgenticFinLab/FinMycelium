@@ -39,3 +39,9 @@ python -m finmy.person_epg.person_audit --dataset "$DATASET" --person "$PERSON" 
 - 命令没有删除或任务中心清理开关。实际归档需另行授权。保留 `person-epg/` 正式成果、`workbench/` 的审核链与回执以及必要的恢复原件。归档后从正式检出重新验收。
 
 [实现](../../../finmy/person_epg/person_audit.py) · [合成正反例](../../../tests/test_person_audit.py) · [Marks 首次整体验收](../notes/builder-and-supervision-verification.md) · [返回工作流](0-overview.md)
+
+## 验收 Search 交接
+
+新回执随原有的四个交接文件提供。读取时按 `sources.csv` 的来源版本和样本哈希复算核心引证，检查问题、范围、原文坐标长度、样本内起止位置、逐字摘要和累计请求数。通过的事件在 `records[].search_review` 显示问题、引证和父任务数量。缺少旧版可携带回执时保留原核验范围，不推断两项判断均已独立完成。
+
+共享交接可验证已交到 Builder 的文字。若需验证未交付的上下文、OCR 页或原始块坐标，仍需保留匹配的本机原件。不要据此自动清理。

@@ -41,7 +41,7 @@ task=(python -m finmy.person_epg.supervisor --dataset "$DATASET" --person "$PERS
 
 ## 3 · 确认实际原文再冻结
 
-`materials` 报告选中样本、总字符、已知缺口、交接版本和材料指纹。`ready=true` 表示适配器可以读取。打开 `input_path` 指向的实际交接，按[原文核对要求](2-search-and-handoff.md)检查两项核心事实，逐项写出支持位置。空包、机构行为冒充个人行动、原文未交付或关键说法无法定位，均先暂停。即使 Search 返回 `insufficient`，两项原文均具备时也可记录理由后交接。
+`materials` 报告选中样本、总字符、已知缺口、交接版本和材料指纹。`ready=true` 表示适配器可以读取。打开 `input_path` 指向的实际交接，按[原文核对要求](2-search-and-handoff.md)检查两项核心事实，逐项写出支持位置。空包、机构行为冒充个人行动、原文未交付或关键说法无法定位，均先暂停。若 `ready=false`，按[检索缺口处理手册](search-recovery.md)选择重新组装、离线补核或定向补搜。不能用说明文字跳过核心原文校验。旧版已确认交接可以按原回执复用。
 
 将 `revision`、`material_sha256` 和审核说明分别赋给 `REV`、`MATERIAL`、`NOTE`。说明含事件核心与人物行动的样本 ID、原文区间和剩余缺口。执行后核对返回的 `build_id` 与 `directory`。
 
@@ -49,7 +49,7 @@ task=(python -m finmy.person_epg.supervisor --dataset "$DATASET" --person "$PERS
 "${task[@]}" freeze "${SID:?}" --revision "${REV:?}" --material-sha256 "${MATERIAL:?}" --note "${NOTE:?}"
 ```
 
-这一步会写事件 `search/`、共享记录及本机待启动的构建任务。暂不写 `epg/`。修订号、输入、来源指纹变化时重新核对，已有同事件任务则先查其状态。补证只追加新正文并保留旧版本，研究范围的实质变化交负责人确认。
+这一步会写事件 `search/`、共享记录及本机待启动的构建任务。暂不写 `epg/`。修订号、输入、来源指纹变化时重新核对，已有同事件任务则先查其状态。冻结后对构建输入的补证只追加新正文并保留旧版本，研究范围的实质变化交负责人确认。
 
 ## 4 · 构建、续建与审核
 

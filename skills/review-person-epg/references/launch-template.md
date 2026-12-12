@@ -59,3 +59,11 @@ Record my decision to {{accept_or_return}} {{event_id}}, reviewed version {{vers
 ```
 
 For an independent archive, identify its verified native draft, final package and filled report. The [supervisor runbook](../../../docs/person-epg/workflow/supervisor-collection.md) gives the commands for both entry points.
+
+## Recheck a Search before Build
+
+Use the same project profile and session settings. The supervisor supplies the saved `materials` output and a private working directory.
+
+```text
+Follow skills/review-person-epg/SKILL.md and references/search-evidence.md for a pre-build Search recheck of {{event_id}}. Read the materials preview at {{preview_path}} for parent {{parent_sha256}}. Work offline in {{review_directory}}. Verify each required claim in its original context. If every core question has direct support, save the bound assessment JSON and list residual gaps. Otherwise identify what is missing and propose a targeted follow-up. Preserve the parent and return your findings to the supervisor without starting Search, Build or collection.
+```

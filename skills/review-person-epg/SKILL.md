@@ -1,9 +1,11 @@
 ---
 name: review-person-epg
-description: Audit and repair a Person Event EPG draft, including targeted source collection and replayable revisions when a review identifies missing evidence. For a partial build, resolve evidence-backed work offline and identify any unfinished Builder step that needs a checkpoint resume. Deliver a version-bound review and recommendation for the dataset owner.
+description: Recheck cached Person Event Search evidence before Build or audit and repair a Person Event EPG draft, including targeted source collection and replayable revisions when a review identifies missing evidence. For a partial build, resolve evidence-backed work offline and identify any unfinished Builder step that needs a checkpoint resume. Deliver a version-bound review and recommendation for the dataset owner.
 ---
 
 # Review a Person Event EPG
+
+For a pre-build Search recheck, use the [pre-build prompt](references/launch-template.md#recheck-a-search-before-build) and [original passage procedure](references/search-evidence.md). Return the evidence assessment or precise gap to the supervisor. Stop before the graph workflow below.
 
 Review one event and one identifiable build at a time. A verified draft goes straight to content review and supported repairs. A partial needs a decision about the work still missing. The owner makes the formal collection decision.
 
@@ -59,6 +61,7 @@ python skills/review-person-epg/scripts/review_event.py "/path/to/run-or-package
 ```
 
 - **Graph to source.** For each material assertion trace the object ID, specific field, evidence ID, source, sample and passage. Read the surrounding turn or paragraph. Test who spoke, who acted, when the action occurred, and whose knowledge the source establishes. Distinguish a document's wording (`O`), a source's factual claim (`A`) and an inference (`I`). A question can supply context while the answer supplies the claim. Read split passages independently.
+- **Search handoff.** [Check the initial evidence](references/search-evidence.md#during-graph-review) for personal attribution, partial text, direct versus second-hand accounts and unresolved qualifications.
 - **Source to graph.** Read through the frozen samples within the event scope. Look for consequential actions, responses, constraints, contrary accounts or changes of circumstances that the graph misses, duplicates or assigns to the wrong person. Give a passage and the affected or missing object. Record the actual scope inspected if access or time cuts review short.
 - **Process and relationships.** Check that Stage boundaries correspond to changes in the situation and Phase boundaries to changes in behavior. Verify occurrence windows, duration, one-sided dates and source precision. For a consequential edge, trace both endpoints, direction and predicate. Check that context was knowable at the time and applies to the correct action or phase. Confirm that the bound Gantt represents the graph you read.
 - **Consequences.** Explain which findings change the event's interpretation, which can remain as expressly bounded uncertainties, and which require correction. Link a finding to the smallest repair and the evidence that would resolve it. Represent disagreement between sources explicitly. Use the [field evidence rules](../../docs/person-epg/structures/4-evidence.md) when the kind of support is disputed.
