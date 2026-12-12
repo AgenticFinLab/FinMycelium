@@ -484,8 +484,8 @@ def context_for(state, *, finalize=False):
                 'question separately with located, selected original text. A passage may support both when its '
                 'wording establishes both. Record specific unresolved secondary questions as gaps. '
                 'Verify archive number, reporting year and target page; similar titles do not prove document identity. '
-                'Document clues are navigation, not evidence. Attribute organizational decisions and aggregate '
-                'donations to their actors; membership alone does not prove personal decisions or payments. '
+                'Document clues only guide navigation. Distinguish speakers, contributors and decision-makers. '
+                'Membership alone cannot establish personal decisions or payments. Flag disputed attribution. '
                 'Use insufficient if a required question still lacks original support. Secondary gaps alone allow delivery.'))
         if not finalizing:
             context['next_research_steps'] = research_steps(state)
@@ -537,10 +537,19 @@ def context_for(state, *, finalize=False):
         from .review import saved_gap_evidence
         queries = state.data.get('proposed_gap_notes', []) + [
             c['question'] for c in state.data.get('fact_checks', []) if c['status'] != 'supported']
+        scoped_review = state.data.get('scope_contract', {}).get('version') == 2
+        if scoped_review:
+            disputed = [c['question'] for c in state.data.get('fact_checks', []) if c['status'] == 'conflicting']
+            core = [r['question'] for r in state.data['scope_contract']['requirements'] if r['required']]
+            queries = list(dict.fromkeys(disputed + core + queries))
         if not queries:
             queries = [c['question'] for c in state.data.get('fact_checks', [])]
-        excerpts = saved_gap_evidence(state, queries,
-                                      max_chars=available//2 if outstanding else 0 if queued else available)
+        # A long presentation queue used to leave zero room to compare the
+        # actual evidence at a person-event stop. Share the same excerpt limit.
+        allowance = 0 if queued else available
+        if outstanding or (queued and scoped_review):
+            allowance = available // 2
+        excerpts = saved_gap_evidence(state, queries, max_chars=allowance)
         if excerpts:
             context['saved_gap_evidence'] = excerpts
             available -= len(json.dumps(excerpts,ensure_ascii=False)) + 32

@@ -295,6 +295,42 @@ def test_core_citation_is_prioritized_over_other_citations(tmp_path):
     assert len(selection['selected']) == 1
 
 
+def test_scoped_dispute_gets_one_review_with_queued_material_and_remains_a_gap(tmp_path):
+    from finmy.search.review import review_before_finish
+    state, tools = scoped(tmp_path)
+    sid, cited = original(tools, 'https://example.org/letter', 'Howard Marks discussed a donation.')
+    other, _ = original(tools, 'https://example.org/other', 'A separate appendix.', read=False)
+    tools.read_source(other)
+    for r in state.data['scope_contract']['requirements']:
+        support(state, r['question'], cited)
+    question = 'Who made the donation?'
+    record_checks(state, [dict(question=question, status='conflicting', source_ids=[sid],
+                               detail='The host and the speaker disagree.', evidence=[cited])])
+    first = execute_action(state, tools, finish([sid]))
+    assert first['kind'] == 'finish_gap_review' and question in first['gaps']
+    context = context_for(state)
+    assert 'who decided' in context['feedback']['hint']
+    assert any(r['source_id'] == sid for r in context['saved_gap_evidence'])
+    assert any(s.get('read_evidence') for s in context['sources'] if s['source_id'] == other)
+    assert review_before_finish(state, []) is None
+    execute_action(state, tools, finish([sid]))
+    selection = json.loads((state.run_dir / 'selection.json').read_text())
+    assert any(question in gap and 'conflicting' in gap for gap in selection['gaps'])
+    assert selection['reason'] == 'low_gain'
+    assert state.data['usage'] == {'model': 0, 'search': 0}
+
+
+def test_scoped_stop_does_not_spend_another_call_for_classification_or_hard_limit(tmp_path):
+    from finmy.search.review import review_before_finish
+    state, tools = scoped(tmp_path)
+    _, cited = original(tools, 'https://example.org/letter', 'Howard Marks discussed a donation.')
+    state.data['substantive_progress'] = dict(unclassified_ranges=[cited])
+    assert review_before_finish(state, []) is None
+    state.data['fact_checks'][0]['status'] = 'conflicting'
+    state.data['finalization_trigger'] = 'model_call_budget'
+    assert review_before_finish(state, []) is None
+
+
 def test_unclassified_marks_do_not_reopen_soft_stop_or_reserve(tmp_path):
     options = dict(enabled=True, version='v2', substantive_gain=True, embedding={'enabled':False})
     state, tools = scoped(tmp_path, research_direction=options)
