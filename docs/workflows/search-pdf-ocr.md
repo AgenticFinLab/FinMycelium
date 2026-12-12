@@ -67,13 +67,30 @@ saved configuration on resume, so changing `configs/search.yml` alone does not
 change an existing task; ordinary timeout continuation needs no config change.
 
 Additional text becomes a new immutable parse with `raw_sha256` and
-`parent_version`. Old raw files, parsed versions, inspected ranges and selections
-remain intact. When a read changes a previously inspected version (or an explicit
-cursor), it returns `source_version_changed` with no inspected spans. Read again
-using the query or returned `next_location`, then mark evidence against the new
-version. Old selections are still bound to the old version; they are not silently
-relabelled as evidence inspected in the new one. Successful PDFs and ordinary
-non-OCR partial bodies keep their existing behavior.
+`parent_version`. Old raw files, parsed versions, historical read coverage and
+frozen handoffs remain intact. Live references to unchanged text are synchronized
+at the version transition. This requires the same raw PDF and exact text on the
+same page: either unchanged page text supplies positional context, or the entire
+old paragraph occurs uniquely within a new paragraph. Global paragraph indices
+and offsets may change. Changed text, ambiguous matches and spans crossing new
+paragraph boundaries require rechecking; fuzzy text similarity is never enough.
+
+The transition carries selections, fact citations, presentation decisions and
+gain classifications together. It preserves gain identities and all budget/stop
+counters, and never marks newly recognized text as read or credits it as gain.
+`ocr_reference_migrations` records old/new coordinates and unresolved references.
+Affected supported facts with unresolved references become `planned` with
+`citation_status: needs_review`; their previous statements and references remain
+in the receipt. Delivery checks run normally on the next handoff.
+
+When a read changes a previously inspected version (or an explicit cursor), it
+still returns `source_version_changed` with no new inspected spans. Read again
+using the query or returned `next_location` to inspect the additional text.
+Older checkpoints with an already expanded OCR version are synchronized on the
+next source read or finish source-pool preparation. Existing frozen packages are
+not rewritten: a new handoff must be generated to reflect repaired references.
+Successful PDFs without OCR ancestry and ordinary non-OCR partial bodies keep
+their existing behavior. This adds no network request or model call.
 
 Partial read feedback lists `pdf_ocr.pending_pages`. The BM25 replay/path guards
 allow a read while bounded OCR continuation remains available. Recognition itself
@@ -85,12 +102,15 @@ apply. This adds no web search and changes no finalization thresholds.
 From the repository root, run:
 
 ```console
-python -m pytest -q tests/test_search_pdf_ocr.py tests/test_search_pdf_ocr_resume.py
+python -m pytest -q tests/test_search_pdf_ocr.py tests/test_search_pdf_ocr_resume.py tests/test_search_ocr_references.py
 ```
 
 The tests cover mixed native/scanned pages, missing dependencies, failures,
 timeouts, page locations, local cache recovery, interrupted page checkpoints,
 V4 partial continuation, bounded retries and preservation of old versions.
+The reference regression fixture comes from run `1e04d4594b594182814e1d7d557271b4`:
+eight stale annotations and four false delivery gaps must disappear after
+synchronization, with no additional usage or alteration of frozen files.
 For a real scanned PDF, run this and replace `report.pdf` with its path:
 
 ```console

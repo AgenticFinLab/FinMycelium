@@ -372,6 +372,30 @@ class SourceStore:
         """A local parse continuation is not a replay of exhausted text."""
         return self._pdf_resume_plan(sid) is not None
 
+    def synchronize_ocr_references(self, sid):
+        """Upgrade live references in older checkpoints; never rewrite handoffs."""
+        entry = self.state.data['sources'][sid]
+        if not entry.get('version'):
+            return
+        document = self.document(sid)
+        chain, seen = [], {document['version']}
+        while document.get('kind') == 'pdf' and document.get('parent_version'):
+            parent = document['parent_version']
+            if parent in seen:
+                raise ValueError('Cyclic OCR source ancestry')
+            seen.add(parent)
+            old = self.document(sid, parent)
+            chain.append((old, document))
+            document = old
+        from .ocr_references import migrate
+        changed = False
+        for old, new in reversed(chain):
+            changed = migrate(self.state, sid, old, new) or changed
+        if changed:
+            self.state.save()
+            self.state.trace(dict(action='ocr_references_synchronized', source_id=sid,
+                                  version=entry['version']))
+
     def recover_empty_pdf(self, sid):
         """Compatibility entry point; resume empty and OCR-partial saved PDFs."""
         plan = self._pdf_resume_plan(sid)
@@ -418,6 +442,8 @@ class SourceStore:
                 if recovered not in entry['versions']:
                     entry['versions'].append(recovered)
                 entry.setdefault('parsed_hashes', {})[recovered] = digest((folder / 'parsed.json').read_bytes())
+                from .ocr_references import migrate
+                migrate(self.state, sid, old, document)
                 entry.setdefault('ocr_versions', {})[raw_sha256] = recovered
                 self._activate(entry, document)
                 attempt.update(status='recovered', version=recovered,
@@ -546,6 +572,7 @@ class SourceStore:
         if query is not None and (block or offset):
             raise ValueError('Choose a reading query or an explicit location, not both')
         entry = self.state.data['sources'][sid]
+        self.synchronize_ocr_references(sid)
         self.state.reading(sid)
         cached_version = entry.get('version')
         error = self.acquire(sid)
@@ -580,9 +607,9 @@ class SourceStore:
                 previous_version=previous_version, requested_location=dict(block=block, offset=offset),
                 next_location=dict(block=0, offset=0),
                 **ocr_feedback, progress=dict(source_version_changed=True,
-                    hint='The saved body was expanded into a new version. Old cursors and evidence remain bound '
-                         'to the old version; read and mark this version using query or next_location. '
-                         'No text in the new version has been inspected yet.'))
+                    hint='The saved body was expanded into a new version. Unchanged inspected originals '
+                         'were synchronized by exact page/text matching; ambiguous or changed references '
+                         'need rechecking. Old cursors are not reusable. Read new text using query or next_location.'))
         blocks = doc['blocks']
         if doc['status'] not in {'success', 'partial'}:
             acquisition_error = dict(stage='parse', category=doc['status'], retryable=False,
