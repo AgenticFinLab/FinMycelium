@@ -106,12 +106,17 @@ class SearchController:
             state.save()
         self._sync_records(task_id)
 
-    def reassemble(self, task_id, max_chars, *, expand_context=False):
+    def reassemble(self, task_id, max_chars, *, expand_context=False, expected_parent=None):
         from .handoff import assemble, assemble_sources
         from .budget import BUDGET_POLICY
         with task_lock(self.root,task_id):
             state=SearchState(self.root,task_id)
             previous_revision = state.data.get('handoff_revision')
+            if expected_parent is not None:
+                from .recovery import verify_parent
+                verify_parent(self.root, task_id, self.inspect(task_id), expected_parent)
+                if not previous_revision:
+                    raise ValueError('尚无可重组的原始交接')
             old=json.loads((state.run_dir/'selection.json').read_text())
             complete_path=state.run_dir/'complete_material.json'
             if expand_context and (old.get('mode') != 'sources' or not complete_path.exists()):
@@ -131,6 +136,9 @@ class SearchController:
             else:
                 payload = assemble(state,old['selected']+[{k:v for k,v in s.items() if k!='omission_reason'} for s in old['omitted']],
                                 gaps=old['gaps'],reason=old['reason'],max_chars=max_chars)
+            state.data.setdefault('assembly_history', []).append(dict(
+                previous_revision=previous_revision, revision=state.data['handoff_revision'],
+                max_chars=max_chars, expand_context=expand_context))
             selected = json.loads((state.run_dir/'selection.json').read_text(encoding='utf-8'))
             state.data['status'] = 'finished' if payload['samples'] and selected['reason'] != 'insufficient' else 'insufficient'
             state.save()
@@ -140,7 +148,7 @@ class SearchController:
             self._save_summary(task_id)
             return payload
 
-    def start(self, task_id, steps=None):
+    def start(self, task_id, steps=None, *, foreground=False):
         with self.guard:
             if self.active(task_id): raise ValueError('This task is already running')
             state=self.inspect(task_id)
@@ -168,16 +176,23 @@ class SearchController:
                 if self.env_file:
                     from finmy.local_environment import load_search_environment
                     load_search_environment(self.env_file)
+            if foreground:
+                self._worker(task_id, steps, foreground=True)
+                return
             (task_path(self.root,task_id)/'pause_requested').unlink(missing_ok=True)
             thread=threading.Thread(target=self._worker,args=(task_id,steps),daemon=True)
             self.threads[task_id]=thread
             thread.start()
 
-    def _worker(self, task_id, steps):
+    def _worker(self, task_id, steps, *, foreground=False):
         from .pipeline import _run_search
         try:
             with task_lock(self.root,task_id):
                 state=SearchState(self.root,task_id)
+                if foreground:
+                    if state.data['status'] in {'finished', 'insufficient'} or state.data.get('build_disposition') == 'excluded':
+                        raise ValueError('任务已结束或退出构建，请检查最新记录')
+                    (task_path(self.root,task_id)/'pause_requested').unlink(missing_ok=True)
                 try:
                     if state.data.get('mode','agent')=='simple':
                         self._simple(state)
@@ -199,6 +214,8 @@ class SearchController:
                     self._sync_records(task_id)
         except ValueError:
             # Another process owns this task; do not overwrite its state.
+            if foreground:
+                raise
             return
 
     def _save_summary(self, task_id):

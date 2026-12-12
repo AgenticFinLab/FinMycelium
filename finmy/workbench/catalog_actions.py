@@ -50,6 +50,8 @@ def search_collection(catalog):
         known = record.get('search_collection', {}).get('manifest_sha256')
     if known != digest(files['manifest.json']):
         raise ValueError('检索收录清单与确认记录不一致')
+    from finmy.search.receipt import verify_receipt
+    verify_receipt(manifest, files)
     return dict(manifest=manifest, files=files, sha256=digest(files['manifest.json']), directory=folder)
 
 

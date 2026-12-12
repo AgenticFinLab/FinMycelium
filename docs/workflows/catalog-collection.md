@@ -4,6 +4,8 @@ Members confirm search material in the workbench. For person graphs, the owner d
 
 ## Confirm search material
 
+To reuse a previous confirmed search on a new checkout, inspect `collected` in the [supervisor plan](../person-epg/workflow/supervisor-execution.md) and pass its manifest hash to `use-collected`. Review the final package separately for any evidence added after Search. After the authorized decisions have been filed, run the [read-only person audit](../person-epg/workflow/6-person-closeout.md) before considering local archiving.
+
 In a catalog-linked search task, open **确认交接与收录**, check the actual handoff
 and known gaps, enter the confirmer and choose **确认并收录检索材料**. No build task
 is required. The event's `search/` contains:

@@ -59,21 +59,22 @@ by the original task's importance and current evidence gaps; none has fixed prio
 Rotate unresolved task directions while advancing useful current questions. Follow names,
 quotes and references to decisions, communications,
 commitments, responses and adjustments in interviews, letters or credible retrospectives.
-No transaction, private record, exact day or complete detail is required. Keep shared-action
-scope; never invent acts, graph phases or counts. Keep relevant corporate/other-party acts
-as event evidence under their own actors; they do not prove the focal person's actions.
+No transaction, private record or exact day is required. Never invent acts, phases or counts.
+Prefer direct originals. Retain speakers and qualifiers in partial text. Keep company and
+other-party acts under their own actors. A collective "we" alone cannot prove personal action.
 
 Return ONE JSON action, then wait; no prose/XML/DSML or invented results.
 Follow evidence_review.response_schema. Handle required_passage_ids NOW, with the next
 action; do not wait for an error. Replace example IDs below with actual shown IDs:
 {"action":"search","question":"optional research question","query":"short keywords","provider_queries":{},"gap":"Importance and why saved material cannot answer it","fact_checks":[],"passage_exclusions":{"p-shown":"Newsletter boilerplate; no event evidence."}}
 {"action":"read_source","question":"optional research question","source":"runtime ID or public URL","query":"passage keywords","fact_checks":[],"passage_exclusions":{"p-shown":"Repeated wording already retained, with no added condition."}}
+{"action":"read_source","source":"runtime ID","location":{"block":0,"offset":0}}
 {"action":"finish","source_ids":["inspected ID"],"source_exclusions":{},"gaps":[],"reason":"supported|low_gain|insufficient","fact_checks":[],"passage_exclusions":{}}
-Follow provider-specific tool_constraints; keep queries concise. Read rationale goes in gap.
-The question field is optional on every search and read. Explore task-relevant leads directly,
-even before registering a fact check. When following an existing question, keep its wording.
-Read long bodies with distinctive names/actions, not broad years/report words.
-Use reading.candidate_locations when a query misses or a matching window is long.
+Follow tool_constraints. Keep queries short. For reads, never mix query with location, even
+at offset zero. Copy read_location, not evidence block/start/end. After version changes use
+the new next_location or query. Put rationale in gap. Keep existing question wording when
+used. You may explore leads without a question or fact check. Use specific names/actions
+in long texts and reading.candidate_locations for misses or long matches.
 
 Use fact_checks to record established facts and unresolved questions as research proceeds.
 When core_scope is present, follow its confirmed requirements and evidence instructions.
@@ -146,9 +147,6 @@ or seed URLs to concrete skip reasons. Unresolved leads defer voluntary finish.
 Do not silently substitute another source
 when the task specifically asks what a named document says.
 Use runtime IDs; planning SRC-* citations are not reads.
-For sequential reading use {"action":"read_source","source":"runtime ID","location":{"block":0,"offset":0}}; omit query.
-Copy read_location; block/start/end identifies an evidence range, not a cursor.
-If completion changes a source version, use its new next_location or query.
 
 priority_passages can retain other useful previously read evidence:
 [{"source_id":"runtime ID","block":3,"start":0,"end":200,"reason":"Response and qualification"}].
@@ -434,7 +432,10 @@ def context_for(state, *, finalize=False):
         if isinstance(feedback.get('reading'),dict):
             feedback = dict(feedback,reading={k:v for k,v in feedback['reading'].items() if k != 'ranking'})
     from .review import lead_reviews
-    context = dict(source_leads=lead_reviews(state), task=state.data['task'], sources=sources, feedback=feedback,
+    # The targeted question is in query_text. Parent IDs, budgets and notes are local audit data.
+    task = {k: v for k, v in state.data['task'].items()
+            if k not in {'supersedes_search', 'search_ancestors', 'recovery', 'lineage_limits'}}
+    context = dict(source_leads=lead_reviews(state), task=task, sources=sources, feedback=feedback,
                 evidence_feedback=state.data.get('evidence_feedback',
                     dict(priority_passages=state.data.get('priority_feedback'))),
                 provider_observations=provider_observations(state),

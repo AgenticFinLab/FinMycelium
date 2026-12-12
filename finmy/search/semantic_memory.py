@@ -162,7 +162,10 @@ def session(state):
             if not state.config.allow_network:
                 raise SearchConfigurationError('Enable external calls for this task before using Ark embedding.')
             from .embedding.ark import ArkEmbedding
-            provider = ArkEmbedding(dimensions=o['dimensions'], timeout=state.config.timeout, trace=state.trace)
+            timeout = state.config.timeout
+            if state.data.get('timeout_policy') == 'separate_v1':
+                timeout = o.get('timeout', timeout)
+            provider = ArkEmbedding(dimensions=o['dimensions'], timeout=timeout, trace=state.trace)
             settings = dict(provider='ark', model=ARK_MODEL)
         else:
             from .embedding.local import LocalQwenEmbedding

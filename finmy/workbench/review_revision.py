@@ -7,7 +7,7 @@ import re
 
 from finmy.dataset import DatasetCatalog, within
 from finmy.person_epg.event.graph_html import render_graph_html
-from finmy.person_epg.event.records import index_records, json_bytes
+from finmy.person_epg.event.records import index_records, json_bytes, source_records
 from finmy.person_epg.event.schema import COLLECTION_IDS
 from finmy.person_epg.event.semantic_review import validate_reason
 from finmy.person_epg.event.validation import check_graph
@@ -18,6 +18,7 @@ from .graph_collection import graph_collection, registry
 from .records import pick, save
 from .review_package import (ARTIFACTS, IDENTITY, PACKAGE_FILES, make_package, read_package,
                              selection_path, store_package, verify_package, version_directory)
+from .review_material import extend_input
 from .review_record import FIELDS, check_recommendation, decision_record
 from .review_selection import decision_path, revision_feedback, selected_review
 
@@ -64,15 +65,21 @@ def revised_package(parent_files, plan):
             or not isinstance(plan.get('editor'), str) or not plan['editor'].strip()):
         raise ValueError('修订意见须绑定完整父版本，并提供修订人和逐项修改')
     graph = json.loads(parent_files['epg.json'])
+    payload = json.loads(parent_files['input.json'])
+    raw_input = parent_files['input.json']
+    if 'material_extension' in plan:
+        payload = extend_input(payload, plan['material_extension'])
+        raw_input = json_bytes(payload)
+        known_sources = {source['source_id'] for source in graph['sources']}
+        graph['sources'].extend(source for source in source_records(payload) if source['source_id'] not in known_sources)
     original = index_records(graph)
     located = {eid for eid, e in original['evidence'].items() if e['location_status'] == 'matched'}
     for change in plan['changes']:
         if not isinstance(change, dict) or not {'collection', 'object_id', 'field', 'before', 'after', 'reason', 'evidence_ids'} <= change.keys():
             raise ValueError('每条修订须写明对象、字段、新旧内容、理由和原文证据')
         _apply_change(graph, change)
-    if graph == json.loads(parent_files['epg.json']):
+    if all(graph[k] == v for k, v in json.loads(parent_files['epg.json']).items() if k != 'sources'):
         raise ValueError('修订后的图与原图相同')
-    payload = json.loads(parent_files['input.json'])
     checked = check_graph(graph, payload)
     if not checked['valid'] or not graph['actions']:
         errors = [str(issue['code']) for issue in checked['issues'] if issue['severity'] == 'error']
@@ -93,20 +100,28 @@ def revised_package(parent_files, plan):
     graph_bytes = json_bytes(graph)
     graph_sha = digest(graph_bytes)
     html = render_graph_html(graph, graph_sha256=graph_sha, result_status='draft', payload=payload).encode()
-    updated = dict(binding, graph_sha256=graph_sha, gantt_sha256=digest(html))
+    updated = dict(binding, input_sha256=digest(raw_input), graph_sha256=graph_sha, gantt_sha256=digest(html))
     receipt = dict(kind='content_review_revision', parent_version=digest(parent_files['manifest.json']),
                    parent_binding=binding, binding=updated, editor=plan['editor'],
                    changes=plan['changes'], id_mappings=mappings)
+    if 'material_extension' in plan:
+        receipt['material_extension'] = plan['material_extension']
+    if 'revision_session' in plan:
+        receipt['revision_session'] = plan['revision_session']
     revision = json_bytes(receipt)
     checks = dict(run_id=binding['build_task_id'], result_status='draft', review_required=True,
-                  graph_sha256=graph_sha, input_sha256=binding['input_sha256'], summary=checked['summary'],
+                  graph_sha256=graph_sha, input_sha256=updated['input_sha256'], summary=checked['summary'],
                   issues=checked['issues'], unresolved_tasks=[], revision_sha256=digest(revision),
                   parent_checks_sha256=digest(parent_files['checks.json']))
-    artifacts = dict(epg=graph_bytes, gantt=html, input=parent_files['input.json'], checks=json_bytes(checks),
+    artifacts = dict(epg=graph_bytes, gantt=html, input=raw_input, checks=json_bytes(checks),
                      revision=revision)
     if 'base-input.json' in parent_files:
         artifacts['base_input'] = parent_files['base-input.json']
-    return make_package(parent['catalog'], dict(parent, binding=updated), artifacts)
+    elif 'material_extension' in plan:
+        artifacts['base_input'] = parent_files['input.json']
+    version, files = make_package(parent['catalog'], dict(parent, binding=updated), artifacts)
+    verify_package(files, version=version)
+    return version, files
 
 
 def recommendation_path(catalog, version, report_sha):
@@ -141,7 +156,8 @@ def _from_native_copy(catalog, files, manifest):
         registered = submitted
         if receipt:
             recorded = json.loads(submitted.get('revision.json', b'{}'))
-            if any(recorded.get(k) != receipt[k] for k in ('parent_binding', 'changes', 'editor', 'id_mappings')):
+            fields = ('parent_binding', 'changes', 'editor', 'id_mappings', 'material_extension', 'revision_session')
+            if any(recorded.get(k) != receipt.get(k) for k in fields):
                 raise ValueError('已选草稿与本机修订记录不同')
     elif receipt and selected['binding'] == receipt['parent_binding']:
         _, registered = revised_package(submitted, receipt)

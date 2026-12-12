@@ -237,7 +237,10 @@ CLI reads process environment variables; it does not automatically load `.env`.
 | `max_builder_material_chars` | 90,000 across sample contents, including source labels and omission markers |
 | `max_model_context_chars` | 180,000 for the serialized decision context and system prompt |
 | `generation_config.max_tokens` | 16,384 including reasoning on the default Ark DeepSeek model; semantics differ by model |
-| `timeout` | 120 seconds for provider requests; original acquisition remains capped at 20 seconds. Search model streaming uses the separate 30-second inactivity policy below. |
+| `timeout` | Repository default 15 seconds for source fetches. Partial-body completion also caps this at 20 seconds. |
+| `search_timeout` | 15 seconds per provider request. Model streaming has its own inactivity policy. |
+| `research_direction.embedding.timeout` | 10 seconds per Ark embedding attempt. |
+| `provider_backoff` | Off by default. After three consecutive connection failures, an opt-in task may defer the next uncached request for up to 60 seconds if another provider already returned results. The next uncached query probes the affected service. |
 | `allow_network` | `false`; preparation does not execute services |
 
 Default settings and new-task forms share the same configuration fields, including output
@@ -372,8 +375,12 @@ For catalog work, open **数据集**, choose **普通事件** or **人物事件*
 Use **任务中心 → 独立与批量检索** for an independent question or a batch of local ordinary events with confirmed scopes.
 In **任务中心 → 运行记录**, start or continue a task, inspect progress and sources, and review omissions.
 Reusable defaults live in **设置**.
-New-task advanced settings expose the request timeout and context limit; stopped tasks can revise them under **调整运行上限**. Saved profiles
-retain their configured values until explicitly changed.
+New tasks use separate source, provider and Ark embedding timeouts. Stopped tasks expose
+their applicable controls under **调整运行上限**. Tasks without `timeout_policy` retain
+their shared timeout on resume. Saved workspace preferences override the repository
+defaults. A read replay can verify an earlier claim. Inspect the reading summary before
+assuming that a repeated passage was redundant. For a confirmed Person Event scope,
+see [supervisor recovery](../person-epg/workflow/search-recovery.md).
 The handoff panel describes the recorded material allocation, and **设置 →
 接口与工作区** includes Ark, TokenHub, Baidu, Bocha and Exa configuration presence without displaying
 keys. Workbench simple mode runs fixed queries through the common providers and

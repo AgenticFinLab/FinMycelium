@@ -58,7 +58,7 @@ def search_snapshot(controller, task_id, data=None):
     if not sources:
         raise ValueError('没有可采用的正文')
     root = Path(task['catalog']['root']).resolve()
-    return dict(catalog=deepcopy(task['catalog']), scope=deepcopy(task['research_scope']),
+    snapshot = dict(catalog=deepcopy(task['catalog']), scope=deepcopy(task['research_scope']),
         scope_hash=task.get('scope_hash'), search_task_id=task_id, handoff_revision=revision,
         search_input_sha256=digest(payload), selection_sha256=digest(selection),
         input_file=relative(folder/'builder_input.json', root),
@@ -67,6 +67,12 @@ def search_snapshot(controller, task_id, data=None):
         code_sha256_at_preparation=data.get('code_sha256'),
         status=data['status'], usage=deepcopy(data['usage']), gaps=deepcopy(selection.get('gaps', [])),
         sources=sources)
+    if task['catalog']['kind'] == 'person_event':
+        from finmy.search.receipt import make_receipt
+        review = make_receipt(state, selection, payload)
+        if review:
+            snapshot['core_review'] = review
+    return snapshot
 
 
 def ordinary_adoptions(store, event_id, bundle):
@@ -150,6 +156,11 @@ def prepare_collection(task_id, body, adoptions, *, created_at):
                          for a in adoptions],
         samples=[dict(sample_id=sid, content_sha256=digest(s['content'].encode()), characters=len(s['content']))
                  for sid, s in samples.items()], graph_acceptance='not_implied')
+    if len(adoptions) == 1 and 'core_review' in adoptions[0]:
+        manifest['core_review_sha256'] = digest(adoptions[0]['core_review'])
+        note = body.get('provenance', {}).get('supervisor_confirmation')
+        if note:
+            manifest['confirmation'] = dict(review, note=note)
     if not task_id:
         manifest['collection_id'] = component(body['collection_id'])
     stream = io.StringIO(newline='')
@@ -174,12 +185,26 @@ def prepare_collection(task_id, body, adoptions, *, created_at):
         lines += [f"- Task {a['search_task_id']}; handoff {a['handoff_revision']}.",
                   f"  Providers: {cell(', '.join(config['providers']))}; model: {cell(config.get('lm_name')) if a['mode'] != 'simple' else 'none (simple)' }.",
                   f"  Requests: {a['usage']['search']} search; {a['usage']['model']} model."]
+        if a.get('core_review'):
+            review = a['core_review']
+            total = review['cumulative_usage']
+            if review['parents'] and total is None:
+                lines.append('  Historical parent usage unavailable.')
+            elif review['parents']:
+                lines.append(f"  Including parent tasks — {total['search']} search, {total['model']} model requests.")
+            for row in review['core']:
+                lines.append(f"- {cell(row['question'])} — {cell(row['detail'])}")
+                for ref in row['evidence']:
+                    lines.append(f"  - {ref['sample_id']} [{ref['sample_start']}, {ref['sample_end']}) ({ref['status']})")
     lines += ['', '## Known gaps', '', 'Search Agent observations; input confirmation does not resolve these gaps.', '']
     gaps = list(dict.fromkeys(g for a in adoptions for g in a['gaps']))
     lines += ['- '+cell(g) for g in gaps] or ['- No gap assessment recorded; completeness is not implied.']
     files = {'sources.csv': stream.getvalue(), 'search-summary.md': '\n'.join(lines)+'\n',
              'builder-input.json': json.dumps(bundle, ensure_ascii=False, sort_keys=True, indent=2)+'\n'}
     manifest['file_sha256'] = {name: digest(content.encode()) for name, content in files.items()}
+    if 'core_review_sha256' in manifest:
+        from finmy.search.receipt import verify_receipt
+        verify_receipt(manifest, {k:v.encode() for k,v in files.items()})
     files['manifest.json'] = json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2)+'\n'
     return dict(directory=str(folder.relative_to(root)), files=files,
                 manifest_sha256=digest(files['manifest.json'].encode()))

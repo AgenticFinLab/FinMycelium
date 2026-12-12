@@ -178,7 +178,7 @@ def test_known_object_and_entities_survive_wording_changes(graph, payload, delet
         revised['description'] = 'A reworded acknowledgement of the restriction.'
         revised['object']['description'] = 'The documented disclosure restriction.'
     response = dict(decisions=[dict(operation='keep', input_refs=[reference('actions',action['action_id'])],
-        outputs=[dict(collection='actions',record=revised)], reason='Clarify wording.', evidence_ids=[])], evidence=[],pending=[])
+        outputs=[dict(collection='actions',record=revised)], reason='Clarify wording.', evidence_ids=['EV-3'])], evidence=[],pending=[])
     result, report = Receiver(facts,payload,IdMap(),'wording').consolidate(response,{('actions',action['action_id'])})
     assert bool(report['rejected']) == delete_object
     assert next(a for a in result['actions'] if a['action_id']==action['action_id'])['object']['entity_refs'] == ['ENTITY-OFFICE']

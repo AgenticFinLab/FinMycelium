@@ -22,6 +22,11 @@ def research_policy_panel(config, *, key):
                                 help='比较研究问题、已有记忆和候选事实。方舟在任务启动后向云端发送文本并按量计费。')
         if selected != current:
             direction = with_embedding(direction, selected != 'off', selected if selected != 'off' else None)
+        if selected == 'ark':
+            embedded = direction.get('embedding', {})
+            timeout = st.number_input('向量请求超时（秒）', min_value=1,
+                value=embedded.get('timeout', 10), key=key+'-timeout')
+            direction = {**direction, 'embedding': {**embedded, 'timeout': timeout}}
     features = [name for name, active in (
         ('问题驱动研究', v2 and direction.get('question_driven')),
         ('向量记忆', v2 and direction.get('embedding', {}).get('enabled')),
@@ -50,7 +55,9 @@ def search_settings(store):
         for provider, label in [('baidu', '百度'), ('bocha', '博查'), ('exa', 'Exa')]:
             counts[provider] = st.number_input(label+' 每次查询结果上限', min_value=1, max_value=50,
                 value=counts.get(provider, SearchConfig().results_for(provider)))
-        values = {'max_results': counts}
+        values = {'max_results': counts, 'provider_backoff': st.checkbox(
+            '连续连接失败时允许单个渠道短暂退避', value=defaults['provider_backoff'],
+            help='默认关闭。连续三次连接错误后，其他渠道已有结果时最多暂缓一轮，随后再次尝试。')}
         columns = st.columns(2)
         for i, (key, label) in enumerate(BUDGET_FIELDS):
             values[key] = columns[i % 2].number_input(label, min_value=1, value=defaults[key])
@@ -68,7 +75,8 @@ def search_settings(store):
             try:
                 embedding = direction.get('embedding', {}) if direction != defaults['research_direction'] else {}
                 save_preferences(path, {**values, "providers": providers, "lm_name": model or None},
-                                 embedding_enabled=embedding.get('enabled'), embedding_provider=embedding.get('provider'))
+                                 embedding_enabled=embedding.get('enabled'), embedding_provider=embedding.get('provider'),
+                                 embedding_timeout=embedding.get('timeout') if embedding.get('provider') == 'ark' else None)
                 # The next new task adopts these defaults; research drafts are retained.
                 clear_search_controls(st.session_state)
                 st.success("搜索默认配置已保存；新任务将采用这些默认值")

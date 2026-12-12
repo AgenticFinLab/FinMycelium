@@ -34,6 +34,22 @@ def render_process(controller, task_id, data, *, read_only=False):
     rows = timeline(events, data)
     sources = data['sources']
     st.subheader('运行过程')
+    if data.get('provider_health'):
+        for name, item in data['provider_health'].items():
+            if item.get('failures'):
+                status = '下次请求将恢复探测' if item.get('probe_due') else (
+                    '已恢复' if item.get('last_status') in {'success', 'no_results'} else item['last_error'])
+                st.caption(f"{PROVIDERS.get(name, name)} · 连接或请求失败 {item['failures']} / {item['attempts']} 次"
+                           f" · 暂缓 {item.get('deferred',0)} 次 · {status}")
+    if data.get('reading_totals'):
+        counts = data['reading_totals']
+        st.caption(f"新增原文 {counts.get('new_text',0)} 次 · 复读 {counts.get('verification',0)} 次"
+                   f" · 已抑制重复 {counts.get('suppressed',0)} 次 · 未返回区间 {counts.get('empty',0)} 次")
+    if data.get('task',{}).get('supersedes_search'):
+        from finmy.search.receipt import cumulative_usage, parent_chain
+        total = cumulative_usage(data['usage'], parent_chain(data['task']))
+        if total:
+            st.caption(f"含父任务合计 · 模型 {total['model']} 次 · 渠道 {total['search']} 次。费用面板仅计当前任务。")
     if finalization_label(data):
         st.caption('程序收尾原因：' + finalization_label(data))
     history = (data.get('substantive_progress') or {}).get('history', [])

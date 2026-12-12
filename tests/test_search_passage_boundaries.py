@@ -120,3 +120,18 @@ def test_later_reads_and_corrected_marks_do_not_change_a_frozen_handoff(tmp_path
     assert len(state.data['priority_passages']) == 1
     assert state.data['priority_passages'][0]['end'] == text.index(' Other business.')
     assert derive_input(state, frozen) == before
+
+def test_long_block_reuses_boundaries_without_changing_offsets():
+    from finmy.search.evidence import _sentence_offsets
+    sentence = 'Prof. A. B. Lin quoted U.S. data: “3.14%.”'
+    text = (sentence + '  中文原文！\n') * 8200 + 'unfinished'
+    block = dict(text=text)
+    start = text.rindex(sentence)
+    _sentence_offsets.cache_clear()
+    for needle in ('Lin', 'data', '14%'):
+        a = text.rindex(needle)
+        assert sentence_bounds(block, a, a + len(needle)) == (start, start + len(sentence))
+    assert _sentence_offsets.cache_info().hits == 2
+    assert sentence_bounds(dict(text=text, table=True), 5, 16) == (5, 16)
+    assert sentence_bounds(block, len(text)-5, len(text)) == (len(text)-5, len(text))
+    _sentence_offsets.cache_clear()

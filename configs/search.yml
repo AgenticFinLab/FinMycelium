@@ -12,6 +12,7 @@ exclude_domains: []
 publication_start: null
 publication_end: null
 baidu_rewrite: false
+provider_backoff: false  # Opt in to skipping at most one query after repeated transport failures.
 allow_network: false
 lm_name: ark/deepseek-v4-1-flash-261017  # Uses ARK_API_KEY.
 generation_config:
@@ -36,7 +37,7 @@ research_direction:
   context_reset: reflexion  # "off" | reset | reflexion; one reorientation per low-gain episode
   embedding:
     enabled: true
-    timeout: 10  # Wall-clock deadline per embedding attempt; retries are unchanged.
+    timeout: 10  # Embedding client timeout per attempt. Retries have their own timeouts.
     provider: ark  # Set provider to local_qwen for local weights, or enabled to false.
     model: doubao-embedding-vision-251215
     dimensions: 2048

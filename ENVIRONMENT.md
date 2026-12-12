@@ -4,6 +4,8 @@
 
 ## 首次启动
 
+主管在同一环境可用[原生执行手册](docs/person-epg/workflow/supervisor-execution.md)处理本机任务，无需启动界面。只读[人物验收](docs/person-epg/workflow/6-person-closeout.md)无需外部服务密钥。同步数据集 main 只更新本机数据集，升级 FinMycelium 代码前要为未完成的检查点保留原代码版本。
+
 ### 1. 准备工具
 
 - **Linux（含 Windows WSL2）**　在 Linux 终端安装 Python 3.12、`venv`、Git 和 GitHub CLI（`gh`）。例如在 Ubuntu 24.04 上可运行 `sudo apt update` 和 `sudo apt install python3.12 python3.12-venv git gh`。使用 WSL2 时，后续命令都在同一个 Linux 终端执行。
@@ -79,6 +81,8 @@ PYTHONPATH=../lmbase python -m finmy.workbench --dataset-root ../EPG-dataset --p
 | 默认人物 Search、Ark 向量与人物 Build | 一个 `ARK_API_KEY` 供三个环节使用。 |
 | 公共检索 | 默认启用百度、博查、Exa，分别对应 `BAIDUSEARCH_API_KEY`、`BOCHA_API_KEY`、`EXA_API_KEY`。按已开通渠道在「设置 → 搜索默认配置」调整。 |
 | 选用 TokenHub 模型 | 配置 `HUNYUAN_API_KEY`。区域有区别时在本机 `.env` 填写服务商给出的 `HUNYUAN_BASE_URL`。其他环节如继续使用 Ark，仍需 Ark 密钥。 |
+
+成员升级后，在「设置」核对研究策略、自适应阅读、模型和额度。默认不启用渠道退避。新任务可分别设置来源抓取、搜索渠道及方舟向量超时。恢复旧任务时以任务页显示的配置为准。[检索参数与计量](docs/person-epg/search/4-execution-and-workbench.md)
 
 设置页显示密钥的配置来源。保存密钥不产生模型或检索请求。新任务的模型和预算见[检索配置](configs/search.yml)与[人物构建操作](docs/person-epg/builder/usage.md)。
 

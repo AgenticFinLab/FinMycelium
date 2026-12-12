@@ -66,9 +66,45 @@ def _link(summary, label, target):
     return f'[{label}]({quote(os.path.relpath(target, summary.parent))})'
 
 
-def _stage_chain(root, catalog, entry, folder, files, paths):
+def _linked_native_build(root, catalog, entry, build_id):
+    if entry['kind'] != 'partial':
+        return False
+    for path in (selection_path(catalog).with_suffix('')/'imports').glob('*.json'):
+        imported = json.loads(native_file(root, path.relative_to(root).as_posix()))
+        intake = imported.get('intake') or {}
+        link = intake.get('native_successor') or {}
+        if (intake.get('version') == entry['package_version'] and link.get('member_binding') == entry['binding']
+                and link.get('draft_binding', {}).get('build_task_id') == build_id):
+            return True
+    return False
+
+
+def _check_native_successor(root, entry, record, base_files):
+    """Verify the registered native parent against the original partial, across native task IDs."""
+    intake = record['intake']
+    link = intake.get('native_successor') or {}
+    native = verify_package(base_files)
+    original = root/incoming_relative(root, entry)/'run'
+    state_raw = native_file(original, 'state.json')
+    state = json.loads(state_raw)
+    old_input = native_file(original, 'input.json')
+    old_graph = native_file(original, state['output'])
+    previous, current = json.loads(old_input), json.loads(base_files['input.json'])
+    scope = json.loads(old_graph)['event']['scope']
+    if (link.get('member_binding') != entry['binding'] or link.get('draft_binding') != native['binding']
+            or not link.get('object_mapping') or not re.fullmatch(r'[0-9a-f]{64}', intake.get('draft_state_sha256', ''))
+            or native['catalog'] != entry['catalog'] or digest(state_raw) != entry['binding']['state_sha256']
+            or digest(old_input) != entry['binding']['input_sha256'] or digest(old_graph) != entry['binding']['graph_sha256']
+            or scope != json.loads(base_files['epg.json'])['event']['scope']
+            or previous['user_query']['extras']['person_event'] != current['user_query']['extras']['person_event']
+            or current['samples'][:len(previous['samples'])] != previous['samples']):
+        raise ValueError('续建草稿无法核对原成员的构建、事件范围、输入或对象映射')
+
+
+def _stage_chain(root, catalog, entry, folder, files, paths, *, linked=False):
     """Retain each intermediate revision so a clean checkout can replay the selected version."""
     partial = entry['kind'] == 'partial'
+    build_id = json.loads(files['manifest.json'])['binding']['build_task_id'] if linked else entry['binding']['build_task_id']
     seen = set()
     while folder.name not in seen:
         seen.add(folder.name)
@@ -88,17 +124,21 @@ def _stage_chain(root, catalog, entry, folder, files, paths):
                 raise ValueError('归档父版本与成员交接或最终审核包不符')
             paths.add(origin)
             if not revision:
+                if linked:
+                    _check_native_successor(root, entry, record, files)
                 return
         if not revision:
             break
         parent = version_directory(catalog, revision['parent_version'])
         parent_files = folder_files(parent, PACKAGE_FILES)
         manifest = verify_package(parent_files, version=parent.name)
-        if (manifest['catalog'] != entry['catalog'] or manifest['binding']['build_task_id'] != entry['binding']['build_task_id']
+        if (manifest['catalog'] != entry['catalog'] or manifest['binding']['build_task_id'] != build_id
                 or revised_package(parent_files, revision) != (folder.name, files)):
             raise ValueError('内容修订无法从其登记父版本复演')
         folder, files = parent, parent_files
         if registered:
+            if linked:
+                _check_native_successor(root, entry, record, files)
             paths.update(folder/name for name in files)
             return
     raise ValueError('最终审核包无法追溯到成员的原始交接版本')
@@ -142,15 +182,18 @@ def prepare(root, *, stage=False):
         outcome = ('待续建' if docs else '待收尾') if partial else '待内容审核'
         version = '—'
         item = selected_review(catalog)
-        if item and item.get('recommendation_sha256') and item['binding']['build_task_id'] == entry['binding']['build_task_id']:
+        reviewed = item and item.get('recommendation_sha256')
+        same_build = reviewed and item['binding']['build_task_id'] == entry['binding']['build_task_id']
+        linked = reviewed and not same_build and _linked_native_build(root, catalog, entry, item['binding']['build_task_id'])
+        if same_build or linked:
             files = read_package(catalog, item)
             folder = version_directory(catalog, item['package_version'])
             ancestry = {item['binding']['input_sha256']}
             if 'base-input.json' in files:
                 ancestry.add(digest(files['base-input.json']))
-            if entry['binding']['input_sha256'] not in ancestry:
+            if not linked and entry['binding']['input_sha256'] not in ancestry:
                 raise ValueError('最终输入不能追溯到成员送审输入')
-            _stage_chain(root, catalog, entry, folder, files, paths)
+            _stage_chain(root, catalog, entry, folder, files, paths, linked=linked)
             review = saved_recommendation(catalog, item)
             advice = check_recommendation(review, item['binding'])
             report = recommendation_path(catalog, folder.name, item['recommendation_sha256'])
