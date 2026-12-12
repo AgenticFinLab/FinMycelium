@@ -1,5 +1,6 @@
 """Browse person catalogs, local runs and formally collected event artifacts."""
 
+import json
 from collections import defaultdict
 from functools import partial
 
@@ -67,8 +68,10 @@ def _material_section(store, ref, current, searches, scope, *, show_details=True
         with st.popover('查看已收录材料'):
             for handoff in manifest['search_handoffs']:
                 st.caption(f"检索 {handoff['search_task_id']} · 交接版本 {handoff['handoff_revision']}")
-                for gap in handoff.get('gaps', []):
-                    st.write(gap)
+                from .search_evidence import show_published, show_gaps
+                if 'builder-input.json' in current['files']:
+                    show_published(handoff, json.loads(current['files']['builder-input.json']))
+                show_gaps(handoff.get('gaps', []))
             for name, data in current['files'].items():
                 st.download_button(name, data, name, key='person-material-'+name, on_click='ignore')
     if current:

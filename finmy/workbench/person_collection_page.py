@@ -8,6 +8,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from .records import public_url
+from .search_evidence import show_published, show_gaps
 from .review_package import accepted_package
 from .review_record import review_parts
 from .ui import local_timestamp
@@ -42,11 +43,14 @@ def _search_details(material, sources):
         handoffs = manifest.get('search_handoffs', [])
         gaps = dict.fromkeys(gap for run in handoffs for gap in run.get('gaps', []))
         if gaps:
-            for gap in gaps:
-                st.write('• '+gap)
+            show_gaps(gaps)
         else:
             st.caption('交接记录未列出缺口。')
+        if manifest.get('confirmation', {}).get('note'):
+            st.text(manifest['confirmation']['note'])
         for run in handoffs:
+            if 'builder-input.json' in material['files']:
+                show_published(run, json.loads(material['files']['builder-input.json']))
             st.caption(f"检索任务 {run['search_task_id']} · 交接版本 {run['handoff_revision']}")
 
     if sources:
