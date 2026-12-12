@@ -2,6 +2,7 @@
 
 | Setting | Project baseline |
 | --- | --- |
+| Project profile | `gpt6.2-sol-high` |
 | Executor | Codex |
 | Model | GPT-6.2 Sol (`gpt-6.2-sol`) |
 | Reasoning effort | High (`high`) |
@@ -11,6 +12,22 @@ Select the model and reasoning effort in the Codex window, or start from the Fin
 
 ```bash
 codex -m gpt-6.2-sol -c 'model_reasoning_effort="high"'
+```
+
+For a supervisor-launched window, choose a launcher that sets both parameters explicitly. Inside the new or resumed review turn, from the same checkout, run:
+
+```bash
+python3 skills/review-person-epg/scripts/check_review_session.py
+```
+
+On success, record its model, effort, thread and turn ID alongside the review handoff. If the local session log is unavailable, verify both settings from the active turn's runtime metadata. If they differ or cannot be verified, continue any independent native Builder work and move the content review to a verified High turn. Preserve the earlier editor and reviewer settings when reusing existing artifacts.
+
+### Supplement and revise one event
+
+The supervisor fills in the event ID, exact parent version or native binding, previous review, inputs already acquired (or “none”), and a fresh working directory. Start one new window from the checkout containing the supplement workflow. Keep this assignment in the same window through handoff.
+
+```text
+Follow skills/review-person-epg/SKILL.md for {{event_id}}. Use parent {{parent_path_and_version}}, prior review {{review_path}}, and existing material {{material_path_or_none}}. Work in {{event_work_directory}}. Verify the parent, investigate the cited gaps, and use public original sources to supplement the evidence where needed. Record provenance and your actual session settings. Revise the existing graph, replay the receipt independently, and self-review the exact successor. Return the parent and successor hashes, paths to the evidence and review, recommendation, and remaining gaps to the supervisor. Keep shared repository and collection decisions with the supervisor.
 ```
 
 ### Review a member batch PR

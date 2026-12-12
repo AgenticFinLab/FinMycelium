@@ -1,6 +1,6 @@
 ---
 name: review-person-epg
-description: Audit and repair a complete Person Event EPG draft against its frozen evidence. For a partial build, resolve evidence-backed work offline and identify any unfinished Builder step that needs a checkpoint resume. Deliver a version-bound review and recommendation for the dataset owner.
+description: Audit and repair a Person Event EPG draft, including targeted source collection and replayable revisions when a review identifies missing evidence. For a partial build, resolve evidence-backed work offline and identify any unfinished Builder step that needs a checkpoint resume. Deliver a version-bound review and recommendation for the dataset owner.
 ---
 
 # Review a Person Event EPG
@@ -8,6 +8,10 @@ description: Audit and repair a complete Person Event EPG draft against its froz
 Review one event and one identifiable build at a time. A verified draft goes straight to content review and supported repairs. A partial needs a decision about the work still missing. The owner makes the formal collection decision.
 
 Use the [launch prompts and session settings](references/launch-template.md). The workbench and this Skill use the same [review.md template](assets/review-template.md). Keep stable section headings and artifact IDs. Write the report in English by default, or in the requested language. Preserve quotations in their source language.
+
+At the start of each content review or re-review turn, verify the actual model and effort using the launch template's session check. Use a verified GPT-6.2 Sol High turn for the version-bound recommendation. Previously prepared evidence, graph revisions and native Builder checkpoints keep their original attribution and remain available for that review.
+
+For a returned draft with an evidence gap, the supervisor assigns one event and pins its parent version and prior review. Open one fresh event window with the project profile `gpt6.2-sol-high`. Use the [supplement assignment](references/launch-template.md#supplement-and-revise-one-event) and [evidence revision procedure](references/revising-drafts.md#extending-a-reviewed-draft-with-new-evidence). Keep source collection, graph edits, independent replay and self-review in that window. Return the package and recommendation to the supervisor for verification and the owner's decision.
 
 ## 1. Establish exactly what is under review
 
@@ -20,6 +24,15 @@ python skills/review-person-epg/scripts/review_event.py "/path/to/run-or-package
 ```
 
 Use the input actually consumed by the build. When the Builder appended evidence, the base input explains the change and the effective input supplies the offsets. Preserve the submission and earlier reviews. For an old ZIP without its checks or manifest, obtain the matching native run or a fresh export.
+
+For native runs inspect `triage.next_step` and `triage.groups`. Each group points back to every
+unresolved task, the affected candidates, original citation locations and the latest objections.
+Verify the original reports, accepted neighbors and conflicts. Reconcile every underlying receipt
+even when a group has a single root cause. An unchanged support reference preserves its original
+premises and explanation. Check whether the quoted source actually supports the resulting claim.
+Use the guidance to prioritize inspection. Only the version-bound checks and a complete content
+review establish readiness. A failed final repair with complete coverage can merit offline closeout.
+Missing bodies, organization or relation-discovery scopes still require the corresponding native work.
 
 | What the records show | What Codex does |
 | --- | --- |
@@ -64,4 +77,4 @@ Reread the finished **review.md** as a reviewer. Independently reopen passages t
 python skills/review-person-epg/scripts/review_event.py "/path/to/run-or-package" --check-review "/working/directory/review.md"
 ```
 
-For a shared event, add `--prepare-for-owner "/path/to/EPG-dataset"` to the final check. This makes the report and the reviewed version available in the local pending queue. Deliver the report path, exact version, recommendation, consequential repairs and remaining limits. The owner can give their decision in the supervisor conversation or use the workbench. The supervisor records an authorized, version-specific outcome using the [collection runbook](../../docs/person-epg/workflow/supervisor-collection.md). An independent archive can also be staged from its verified native draft with the procedure in that runbook.
+When assigned to stage a shared event, add `--prepare-for-owner "/path/to/EPG-dataset"` to the final check. This makes the report and the reviewed version available in the local pending queue. Deliver the report path, exact version, recommendation, consequential repairs and remaining limits. The owner can give their decision in the supervisor conversation or use the workbench. The supervisor records an authorized, version-specific outcome using the [collection runbook](../../docs/person-epg/workflow/supervisor-collection.md). An independent archive can also be staged from its verified native draft with the procedure in that runbook.

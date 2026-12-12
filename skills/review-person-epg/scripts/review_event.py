@@ -14,6 +14,7 @@ from finmy.person_epg.event.closure import load_review, pending_items
 from finmy.person_epg.event.closure_support import support_groups
 from finmy.person_epg.event.validation import check_graph
 from finmy.person_epg.rendering import read_gantt
+from finmy.person_epg.progress import inspect_progress
 from finmy.search.state import digest
 from finmy.search.summary import directory_lock
 from finmy.workbench.catalog_actions import folder_files, replace_folder
@@ -30,6 +31,7 @@ def inspect_run(directory):
                 render_status=state.get('render_status'), reason=state.get('reason'), state_sha256=digest(raw_state),
                 graph=state.get('output'), facts=state.get('facts'), checks=state.get('checks'),
                 offline_revision_count=len(state.get('offline_revisions') or []))
+    info['triage'] = inspect_progress(directory, state, detail=True)
     if 'coverage' in state:
         info['coverage'] = {
             field: dict(Counter(row.get(field, 'unknown') for row in state['coverage']))
@@ -46,7 +48,8 @@ def inspect_run(directory):
                 or checks['run_id'] != state['run_id']):
             raise ValueError('中断运行的输入、图与检查记录不一致')
         info.update(input_sha256=state['input_sha256'], open_tasks=checks.get('unresolved_tasks', []),
-                    unresolved_tasks=len(checks.get('unresolved_tasks', [])), requires_resume=True)
+                    unresolved_tasks=len(checks.get('unresolved_tasks', [])),
+                    requires_resume=info['triage']['next_step'] not in ('closeout', 'evidence'))
     if state['execution_status'] != 'finished' or result not in ('draft', 'partial'):
         return info
     # The Builder can finish with facts and receipts before it has any focal Action to graph.
@@ -158,11 +161,14 @@ def main():
     action.add_argument('--template', type=Path, help='create a bound review in a new working file')
     action.add_argument('--check-review', type=Path, help='check the completed recommendation against this draft')
     action.add_argument('--apply-repairs', type=Path, help='apply a version-bound JSON edit ledger and rerender the draft')
+    parser.add_argument('--supplement-input', type=Path, help='append-only frozen successor input; ledger must include sample_reviews')
     parser.add_argument('--output', type=Path, help='working directory for immutable successor versions')
     parser.add_argument('--prepare-for-owner', type=Path, help='with --check-review, stage pending advice in a local dataset checkout')
     parser.add_argument('--archive-parent', type=Path, help='with --prepare-for-owner, verify an independent native draft and replay its reviewed version into the catalog')
     parser.add_argument('--from-intake', type=Path, help='bind a PR partial intake directory to its native draft successor')
     args = parser.parse_args()
+    if args.supplement_input and not args.apply_repairs:
+        parser.error('--supplement-input requires --apply-repairs')
     if args.from_intake and not args.archive_parent:
         parser.error('--from-intake requires --archive-parent')
     if bool(args.output) != bool(args.apply_repairs) or (args.prepare_for_owner and not args.check_review):
@@ -187,7 +193,14 @@ def main():
                 if source.is_dir() and args.output.resolve().is_relative_to(source):
                     raise ValueError('请在父版本目录之外保存后继修订')
                 files = files or native_files(source, info)
-                version, successor = revised_package(files, json.loads(args.apply_repairs.read_bytes()))
+                plan = json.loads(args.apply_repairs.read_bytes())
+                if args.supplement_input:
+                    from finmy.workbench.review_material import material_delta
+                    if not isinstance(plan, dict) or 'material_extension' in plan:
+                        raise ValueError('请仅指定一份补证输入')
+                    plan['material_extension'] = material_delta(json.loads(files['input.json']),
+                        json.loads(args.supplement_input.read_bytes()), plan.pop('sample_reviews', None))
+                version, successor = revised_package(files, plan)
                 folder = save_successor(args.output.resolve(), version, successor)
                 info = dict(result_status='draft', successor=str(folder), package_version=version,
                             binding=json.loads(successor['manifest.json'])['binding'])

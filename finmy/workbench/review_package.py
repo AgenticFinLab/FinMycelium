@@ -57,6 +57,20 @@ def store_package(catalog, version, files):
     return replace_folder(folder, files)
 
 
+def accepted_package(catalog, official):
+    """Read evidence only from the version named by the accepted decision."""
+    meta = official['review']
+    version = meta.get('package_version')
+    folder = version_directory(catalog, version)
+    files = folder_files(folder, PACKAGE_FILES)
+    manifest = verify_package(files, version=version)
+    if (manifest['catalog'] != {k: catalog[k] for k in IDENTITY}
+            or any(meta.get(k) != manifest['binding'][k] for k in FIELDS)
+            or any(official['files'][k] != files[k] for k in ('epg.json', 'gantt.html'))):
+        raise ValueError('正式成果与审核包不一致')
+    return folder, files, manifest
+
+
 def verify_package(files, *, version=None):
     """Verify a portable workbench package, including an exported ZIP, without a database."""
     from finmy.person_epg.event.validation import check_graph
@@ -95,6 +109,23 @@ def verify_package(files, *, version=None):
                 or receipt.get('kind') != 'content_review_revision'
                 or report.get('revision_sha256') != expected['revision.json']):
             raise ValueError('审核修订记录与草稿不一致')
+        if 'revision_session' in receipt:
+            session = receipt['revision_session']
+            keys = {'profile', 'model', 'reasoning_effort', 'session_id'}
+            if (not isinstance(session, dict) or set(session) != keys
+                    or not isinstance(session['profile'], str) or not session['profile'].strip()
+                    or any(v is not None and (not isinstance(v, str) or not v.strip()) for v in session.values())):
+                raise ValueError('修订窗口记录须包含项目配置名、实际模型、推理档位和会话 ID；未知值使用 null')
+        previous = receipt.get('parent_binding', {})
+        extended = 'material_extension' in receipt
+        if (not isinstance(previous, dict) or set(previous) != set(FIELDS)
+                or extended != (previous['input_sha256'] != binding['input_sha256'])):
+            raise ValueError('变更冻结材料需要补证记录')
+        if extended:
+            from .review_material import verify_extension
+            if 'base-input.json' not in files:
+                raise ValueError('补证后须保留原始交接输入')
+            verify_extension(payload, receipt['material_extension'])
     return manifest
 
 
