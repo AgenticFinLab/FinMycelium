@@ -106,12 +106,17 @@ class SearchController:
             state.save()
         self._sync_records(task_id)
 
-    def reassemble(self, task_id, max_chars, *, expand_context=False):
+    def reassemble(self, task_id, max_chars, *, expand_context=False, expected_parent=None):
         from .handoff import assemble, assemble_sources
         from .budget import BUDGET_POLICY
         with task_lock(self.root,task_id):
             state=SearchState(self.root,task_id)
             previous_revision = state.data.get('handoff_revision')
+            if expected_parent is not None:
+                from .recovery import verify_parent
+                verify_parent(self.root, task_id, self.inspect(task_id), expected_parent)
+                if not previous_revision:
+                    raise ValueError('尚无可重组的原始交接')
             old=json.loads((state.run_dir/'selection.json').read_text())
             complete_path=state.run_dir/'complete_material.json'
             if expand_context and (old.get('mode') != 'sources' or not complete_path.exists()):
@@ -131,6 +136,9 @@ class SearchController:
             else:
                 payload = assemble(state,old['selected']+[{k:v for k,v in s.items() if k!='omission_reason'} for s in old['omitted']],
                                 gaps=old['gaps'],reason=old['reason'],max_chars=max_chars)
+            state.data.setdefault('assembly_history', []).append(dict(
+                previous_revision=previous_revision, revision=state.data['handoff_revision'],
+                max_chars=max_chars, expand_context=expand_context))
             selected = json.loads((state.run_dir/'selection.json').read_text(encoding='utf-8'))
             state.data['status'] = 'finished' if payload['samples'] and selected['reason'] != 'insufficient' else 'insufficient'
             state.save()

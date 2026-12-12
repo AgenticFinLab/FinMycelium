@@ -45,7 +45,7 @@ SEARCH_KEYS = ('providers', 'max_results', 'max_search_requests', 'max_read_sour
                'max_model_calls', 'max_read_chars', 'max_builder_material_chars',
                'max_model_context_chars', 'timeout', 'search_timeout', 'max_download_bytes',
                'publication_start', 'publication_end', 'include_domains',
-               'exclude_domains', 'baidu_rewrite', 'lm_name', 'allow_network', 'memory_mode')
+               'exclude_domains', 'baidu_rewrite', 'lm_name', 'allow_network', 'memory_mode', 'provider_backoff')
 CATALOG_KEYS = ('kind', 'person_id', 'person_name', 'storyline_id', 'storyline_name',
                 'event_id', 'event_name', 'event_dir', 'snapshot_sha256', 'files')
 SOURCE_FIELDS = ('source_id', 'title', 'url', 'published_at', 'status', 'version', 'in_input')
@@ -462,6 +462,15 @@ def export_search(search_root, task_id):
                    'gaps': selection.get('gaps', []), 'token_usage': token_usage,
                    'monetary_cost': search_cost(run, data), 'content_review': 'not_implied_by_execution',
                    'handoff': input_manifest(payload) if payload else None}
+        if task.get('supersedes_search'):
+            from finmy.search.receipt import cumulative_usage, parent_chain
+            parents = parent_chain(task)
+            record['search_parents'] = parents
+            summary['cumulative_requests'] = cumulative_usage(data['usage'], parents)
+        if data.get('reading_totals'):
+            summary['reading_totals'] = data['reading_totals']
+        if data.get('provider_health'):
+            summary['provider_health'] = data['provider_health']
         if embedding_batches:
             from finmy.search.embedding import usage_summary
             summary['embedding_usage'] = usage_summary(embedding_batches)

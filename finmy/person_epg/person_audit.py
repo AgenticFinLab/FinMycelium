@@ -144,6 +144,12 @@ def _accepted(catalog, entries):
                   relation_types=dict(Counter(r['type'] for r in graph['relations'])),
                   origin=origin, counts=counts, recommendation=meta['recommendation'], decided_by=meta['decided_by'],
                   search_id=handoff['search_task_id'])
+    # search_collection verified this receipt against the shared initial samples.
+    if 'core_review' in handoff:
+        review = handoff['core_review']
+        record['search_review'] = dict(questions=len(review['core']),
+            citations=sum(len(c['evidence']) for c in review['core']),
+            parents=len(review['parents']), cumulative_usage=review['cumulative_usage'])
     return record, graph, meta, handoff
 
 

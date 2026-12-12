@@ -7,7 +7,9 @@ from pathlib import Path
 from finmy.dataset import DatasetCatalog, dataset_root, output_directory, save_dataset_root, search_task
 from finmy.local_environment import load_search_environment
 from finmy.search.control import SearchController, task_lock
-from finmy.search.state import SearchConfig
+from finmy.search.state import SearchConfig, digest as search_digest, now
+from finmy.search.receipt import cumulative_usage, parent_chain
+from finmy.search.recovery import binding, successor
 from finmy.workbench.build_tasks import BuildController, ROOT
 from finmy.workbench.catalog_actions import search_collection
 from finmy.workbench.domain import digest
@@ -37,7 +39,9 @@ def scope_digest(selection):
 
 
 def search_summary(tid, data):
-    return dict(search_id=tid, event=data['task']['catalog']['event_id'], status=data['status'],
+    chain = parent_chain(data['task'])
+    return dict(search_id=tid, parents=chain, cumulative_usage=cumulative_usage(data['usage'], chain),
+                event=data['task']['catalog']['event_id'], status=data['status'],
                 reason=data.get('stop_reason'), usage=data.get('usage'), revision=data.get('handoff_revision'))
 
 
@@ -85,8 +89,15 @@ class Supervisor:
         if scope_digest(s) != scope_digest(live):
             raise ValueError('目录范围已变化，请重新预览')
 
-    def _search(self, tid):
+    def _same_event(self, tid):
         data = self.searches.inspect(tid)
+        previous = data['task'].get('catalog', {})
+        if any(previous.get(k) != self.selection[k] for k in ('root','kind','person_id','event_id')):
+            raise ValueError('检索任务与所选事件不一致')
+        return data
+
+    def _search(self, tid):
+        data = self._same_event(tid)
         task = data['task']
         if (identity(task['catalog']) != identity(self.selection)
                 or scope_digest(task['catalog']) != scope_digest(self.selection)
@@ -125,12 +136,27 @@ class Supervisor:
         return search_summary(tid, self._search(tid))
 
     def materials(self, tid):
-        data = self._search(tid)
+        data = self._same_event(tid)
         selection = data.get('selection') or {}
         raw = data.get('builder_input') or {}
         samples = raw.get('samples', [])
         info = dict(search_summary(tid, data), samples=len(samples), characters=sum(len(s['content']) for s in samples),
                     coverage=selection.get('scope_coverage'), gaps=selection.get('gaps', []), ready=False)
+        task = data['task']
+        info.update(config=search_config(data['config']), lineage_limits=task.get('lineage_limits'),
+                    parent_sha256=search_digest(binding(tid, data)), scope=task['research_scope'],
+                    scope_changed=(scope_digest(task['catalog']) != scope_digest(self.selection)
+                                   or task['research_scope'] != scope_for(self.selection)),
+                    requirements=(data.get('scope_contract') or {}).get('requirements', []),
+                    sources_path=str(self.searches.root/tid/'sources'),
+                    reading_totals=data.get('reading_totals', {}),
+                    provider_health=data.get('provider_health', {}))
+        revision = data.get('handoff_revision')
+        if revision and revision.isalnum():
+            folder = self.searches.root/tid/'runs/initial/handoffs'/revision
+            info.update(input_path=str(folder/'builder_input.json'), selection_path=str(folder/'selection.json'))
+        if info['scope_changed']:
+            return dict(info, blocker='原范围已变化，请核对新范围后准备独立后继')
         if data['status'] not in {'finished','insufficient','limit','failed'} or not samples:
             return info
         try:
@@ -138,9 +164,36 @@ class Supervisor:
         except ValueError as exc:
             info['blocker'] = str(exc)
             return info
-        info.update(ready=True, material_sha256=digest(dict(input=bundle, provenance=provenance)),
-                    input_path=str(self.searches.root/tid/'runs/initial/handoffs'/provenance['handoff_revision']/'builder_input.json'))
+        info.update(ready=True, material_sha256=digest(dict(input=bundle, provenance=provenance)))
         return info
+
+    def reassemble(self, tid, parent, max_chars, *, expand_context=False):
+        self._active_event()
+        if not parent or max_chars <= 0:
+            raise ValueError('重组需要原交接指纹和正字符上限')
+        with task_lock(self.workspace/'supervisor', digest(identity(self.selection))):
+            self._search(tid)
+            self.searches.reassemble(tid, max_chars, expand_context=expand_context, expected_parent=parent)
+        return self.materials(tid)
+
+    def recover(self, tid, parent, expected_scope, note, *, review=None,
+                changed_scope=False, model_ceiling=None, search_ceiling=None):
+        self._active_event()
+        if scope_digest(self.selection) != expected_scope:
+            raise ValueError('请按 plan 返回的研究范围指纹确认')
+        with task_lock(self.workspace/'supervisor', digest(identity(self.selection))):
+            old = self._same_event(tid)['task']
+            changed = (scope_digest(old['catalog']) != expected_scope
+                       or old['research_scope'] != scope_for(self.selection))
+            if changed != changed_scope:
+                raise ValueError('研究范围变更必须按新范围显式确认')
+            task = search_task(self.selection, **scope_for(self.selection))
+            task['scope_confirmation'] = dict(time=now(), scope_sha256=search_digest(task['research_scope']),
+                                              basis='Supervisor confirmed successor scope')
+            profile = SearchConfig(**load_defaults(self.searches.root/'profile.json'))
+            new = successor(self.searches, tid, parent, task, profile, note=note, review=review,
+                            changed_scope=changed, model_ceiling=model_ceiling, search_ceiling=search_ceiling)
+        return self.materials(new)
 
     def _new_build(self):
         builds = self._builds(create=True)
@@ -241,6 +294,22 @@ def main(argv=None):
     collected = actions.add_parser('use-collected')
     collected.add_argument('--manifest-sha256', required=True)
     collected.add_argument('--note', required=True)
+    for action in ('reassemble','recheck','prepare-supplement'):
+        sub = actions.add_parser(action)
+        sub.add_argument('task_id')
+        sub.add_argument('--parent-sha256', required=True)
+        if action == 'reassemble':
+            sub.add_argument('--max-chars', required=True, type=int)
+            sub.add_argument('--expand-context', action='store_true')
+        else:
+            sub.add_argument('--scope-sha256', required=True)
+            sub.add_argument('--note', required=True)
+            if action == 'recheck':
+                sub.add_argument('--review-json', required=True, type=Path)
+            else:
+                sub.add_argument('--changed-scope', action='store_true')
+                sub.add_argument('--model-ceiling', type=int)
+                sub.add_argument('--search-ceiling', type=int)
     for action in ('search','materials','freeze','build','resume','status','handoff'):
         sub = actions.add_parser(action)
         sub.add_argument('task_id')
@@ -258,6 +327,18 @@ def main(argv=None):
             result = sup.plan()
         elif args.action == 'prepare-search':
             result = sup.prepare_search(args.scope_sha256)
+        elif args.action == 'reassemble':
+            result = sup.reassemble(args.task_id, args.parent_sha256, args.max_chars,
+                                    expand_context=args.expand_context)
+        elif args.action == 'recheck':
+            checks = json.loads(args.review_json.read_bytes())
+            if not isinstance(checks,dict):
+                raise ValueError('需要补核清单对象')
+            result = sup.recover(args.task_id, args.parent_sha256, args.scope_sha256, args.note, review=checks)
+        elif args.action == 'prepare-supplement':
+            result = sup.recover(args.task_id, args.parent_sha256, args.scope_sha256, args.note,
+                                 changed_scope=args.changed_scope, model_ceiling=args.model_ceiling,
+                                 search_ceiling=args.search_ceiling)
         elif args.action == 'search':
             result = sup.search(args.task_id, allow_network=args.allow_network)
         elif args.action == 'use-collected':

@@ -188,6 +188,8 @@ class BuildController:
                 raise ValueError('人物 event 需要一份明确的检索交接记录')
             handoff = handoffs[0]
             provenance = {key: handoff[key] for key in ('search_task_id', 'handoff_revision', 'search_input_sha256')}
+            if handoff.get('core_review'):
+                provenance['core_review'] = handoff['core_review']
             provenance['catalog'] = {**manifest['catalog'], 'root': str(Path(owner).resolve())}
             if supervisor_confirmation is not None:
                 event = bundle['user_query']['extras']['person_event']
