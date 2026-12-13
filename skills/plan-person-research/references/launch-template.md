@@ -16,9 +16,9 @@ Select the model and effort in the Codex window, or start a research session fro
 codex -m gpt-6.2-sol -c 'model_reasoning_effort="high"' --search
 ```
 
-For a person selected from `EPG-dataset/person-epg/plan-person.csv`, copy that row’s `initial_prompt` and `revision_prompt`. They use the templates below and a plan path relative to the FinMycelium checkout. Start with the sibling EPG-dataset checkout writable, for example by adding `--add-dir ../EPG-dataset` to the command above when running it from FinMycelium.
+Use the two templates below for each person. Check the sibling dataset's `person-epg/people.csv` for existing names, aliases and IDs. For a registered person, use the plan path from that row. For a new person the supervisor reserves an ID and directory locally. Include those details in the assignment when dispatching parallel sessions. Give each window write access to its own directory, for example with `--add-dir "../EPG-dataset/person-epg/<person directory>"` after creating the directory.
 
-For a new task, send the initial prompt, then the revision prompt after delivery. Revision covers self-review, catalog filtering, final numbering for a new catalog, a directory for every retained event, the progress CSV, the generated source CSV, and the README entry. It can proceed without feedback from another window. This completes the normal planning cycle; retain open questions for event-level work. Use the same revision prompt for later updates when needed.
+Send the initial prompt first. After delivery, send the revision prompt in the same session. The second round prepares the event directories, progress CSV, source export and person README. The supervisor checks the results and registers the person and classification. For a later revision, use the revision prompt with the existing plan path.
 
 ## Initial research prompt
 
@@ -32,7 +32,7 @@ Research methods, source requirements, and deliverable structure remain in [SKIL
 
 ## Revision prompt
 
-Replace the plan path. The agent follows the current Skill to assess the plan and prepare its files and directories. A new session can use this prompt with access to the plan and the same settings.
+Replace `{{research_plan_path}}` with the quoted path from the FinMycelium checkout, for example `"../EPG-dataset/person-epg/Warren Buffett/research-plan.md"`. The agent follows the current Skill to assess the plan and prepare its files and directories. A new session can use this prompt with access to the plan and the same settings.
 
 ```text
 Re-read skills/plan-person-research/SKILL.md and its template, then review {{research_plan_path}} and revise where needed. After review, create the directories that are ready according to the skill and update the directory tree. Save the plan and summarize changes, created directories, and remaining questions.

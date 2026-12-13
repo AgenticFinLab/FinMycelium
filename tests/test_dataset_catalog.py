@@ -56,6 +56,27 @@ def test_person_plan_identity_sources_and_scope(tmp_path):
     assert 'event_id' not in task  # Not a workbench Store ID.
 
 
+def test_person_classification_stays_in_catalog_without_changing_research(tmp_path):
+    root = fixture_dataset(tmp_path)
+    catalog = DatasetCatalog(root)
+    original = catalog.select('PERSON-EVENT-TEST', 'PERSON-TEST')
+    row = dict(original['person_row'], domain='Public Policy and Economic Governance',
+               subdomain='Central Banking')
+    fields = 'person_id,name,aliases,domain,subdomain,coverage,research_plan,status,owner,notes'.split(',')
+    csv_file(root / 'person-epg/people.csv', fields, [row])
+    assert catalog.people() == [row]
+    updated = catalog.select('PERSON-EVENT-TEST', 'PERSON-TEST')
+    assert updated['person_row'] == row
+    assert updated['snapshot_sha256'] != original['snapshot_sha256']
+    assert updated['event_dir'] == original['event_dir']
+    assert updated['event_row'] == original['event_row']
+    scope = dict(period='1995', include='Appointment only', exclude='Later term')
+    before, after = (search_task(s, **scope) for s in (original, updated))
+    assert before.pop('catalog') == original
+    assert after.pop('catalog') == updated
+    assert before == after
+
+
 @pytest.mark.parametrize('mutation', ['missing', 'duplicate', 'person', 'storyline'])
 def test_plan_mismatch_is_actionable(tmp_path, mutation):
     root = fixture_dataset(tmp_path)
