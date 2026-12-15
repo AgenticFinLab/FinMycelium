@@ -165,7 +165,7 @@ class BuildController:
     def create_person_from_collection(self, catalog, config=None, *, expected_manifest, confirmed=False,
                                       supervisor_confirmation=None, supervisor_scope=None):
         """Start from the reviewed catalog input even on a checkout with no search runtime."""
-        from finmy.dataset import catalog_event_directory
+        from finmy.dataset import catalog_event_directory, search_task, target_digest
         from finmy.search.summary import directory_lock
         from .catalog_actions import search_collection
         if not confirmed:
@@ -187,14 +187,24 @@ class BuildController:
             if len(handoffs) != 1:
                 raise ValueError('人物 event 需要一份明确的检索交接记录')
             handoff = handoffs[0]
+            # Unbound workbench replay preserves the original package and its scope.
+            # Never apply a current proposal to a package missing its confirmation.
+            if catalog.get('target_id') or supervisor_confirmation is not None:
+                expected = dict(period=catalog['period'], include=catalog['scope_include'], exclude=catalog['scope_exclude'])
+                planned = search_task(catalog, **expected)
+                original = manifest['catalog']
+                if ((original.get('target_id') or 'general') != (catalog.get('target_id') or 'general')
+                        or original.get('goal_id') != catalog.get('goal_id')
+                        or original.get('target_sha256') != target_digest(planned)
+                        or manifest.get('research_scope') != expected
+                        or bundle['user_query']['extras']['person_event']['scope'] != expected):
+                    raise ValueError('收录的检索范围或个人目标与本次确认不一致')
             provenance = {key: handoff[key] for key in ('search_task_id', 'handoff_revision', 'search_input_sha256')}
             if handoff.get('core_review'):
                 provenance['core_review'] = handoff['core_review']
             provenance['catalog'] = {**manifest['catalog'], 'root': str(Path(owner).resolve())}
             if supervisor_confirmation is not None:
-                event = bundle['user_query']['extras']['person_event']
-                expected = dict(period=catalog['period'], include=catalog['scope_include'], exclude=catalog['scope_exclude'])
-                if event['scope'] != expected or not supervisor_scope or not supervisor_confirmation.strip():
+                if not supervisor_scope or not supervisor_confirmation.strip():
                     raise ValueError('收录的检索范围与本次确认不一致')
                 provenance.update(supervisor_scope=supervisor_scope, supervisor_confirmation=supervisor_confirmation.strip())
             provenance['collected_input'] = dict(directory=str(collection['directory'].relative_to(owner)),

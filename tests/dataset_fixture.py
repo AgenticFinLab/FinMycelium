@@ -1,5 +1,6 @@
 """Synthetic dataset only; callers own and remove the temporary root."""
 import csv
+import json
 from pathlib import Path
 
 EVENT_FIELDS = 'event_id,event_name,domain,category,description,period,scope_include,scope_exclude,keywords,source_hints,status,owner,epg_path,gantt_path,review_path,notes'.split(',')
@@ -72,3 +73,20 @@ Pending confirmation.
 '''
     (root / 'person-epg/Example Person/research-plan.md').write_text(plan, encoding='utf-8')
     return root
+
+
+def add_targets(root, targets, event_id='PERSON-EVENT-TEST'):
+    path = Path(root) / 'person-epg/Example Person/research-plan.md'
+    text = path.read_text(encoding='utf-8')
+    block = '```person-targets-v1\n' + json.dumps(dict(event_id=event_id, targets=targets)) + '\n```\n'
+    path.write_text(text.replace('\n## 5.', '\n' + block + '\n## 5.'), encoding='utf-8')
+    return path
+
+
+def add_goal_targets(root, goals, targets, event_id='PERSON-EVENT-TEST'):
+    path = add_targets(root, targets, event_id)
+    text = path.read_text(encoding='utf-8').replace('person-targets-v1', 'person-targets-v2')
+    header = json.dumps(dict(person_id='PERSON-TEST', goals=goals))
+    text = text.replace('\n## 2.', '\n```person-goals-v1\n' + header + '\n```\n\n## 2.')
+    path.write_text(text, encoding='utf-8')
+    return path

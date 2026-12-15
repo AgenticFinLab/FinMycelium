@@ -18,6 +18,7 @@ from finmy.workbench.ui import heading, status as show_status, stats, empty
 from finmy.workbench.search_history import budget_policy_label, experiment_runs
 from finmy.workbench.material_status import confirmed_builds, saved_confirmations
 from .cost_panel import cost_panel
+from .research_scope import choose_target, show_changes, show_target
 from .task_cost import search_cost
 from .search_evidence import show_core, show_gaps, show_presentation
 
@@ -35,6 +36,7 @@ def task_panel(controller, task_id, store, read_only=False, data=None):
     if catalog:
         st.caption(f"目录 event：{catalog['event_id']} · {catalog['event_dir']}")
         if catalog['kind'] == 'person_event':
+            show_target(data['task'])
             st.info('人物任务固定当前 event；检查实际材料后，可保存独立的原生人物构建任务。')
         summary_panel(controller, task_id, data, active=active, read_only=read_only)
     adopted = confirmed_builds(task_id, data, saved_confirmations(store.root))
@@ -342,8 +344,19 @@ def search_form(store, catalog=None, previous_task=''):
     if catalog:
         chosen = []
         event_id = ''
-        event = {'description':catalog['description'], 'keywords':catalog['key_words'], 'source_hints':catalog['seed_urls']}
         case_key = 'ui-search-catalog-' + digest([catalog['snapshot_sha256'], previous_task])[:16] + '-'
+        if catalog.get('research_targets'):
+            try:
+                catalog = choose_target(catalog, case_key+'target')
+            except (OSError, ValueError) as exc:
+                st.error(str(exc))
+                return
+            if catalog is None:
+                return
+            case_key += digest([catalog.get('goal_id'), catalog['target_id']])[:16] + '-'
+        elif catalog['kind'] == 'person_event':
+            st.caption('个人行为目标未评估，沿用通用事件研究。')
+        event = {'description':catalog['description'], 'keywords':catalog['key_words'], 'source_hints':catalog['seed_urls']}
     else:
         selected_ids = st.session_state.pop('search_event_ids', None)
         if selected_ids is not None or st.session_state.get('ui-search-origin') == '普通事件主表':
@@ -374,14 +387,24 @@ def search_form(store, catalog=None, previous_task=''):
             if is_batch:
                 st.info(f'已选择 {len(chosen)} 个事件，各自采用主表中的名称、研究要求与范围。')
             if catalog:
-                from finmy.dataset import search_task
+                from finmy.dataset import search_task, target_digest
                 period = st.text_input('本次研究时期',catalog['period'],key=case_key+'period')
                 scope_include = st.text_area('本次纳入范围',catalog['scope_include'],key=case_key+'include')
                 scope_exclude = st.text_area('本次排除范围',catalog['scope_exclude'],key=case_key+'exclude')
                 st.caption('修改仅用于本次任务。活动时期不会自动变成资料发表日期筛选。')
                 query = ''
                 if scope_include.strip() and catalog['description'].strip():
-                    query = search_task(catalog,period=period,include=scope_include,exclude=scope_exclude)['query_text']
+                    try:
+                        preview = search_task(catalog,period=period,include=scope_include,exclude=scope_exclude)
+                    except ValueError as exc:
+                        st.error(str(exc))
+                        return
+                    query = preview['query_text']
+                    if catalog.get('research_targets'):
+                        show_target(preview)
+                        st.caption(f"保存目录 · {catalog['event_dir']}")
+                        if previous_task:
+                            show_changes(root, previous_task, preview)
                 with st.expander('实际搜索要求预览'):
                     st.text(query or '请补齐研究范围与主表中的事件说明。')
             elif is_batch:
@@ -443,7 +466,14 @@ def search_form(store, catalog=None, previous_task=''):
                 st.caption(f"搜索模型：{lm_name or '未设置'} · 正文阅读：{reader}")
                 options['research_direction'] = research_policy_panel(defaults, key=config_key+'embedding')
             enabled = st.checkbox('允许启动后调用外部搜索与模型',value=False,key=config_key+'allow')
-            confirmed = st.checkbox('确认本次研究范围与保存目录',value=False,key=case_key+'confirmed') if catalog else False
+            confirmed = False
+            if catalog:
+                confirmation_key = case_key+'confirmed'
+                if catalog.get('research_targets') and query:
+                    confirmation_key += digest([target_digest(preview), preview['research_scope'], query,
+                                                keywords, seeds, fixed])
+                confirmed = st.checkbox('确认本次研究范围与保存目录', value=False, key=confirmation_key,
+                                        disabled=bool(catalog.get('research_targets') and not query))
             st.caption('保存任务不会发起调用；明确启动后才运行。')
             save = st.button('保存检索任务',type='secondary' if catalog else 'primary',icon=':material/add:',width='stretch')
             start_search = st.button('确认并开始搜索',type='primary',icon=':material/play_arrow:',width='stretch') if catalog else False

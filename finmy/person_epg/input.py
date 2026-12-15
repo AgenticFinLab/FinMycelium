@@ -53,6 +53,7 @@ def validate_input(payload):
 
 
 def freeze_search_input(controller, task_id, *, confirmed=False):
+    from finmy.dataset import validate_target_confirmation
     if not confirmed:
         raise ValueError('请先确认实际构建材料与已知缺口')
     with task_lock(controller.root, task_id):
@@ -66,6 +67,7 @@ def freeze_search_input(controller, task_id, *, confirmed=False):
             raise ValueError('请先等待检索结束并检查材料')
         if task.get('scope_confirmation', {}).get('scope_sha256') != digest(task.get('research_scope')):
             raise ValueError('任务范围尚未确认或已变化')
+        validate_target_confirmation(task)
         original = data.get('builder_input')
         revision = data.get('handoff_revision', '')
         if not original or not original.get('samples') or not revision.isalnum():

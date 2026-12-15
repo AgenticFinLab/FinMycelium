@@ -74,15 +74,25 @@ These are research responsibilities, not a fixed number of search rounds or a ri
 
 Resolve the name, aliases, important roles, and relevant organizations to avoid identity confusion. Use sourced biographical overviews, official disclosures, public interviews, historical records, and reliable reporting to understand significant experiences and changes within the requested scope.
 
+In round one, identify recurring choices within each role, when the relevant names and roles applied, and which records identify individual participants. Summarize the behavior of interest and identity clues in section 1. Where the user has no preferred behavior, let the sources guide discovery.
+
+For simulation research, first specify the choice to study and what counts as one occasion to choose. For example, setting a purchase pace, changing a risk stance and explaining results to clients call for different evidence. Record one or more proposed goals in section 1 using the template's `person-goals-v1` block. Give each goal the behavior types that answer it and the observations needed to compare cases. Include the action itself. Set those requirements from the research question before inspecting which cases would qualify. A goal may have no matching cases.
+
+Choose `required` to reflect the comparison. Studying which feasible option a person selected under a binding limit calls for alternatives and constraints. Studying the person's stated reasons also calls for rationale. Do not relax a goal to admit available cases. Keep any newly discovered purpose as a separate proposal in section 5 until the owner adopts it.
+
 Build an understanding of the subject before choosing categories. Do not impose a fixed biography outline and then search for material to fill every category. Model knowledge can help generate queries, but is not a source that has been checked.
 
 ### 2. Discover concrete events
 
 Look for experiences with a continuing object, objective, or identifiable boundary, such as a particular investment, project, tenure, collaboration, charitable arrangement, or dispute. Record the person's actual connection to each matter instead of attributing every organizational action to the individual.
 
+First explore the requested scope across periods and roles, including ordinary work and unsuccessful outcomes. Preserve well-supported behaviors outside the initial goals with their actual type. Then look for contrasts within comparable roles. Did the person respond differently under similar conditions, or make the same choice under different limits? Look for dissent, refusals, waiting, reversals and losses. Establish that the person could act and deliberately refrained before recording inaction. Several reports of one choice count once.
+
+For an existing catalog, check earlier plans, reviews and recorded actions for personal choices worth retaining. A matching event title can hide a lost decision within it. Consult source indexes across events for leads, especially long interviews covering several periods. Reopen the relevant passage and cite it under the behavior it supports. A saved URL, earlier summary or graph label alone cannot establish the claim.
+
 Follow names, organizations, projects, dates, agreements, and reporting leads found in the material. Seek sources covering different periods or perspectives. Read relevant page or document content; search titles and snippets are discovery leads, not automatically sufficient evidence.
 
-When adding sources, consider biographies, biographical case studies, and extended interviews that clarify the person's role or the course of an event. Prefer freely downloadable full texts when available. Index the edition consulted once. In the Search leads of each event it supports, reuse its source ID and say where you found the relevant passage and what it adds to that event.
+When adding sources, consider biographies, biographical case studies, and extended interviews that clarify the person's role or the course of an event. Prefer freely downloadable full texts when available. Index the edition consulted once. Cite the passage and its contribution using the source ID in the shared event description or the relevant target only.
 
 An annual report, a meeting, or a shared date does not automatically make unrelated matters one event. Conversely, a continuing matter mentioned across years or multiple sources should not become duplicate events. If a meeting's own process is the research subject, assess its boundary as a candidate in its own right.
 
@@ -102,6 +112,46 @@ A candidate is ready to propose for user confirmation when:
 
 Use `Public-source support` for candidates meeting these planning conditions. During initial research, `To verify` may mark unresolved existence, personal connection, or scope. By the end of revision, resolve the issue, narrow the event to a supported and usable scope, or omit it from the event table, event descriptions, CSV, and directory tree. If useful, briefly state the exclusion and its reason in coverage notes; do not create a deferred-task queue. Missing detailed actions, exact dates, or transaction terms can remain downstream research questions without preventing a supported planning candidate. This step does not need to acquire all evidence required by the Builder; source support is separate from user confirmation and graph acceptance.
 
+#### Assess each proposed personal behavior separately
+
+Ask what the person did, if anything, at a particular point. A decision and a later explanation of its results are separate targets within the same event, directory and progress row. Assess each independently of the event's `Public-source support`. For simulation goals use one `person-targets-v2` block under Further research. For behavior research without a simulation goal, use `person-targets-v1`. Existing v1 events retain their attribution assessment and have no assessment of goal fit.
+
+For each target identify the decision window. Use these questions to guide reading where relevant.
+
+- What information reached the person before the choice? Date any later recollection separately. Keep subsequent outcomes out of that information.
+- What could the person actually do? Check competing proposals, rejected terms, drafts or minutes. Separate feasible alternatives from hypothetical opposites and options already ruled out.
+- What limited the choice? Look for a dated mandate, approval requirement, deadline or resource limit that applied to this person. Separate a binding constraint from a preference or an explanation offered later.
+- What tradeoff did the person describe? Compare the account with those of other participants. If feedback led to a reassessment, document what was learned and when. Give a later independent choice its own situation within the same matter.
+
+Leave private motives, unsupported options and causal links open. Do not turn planning judgments into action sequences, rewards or training labels.
+
+Locate the narrowest fact each read passage supports, even if only contextual. Identify other possible actors and what evidence could distinguish their roles. Keep unexamined sources as leads. Record conflicting readings with locators, what could change the recommendation, and what would remain unknown if the lead fails.
+
+| Recommendation | Basis and next step |
+| --- | --- |
+| `priority` | A specific passage identifies the person acting alone or jointly on this target. Verify the circumstances and basis for the choice. |
+| `verify` | Attribution is open. A particular passage, participant or archive could distinguish competing accounts. Ask which role, if any, the person had. |
+| `background` | Only a title, an institutional outcome or a different behavior is supported, with no concrete way to resolve attribution. Retain the event and revisit the target if new material appears. |
+
+Keep older events without a block unassessed. Do not infer targets from existing prose or change progress on account of a recommendation.
+
+#### Check the fit of a target to each simulation goal
+
+In round one, classify the behavior being investigated, even when the actor remains uncertain. For each v2 target record the information available to the person, documented alternatives, constraints, the person's action and any reasons the person stated. Tie each entry to a read passage in that target's evidence. Use JSON `null` for an unknown. A public price may be known to the researcher while the person's knowledge of it remains unknown. Preserve the date and retrospective character of later explanations. Never enter another actor's decision, a fund's result or an inferred motive as the person's action or reason.
+
+Use `observation_sources` to connect supported fields to their evidence IDs. Check the locator and claim for each field. Keep common questions in `core_questions`. Put additional probes that matter only for one matching goal in `questions_by_goal`. Ask what a specific record could establish, allowing for evidence that someone else acted. The template shows both optional fields. Older plans need no automatic conversion.
+
+In round two, first review attribution. Then apply the following rules in order for each goal. Keep the evidence recommendation unchanged when switching goals.
+
+| Condition | Research route |
+| --- | --- |
+| Evidence recommendation is `background` | `background` · Preserve the context. Do not dispatch this target. |
+| The target's `behavior_type` is outside the goal's `behavior_types` | `other` · Retain it for a different question. |
+| Evidence recommendation is `verify` or any observation required by the goal is unknown | `verify` · Address the gap in the common or goal-specific questions. Identify a record that could resolve it and the limit if unavailable. |
+| Matching `priority` target with the required observations documented | `candidate` · Propose the case for verification. Check the attribution, time and source support before drawing conclusions. |
+
+An explicit vote against a motion or a documented refusal can be a choice. Evidence that someone else alone had authority can resolve the attribution question. Keep that finding separate from evidence that the focal person chose to abstain. Neither a filled field nor a candidate route establishes a training example.
+
 ### 4. Organize storylines and resolve duplication or overlap
 
 Group the discovered events into storylines, explaining what each grouping covers and how it differs from the others. Revisit candidate groupings when new evidence changes the picture. Do not prescribe a fixed number of groups or invent matters to make the structure symmetrical.
@@ -112,16 +162,26 @@ If a confirmed plan needs a rename, split, or merge, propose the change and its 
 
 ### 5. Review the plan and decide when to stop
 
-Before delivery, make one substantive review across four areas:
+In round two, use the [offline review](scripts/review_decisions.py) to inspect a simulation plan before handoff. Run from the FinMycelium checkout with the saved Markdown path. Add `--baseline-plan` when an earlier plan with comparable IDs is available. Use `--json` for structured output. No CSV or live task is needed.
 
-- **Catalog and boundaries:** Check storyline groupings and events that may be duplicated, too broad, or unnecessarily fragmented.
-- **Sources and personal connection:** Check that recommended events and the person's connection have support in read material; do not substitute organizational actions for personal actions.
-- **Coverage and omissions:** Revisit the requested periods, roles, and topics. Check whether popular matters dominate the research or significant experiences remain unexplored. Use targeted follow-up research for important gaps, allowing new material to revise the initial interpretation.
-- **Delivery consistency:** Check that the master table, event descriptions, IDs, and source references agree, and that supported findings, research leads, and decisions awaiting confirmation are distinguishable. The workbench takes source leads from each event description. For every main source in the event’s master-table row, cite it beside the finding it supports or name it in that event’s Search leads. Remove it from the row if it does not support the event.
+```bash
+python skills/plan-person-research/scripts/review_decisions.py "PLAN" --baseline-plan "OLD_PLAN"
+```
+
+The report flags gaps and possible omissions. Check them against the sources. Neither field counts nor references establish evidence quality, comparable conditions or training eligibility.
+
+Make one substantive review across four areas.
+
+- Check the **catalog and boundaries** for splits, duplicates and omitted choices, including actions inside retained events and targets outside every goal. Restore supported in-scope findings or explain consequential omissions in section 5. Preserve confirmed records. Check for a terminology mismatch before proposing a new goal. Never recast a different behavior just to obtain a match.
+- **Sources and personal connection:** In round two, set aside titles, group outcomes, returns and later evaluations. Which passage still identifies the person performing each proposed behavior? Check another plausible actor. Separate chairing, a named vote and the majority decision, or proposing, authorizing, instructing and executing a trade. Preserve explicit joint decisions, delegation, dissent and evidence of nonparticipation. A recollection can support an earlier choice. Keep later knowledge out of the earlier context. Revise each recommendation accordingly.
+- **Coverage and omissions:** In section 5 list comparable event IDs by storyline. For each simulation goal group targets by `situation_id` across the person's entire plan. Reuse one ID when different sources, descriptions or events refer to the same occasion to choose. Separate distinct choices within an event. Count a situation with a candidate once in `candidate_situations`. Count a situation with a verification target and no candidate once in `verify_situations`. Keep each target's route and gaps visible. Describe the circumstances that actually differ. Preserve single cases and flag unsupported comparisons. Follow up on missing situations within this review. Keep communications separate from the decisions they describe. Avoid ranking people by fame, assets, source volume or returns.
+- **Delivery consistency:** Check that the master table, event descriptions, IDs, and source references agree, and that supported findings, research leads, and decisions awaiting confirmation are distinguishable. Cite each main source beside the finding it supports. Keep shared leads in the event description and exclusive leads in the corresponding target. Remove unrelated sources from the event row.
 
 Check that the identity table’s `Name and aliases` includes a user-supplied or documented Chinese name. If neither the user nor the existing sources provide one, look for established usage in a reliable Chinese-language source that identifies the same person. Cite published usage in the relevant research text or section 5. If the search is inconclusive, keep the verified names.
 
-Repair specific problems and recheck affected content as needed. Repeated full reviews or a fixed number of PASS results are not acceptance criteria.
+Prioritize follow-up by what could change an attribution or comparison. For important gaps, especially missing alternatives and constraints, seek a specific record or another participant's account during this review. If unavailable, try a credible alternative where feasible. Record what was checked, what it established and what remains unknown. For example, if minutes list two proposals but omit eligibility rules, check the charter in force on the meeting date. If the charter is unavailable, leave the eligibility constraint unknown and ask which rule governed that vote.
+
+In section 5, state for each requested purpose which choices can be compared, which lack comparable conditions or reliable evidence, and which missing record would most change that assessment. Flag dependence on a single episode, institution or retrospective account. A plan can be ready for further research with no supported comparison.
 
 Distinguish topics not yet searched, searches with no results, access failures, insufficient public evidence, and conflicting sources. Failure to find material does not establish that an event did not occur. A research plan does not claim exhaustive knowledge of a person's life.
 
@@ -194,11 +254,11 @@ Carry names, memberships, and scope from the adopted plan into the catalogs; upd
 
 Present the main storylines and events, significant uncertainties, and suggested research priorities. Priorities are recommendations, not a substitute for user confirmation. Focus user confirmation on the catalog, material boundaries, and priority tasks. Carry out routine searching, reading, and fact checking without per-step approval; seek clarification promptly when identity ambiguity or a material scope change would alter the research task.
 
-The owner may confirm individual events or a batch. In section 7 record the confirmed IDs, scopes and actual confirmation basis. When the scope changes, keep the previous confirmation and identify the affected events. Reconstruct a historical decision only from its recorded task snapshot or other attributable evidence. Leave unknown dates or approvals unspecified. Use `events.csv` for current progress and ownership. Other planning-ready events remain unselected and do not block the confirmed subset. Confirmation does not upgrade source-support labels or imply graph acceptance.
+The owner may confirm individual events or a batch. For each v2 event choose a goal and one target routed to `candidate` or `verify` under that goal. For v1 choose one `priority` or `verify` target. General event research remains available without a goal. Record only actual decisions in section 7, including the event, goal and target IDs when applicable, agreed boundaries, required questions and basis. Report unresolved gaps without substituting another target. Reconfirm changes to the goal, target or scope and preserve earlier decisions. Reconstruct historical decisions only from attributable records. Leave unrecorded choices, dates or approvals unspecified. Use `events.csv` for current progress and ownership. Confirmation does not establish personal attribution or graph acceptance.
 
 Each downstream task retains the plan content and confirmed scope actually used in its run record, so later plan edits do not change ongoing work. Record agreed scope changes against the affected task. Git references or content hashes can support this traceability.
 
-After confirmation, select one event from the same plan and hand off its confirmed `person_id / storyline_id / event_id`, names, cited overview, scope, connection to the person, research questions, source leads, and material unresolved issues. FinMycelium then performs formal search, input assembly, and construction for that task. Planning summaries and reference links do not replace actual construction evidence.
+After confirmation, hand off one event's `person_id / storyline_id / event_id`, names, cited overview, scope and personal connection. For a personal target include its required questions, evidence limits and listed sources. For v2 include the selected goal, unit of comparison, behavior type, situation, observations and unresolved requirements. Confirm the common questions plus only the selected goal's additional questions. General research uses the shared questions and leads. Keep other goals and targets in the plan. FinMycelium then performs formal search, input assembly, and construction for that task. Planning summaries and reference links do not replace actual construction evidence.
 
 This skill delivers the research plan, prepared directories, event progress CSV, generated source CSV, and README entry after self-review, and the confirmed task description when available. Graph construction, final content review, and formal artifact collection belong to subsequent workflow steps. The project's integration layer handles field and interface mappings.
 

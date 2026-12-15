@@ -47,7 +47,7 @@ SEARCH_KEYS = ('providers', 'max_results', 'max_search_requests', 'max_read_sour
                'publication_start', 'publication_end', 'include_domains',
                'exclude_domains', 'baidu_rewrite', 'lm_name', 'allow_network', 'memory_mode', 'provider_backoff')
 CATALOG_KEYS = ('kind', 'person_id', 'person_name', 'storyline_id', 'storyline_name',
-                'event_id', 'event_name', 'event_dir', 'snapshot_sha256', 'files')
+                'event_id', 'event_name', 'event_dir', 'snapshot_sha256', 'files', 'target_id', 'target_sha256', 'goal_id')
 SOURCE_FIELDS = ('source_id', 'title', 'url', 'published_at', 'status', 'version', 'in_input')
 
 
@@ -401,7 +401,8 @@ def export_search(search_root, task_id):
                   'build_disposition_history': data.get('build_disposition_history', []),
                   'mode': data.get('mode', 'agent'), 'catalog': pick(task.get('catalog', {}), CATALOG_KEYS),
                   'research_scope': task.get('research_scope'),
-                  'research_request': pick(task, ('target_type', 'target_name', 'query_text', 'key_words', 'search_queries')),
+                  'research_request': pick(task, ('target_type', 'target_name', 'query_text', 'key_words',
+                                                  'search_queries', 'core_questions')),
                   'workbench_event_id': task.get('event_id'),
                   'scope_sha256': task.get('scope_hash'),
                   'seed_urls': [u for u in map(public_url, task.get('seed_urls', [])) if u],
