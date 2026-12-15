@@ -160,15 +160,27 @@ Keep different years, reports, and phases of the same event together when approp
 
 If a confirmed plan needs a rename, split, or merge, propose the change and its reason explicitly. Do not silently replace stable IDs or expand a confirmed task's scope.
 
+### Compare decisions during discovery
+
+For simulation work, set the unit and minimum evidence for each purpose before looking for contrasts. Keep the broad discovery pass. Then take a sourced personal choice as an anchor for each goal. If none exists, first look for a named action, including a recorded dissent or explicit decision to wait. Do not infer inaction from silence.
+
+1. Hold role, authority, behavior and unit fixed. Search other dates and archives for a similar opportunity where the person chose differently. Use alternative verbs such as declined, delayed or reversed and look beyond prominent successes.
+2. Search for the same response under different conditions. Reopen the underlying record for both sides. Check what the actor knew, could do and actually chose at each decision time. A public recommendation and an executed trade have different units.
+3. Record the two probes, sources checked, accepted or rejected IDs and reasons in section 5. Stop when both directions have been checked and remaining leads repeat the same episode or have no accessible primary evidence. Report an unresolved gap when the research budget ends. Preserve failed probes without inventing a pair.
+
+Use the [template annotations](assets/research-plan-template.md) for each supported choice. A binding limit must apply to the actor at decision time and narrow a named option. A due diligence deadline need not limit position size. Distinguish missing knowledge, stated preferences and costs of acting. A fee incurred only after signing needs evidence it was known beforehand to explain signing. Leave unsupported fields unknown. Never infer personal preferences from returns or an institutional outcome.
+
 ### 5. Review the plan and decide when to stop
 
 In round two, use the [offline review](scripts/review_decisions.py) to inspect a simulation plan before handoff. Run from the FinMycelium checkout with the saved Markdown path. Add `--baseline-plan` when an earlier plan with comparable IDs is available. Use `--json` for structured output. No CSV or live task is needed.
 
 ```bash
-python skills/plan-person-research/scripts/review_decisions.py "PLAN" --baseline-plan "OLD_PLAN"
+python skills/plan-person-research/scripts/review_decisions.py "PLAN" --simulation --baseline-plan "OLD_PLAN"
 ```
 
 The report flags gaps and possible omissions. Check them against the sources. Neither field counts nor references establish evidence quality, comparable conditions or training eligibility.
+
+For each goal report the person's research coverage, screened situations, independent episodes, proposed contrasts and remaining confounds. Revisit role, chronology, omitted alternatives and repeated accounts before retaining a contrast. State what can be simulated and what cannot yet be inferred. For uncovered behaviors propose a separate question and unit only where useful. Keep proposed purposes pending confirmation. Never relax requirements after seeing the counts.
 
 Make one substantive review across four areas.
 

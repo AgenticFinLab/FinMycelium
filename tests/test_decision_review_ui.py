@@ -7,6 +7,18 @@ from test_dataset_workbench import find
 from test_event_collection import offline, setup
 from test_research_goals import behavior, goal
 from test_research_scope_ui import CONFIRM, _open
+from test_simulation_review import case
+
+
+def test_contrast_details_before_dispatch(setup, monkeypatch):
+    root, store, controller, calls = setup
+    add_goal_targets(root, [goal()], [case(), case('b', 'second', choice='decline')])
+    app = _open(store, monkeypatch)
+    find(app.selectbox, '本次模拟用途').set_value('join').run()
+    assert not app.exception
+    assert any('独立过程 2 · 对照 1' in c.value for c in app.caption)
+    assert any('相似条件下选择不同' in t.value for t in app.text)
+    assert any('Moving expense' in t.value for t in app.text)
 
 
 def test_only_uncovered_behaviors_need_a_new_purpose(setup, monkeypatch):

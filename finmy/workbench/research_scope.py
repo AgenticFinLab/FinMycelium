@@ -17,15 +17,55 @@ def _fields(keys):
     return '、'.join(OBSERVATIONS[k] for k in keys)
 
 
+SCREEN = {'no_match': '未发现该用途的目标', 'verify_only': '仅有待查情境',
+          'evidence_gap': '候选仍缺证据或比较说明', 'single_episode': '仅一个独立过程',
+          'no_contrast': '未找到同类选择的有效对照', 'contrast_for_review': '有对照待人工核实'}
+FACTORS = {'binding': '适用约束', 'uncertainty': '信息不确定性', 'cost': '行动代价', 'preference': '主观偏好'}
+
+
+def _gap(key):
+    kind, field = key.split(':')
+    if field == 'comparison':
+        return '比较标记冲突' if kind == 'conflict' else '缺比较说明'
+    return {'missing': '缺', 'unlinked': '无来源定位·', 'unclassified': '未核对适用性·'}[kind] + OBSERVATIONS[field]
+
+
+def _show_simulation(coverage):
+    result = coverage['simulation']
+    st.caption(f"模拟证据初筛 · {SCREEN[result['status']]} · 情境 {len(result['screened_situations'])}"
+               f" · 独立过程 {len(result['episodes'])} · 对照 {len(result['pairs'])}")
+    with st.expander('核查模拟条件与用途外行为'):
+        st.caption('逐项核对 · ' + _fields(result['required']) + '。初筛不改变研究派发，不批准训练。')
+        for row in result['cases']:
+            state = '、'.join(_gap(k) for k in row['gaps']) or '符合初筛条件'
+            st.text(f"{row['event_id']} / {row['target_id']} · {row['situation_id']} · {state}")
+            if row['comparison']:
+                st.text(row['comparison']['basis'])
+            for kind, entries in row['factors'].items():
+                if kind == 'binding':
+                    st.text(f"适用约束 · {entries['actor']} · {entries['period']} · {entries['effect']}")
+                else:
+                    for item in entries:
+                        st.text(f"{FACTORS[kind]} · {item['detail']} 〔{'、'.join(item['source_ids'])}〕")
+        for pair in result['pairs']:
+            kind = '相似条件下选择不同' if pair['kind'] == 'different_choice' else '不同条件下选择相同'
+            st.text(f"{kind} · {pair['left']} / {pair['right']}")
+        for kind, rows in coverage['uncovered_behaviors'].items():
+            st.caption(f'用途外行为 · {kind} · {len(rows)} 项')
+            for row in rows:
+                st.text(f"{row['event_id']} / {row['target_id']} · {PRIORITIES[row['priority']]} · {row['behavior']}")
+
+
 def _show_coverage(catalog, goal_id):
     from finmy.dataset import DatasetCatalog
 
-    coverage = DatasetCatalog(catalog['root']).goal_coverage(catalog['person_id'], goal_id)
+    coverage = DatasetCatalog(catalog['root']).goal_coverage(catalog['person_id'], goal_id, simulation=True)
     candidates = len(coverage['candidate_situations'])
     st.caption(f"本人物的独立情境 · 研究候选 {candidates} · 仅待补证 {len(coverage['verify_situations'])}"
                f" · 尚未评估用途的事件 {len(coverage['unassessed_events'])}")
     if candidates < 2:
         st.caption('可比的候选情境不足两个，跨情境模拟仍待验证。')
+    _show_simulation(coverage)
     rows = [{'情境': r['situation_id'], '事件': r['event_id'], '目标': r['target_id'], '去向': ROUTES[r['route']]}
             for r in coverage['routes'] if r['route'] in ('candidate', 'verify')]
     if rows:

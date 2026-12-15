@@ -1,5 +1,13 @@
 # 1 · 研究人物，确认一条 Event
 
+## 按模拟用途复核人物
+
+先固定用途、决策单位和所需证据。第一轮广泛发现事件后，围绕同一角色和行为，分别查找相似条件下的不同选择、不同条件下的相同选择。第二轮逐一核对当时信息、真实备选、个人行动和来源。记录未找到对照的方向和查过的来源。把机构执行与个人建议分开。
+
+只有能说明适用者、时段和受限选项的证据才能标为硬约束。信息不确定性、偏好、行动代价分别记录。按[计划模板](../../../skills/plan-person-research/assets/research-plan-template.md)填写可选标注。默认初筛要求硬约束。若用途本身无需硬约束，在研究前用 `simulation_required` 明确列出所需字段并说明原因。
+
+运行 `python skills/plan-person-research/scripts/review_decisions.py "PLAN" --simulation --json`，或在工作台选择用途。逐项查看候选缺口、独立过程和待复核对照。重复叙述沿用情境 ID，同一过程不同阶段共用 episode。人工核对比较编码、来源和混杂因素后，在计划第五节分用途写明适用范围。用途外行为另提问题供确认。初筛不改变研究路由，也不授权训练。
+
 ## 两轮研究
 
 1. **主管分配，Codex 分两轮研究。** 从 `EPG-dataset/person-epg/people.csv` 核对姓名、别名和编号。已有计划沿用原 `person_id` 和 `research_plan` 路径。新人物由主管核对现有计划与在途任务，在本机预留编号和目录。按[研究启动模板](../../../skills/plan-person-research/references/launch-template.md)填入人物、拟观察的行为、范围和计划路径。每人一个 `gpt-6.2-sol`、`high`、联网窗口，仅写本人目录。计划默认用英文，来源标题和引文保留原文。

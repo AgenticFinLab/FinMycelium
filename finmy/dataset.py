@@ -216,25 +216,32 @@ class DatasetCatalog:
     def events(self, person_id=None):
         return self._event_table(person_id)[0]
 
-    def goal_coverage(self, person_id, goal_id):
+    def goal_coverage(self, person_id, goal_id, *, simulation=False):
         """Compare distinct decisions across this person's events, never counts of sources."""
         plan = self._person(person_id)[1].read_text(encoding='utf-8-sig')
         goals, sources = _plan_data(person_id, plan)
-        selected_goal(goals, goal_id)
-        routes, unassessed = [], []
+        goal = selected_goal(goals, goal_id)
+        routes, unassessed, records = [], [], {}
         for event in self.events(person_id):
             proposals = _event_proposals(plan, event, goals, sources)[-1]
             if not proposals.get('simulation_goals'):
                 unassessed.append(event['event_id'])
                 continue
+            if simulation:
+                records[event['event_id']] = proposals
             for target, route in zip(proposals['research_targets'], goal_routes(proposals, goal_id)):
                 routes.append(dict(route, event_id=event['event_id'], storyline_id=event['storyline_id'],
                                    situation_id=target['situation_id']))
         candidates = {r['situation_id'] for r in routes if r['route'] == 'candidate'}
         pending = {r['situation_id'] for r in routes if r['route'] == 'verify'}
         # Retain every question in routes, but a situation contributes at most once.
-        return dict(goal_id=goal_id, candidate_situations=sorted(candidates),
-                    verify_situations=sorted(pending - candidates), routes=routes, unassessed_events=unassessed)
+        result = dict(goal_id=goal_id, candidate_situations=sorted(candidates),
+                      verify_situations=sorted(pending - candidates), routes=routes, unassessed_events=unassessed)
+        if simulation:
+            from finmy.simulation_review import assess_goal, uncovered_behaviors
+            result['simulation'] = assess_goal(goal, records)
+            result['uncovered_behaviors'] = uncovered_behaviors(goals, records)
+        return result
 
     def select(self, event_id, person_id=None):
         # Re-read actual files when preparing a snapshot; nothing is written to the dataset.

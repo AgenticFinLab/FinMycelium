@@ -188,7 +188,30 @@ Alternatively use `person-targets-v1` for behavior research where fit to a simul
 
 Supported process facts may appear in the overview. Do not generate a completed EPG, preassign stages, or fabricate action, transaction, or relation structures. Reference the shared source index in section 6 rather than creating a separate bibliography for each event.
 
+### Optional simulation annotations
+
+On each goal, `required` governs research. The separate screen checks those fields plus information, alternatives, constraints and action. If a hard limit is irrelevant to the defined question, explain why before discovery and set `simulation_required` explicitly, e.g. `["information","alternatives","action"]` for a goal with no additional requirements. Include all research requirements.
+
+Example additional keys on one priority target with SRC01 in its read evidence. Assume the offer explicitly ruled out deferral, both responses were available and the person accepted. Fill the corresponding observation text and links. Replace example details with verified material and omit unsupported annotations.
+
+```json
+{
+  "observation_sources": {"information":["SRC01"],"alternatives":["SRC01"],"constraints":["SRC01"],"action":["SRC01"]},
+  "factors": {
+    "binding":{"actor":"Applicant","period":"Before Friday's reply","effect":"The offer excluded a deferred start."},
+    "uncertainty":[{"detail":"Future assignment unknown","source_ids":["SRC01"]}],
+    "preference":[{"detail":"Applicant stated a preference for field work","source_ids":["SRC01"]}],
+    "cost":[{"detail":"Moving expense if accepted","source_ids":["SRC01"]}]
+  },
+  "comparison":{"episode":"offer-2012","role":"applicant","setting":"fixed-start","choice":"accept","basis":"Separate offer dated May 2012. The applicant could decline or accept before Friday and accepted on Thursday."}
+}
+```
+
+With factors present, only a sourced binding limit belongs in observation.constraints. Otherwise use null and omit its source link. Old unclassified text requires review. Use stable lowercase slugs for episode, role, setting and choice. Reuse the episode across stages of one process even across events. Reuse situation_id for accounts of the very same choice. Explain independence and timing in basis. Document the shared category definitions so codes have consistent meanings.
+
 ## 5. Coverage and matters awaiting confirmation
+
+For each goal record the anchor, both comparison probes and sources, rejected duplicates, research count, screened situations, episodes, contrasts, confounds and a bounded suitability judgment. List worthwhile uncovered behaviors with proposed units separately.
 
 {{Briefly explain why the plan is ready for confirmation or why this is a partial delivery. State material limitations and unfinished work; a partial investigation must not be presented as exhaustive coverage.}}
 

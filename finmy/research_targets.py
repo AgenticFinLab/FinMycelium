@@ -49,7 +49,7 @@ def _slug(value, field):
 
 
 def _check_goal(goal):
-    _fields(goal, ('id', 'choice', 'unit', 'behavior_types', 'required'))
+    _fields(goal, ('id', 'choice', 'unit', 'behavior_types', 'required'), ('simulation_required',))
     _slug(goal['id'], 'goal id')
     for field in ('choice', 'unit'):
         _text(goal, field)
@@ -63,6 +63,12 @@ def _check_goal(goal):
             raise ValueError(f'{field} 不能重复')
     if 'action' not in goal['required'] or set(goal['required']) - set(OBSERVATIONS):
         raise ValueError('required 应包含 action 且只能引用 observation 的字段')
+    if 'simulation_required' in goal:
+        fields = goal['simulation_required']
+        minimum = {'information', 'alternatives', 'action', *goal['required']}
+        if (not isinstance(fields, list) or any(k not in OBSERVATIONS for k in fields)
+                or len(set(fields)) != len(fields) or not minimum.issubset(fields)):
+            raise ValueError('simulation_required 需覆盖研究要求、当时信息、备选和行动，字段不得重复')
 
 
 def read_goals(person_id, plan, header):
@@ -179,6 +185,49 @@ def _check_observation_sources(target):
             raise ValueError(f'observation_sources.{key} 需要来自本目标已读 evidence 的不重复来源 ID')
 
 
+def _check_decision_notes(target):
+    """Optional planning annotations. Never upgrade an old free-text constraint."""
+    obs = target['observation']
+    links = target.get('observation_sources', {})
+    if 'factors' in target:
+        factors = target['factors']
+        kinds = ('uncertainty', 'preference', 'cost')
+        _fields(factors, (), ('binding', *kinds))
+        if not factors or ('binding' in factors) != (obs['constraints'] is not None):
+            raise ValueError('factors.binding 必须与已记录的 constraints 同时出现，其他因素不能替代约束')
+        if 'binding' in factors:
+            binding = factors['binding']
+            _fields(binding, ('actor', 'period', 'effect'))
+            for key in ('actor', 'period', 'effect'):
+                _text(binding, key)
+            if not links.get('constraints'):
+                raise ValueError('binding 需要 constraints 的已读来源')
+        sources = {e['source_id'] for e in target['evidence']}
+        for kind in kinds:
+            if kind not in factors:
+                continue
+            entries = factors[kind]
+            if not isinstance(entries, list) or not entries:
+                raise ValueError(f'factors.{kind} 需要非空列表')
+            for entry in entries:
+                _fields(entry, ('detail', 'source_ids'))
+                _text(entry, 'detail')
+                ids = entry['source_ids']
+                if (not isinstance(ids, list) or not ids
+                        or any(not isinstance(x, str) or x not in sources for x in ids)
+                        or len(set(ids)) != len(ids)):
+                    raise ValueError(f'factors.{kind} 只能引用本目标已读来源，不能重复')
+    if 'comparison' in target:
+        comparison = target['comparison']
+        keys = ('episode', 'role', 'setting', 'choice')
+        _fields(comparison, (*keys, 'basis'))
+        for field in keys:
+            _slug(comparison[field], field)
+        _text(comparison, 'basis')
+        if target['priority'] != 'priority' or not {'information', 'alternatives', 'action'} <= links.keys():
+            raise ValueError('comparison 需要具名行为及当时信息、备选和行动的逐字段来源')
+
+
 def _check_goal_questions(target, goals, urls):
     if 'questions_by_goal' not in target:
         return
@@ -210,7 +259,7 @@ def _validate(targets, rows, version, goals):
         additional = ('behavior_type', 'situation_id', 'observation') if version == GOAL_VERSION else ()
         optional = ('core_questions', 'leads', 'include', 'exclude')
         if additional:
-            optional += ('observation_sources', 'questions_by_goal')
+            optional += ('observation_sources', 'questions_by_goal', 'factors', 'comparison')
         _fields(target, (*labels, 'evidence', *additional), optional)
         if additional:
             _check_observation(target)
@@ -240,6 +289,7 @@ def _validate(targets, rows, version, goals):
         _check_questions(target, urls)
         if additional:
             _check_observation_sources(target)
+            _check_decision_notes(target)
             _check_goal_questions(target, goals, urls)
     return sources
 
@@ -295,6 +345,9 @@ def select_target(selection, target_id, goal_id=None):
             route = _route(target, goal)
             if route['route'] == 'other':
                 raise ValueError('目标与模拟用途不匹配，请另题保留')
+            # Comparison coding belongs to the planning review, never to Search.
+            goal = {k: v for k, v in goal.items() if k != 'simulation_required'}
+            target = {k: v for k, v in target.items() if k not in ('comparison', 'factors')}
             record.update(goal_id=goal_id, simulation_goal=goal, simulation_route=route)
             # Keep other purposes out of the task and the confirmation digest.
             # The catalog preview retains the unmodified proposal for comparison.

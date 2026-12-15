@@ -8,6 +8,7 @@ import sys
 # Like export_sources.py, this runs before the user has an events.csv.
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from finmy.dataset import section, table_rows
+from finmy.simulation_review import assess_goal, uncovered_behaviors
 from finmy.research_targets import OBSERVATIONS, goal_routes, read_goals, read_targets
 
 
@@ -73,7 +74,7 @@ def _counts(items):
     return {field: sum(field not in t['unknown'] for t in items) for field in OBSERVATIONS}
 
 
-def review(plan, baseline=None):
+def review(plan, baseline=None, *, simulation=False):
     person, goals, records = read_plan(plan)
     items, unassessed = [], []
     for event, record in records.items():
@@ -130,6 +131,9 @@ def review(plan, baseline=None):
                                   behavior_type=t['behavior_type'], priority=t['priority'])
                              for t in items if t['status'] == 'unmatched'],
                   goals=coverage, targets=items)
+    if simulation:
+        report['simulation'] = [assess_goal(g, records) for g in goals]
+        report['uncovered_behaviors'] = uncovered_behaviors(goals, records)
     if baseline:
         report['baseline'] = _compare(person, records, baseline)
     return report
@@ -160,14 +164,32 @@ def show(report):
             print(key, json.dumps(values, ensure_ascii=False))
 
 
+    if 'simulation' in report:
+        print('Simulation review by purpose. No training approval is implied.')
+        for goal in report['simulation']:
+            print(goal['goal_id'], goal['status'], 'required:', ','.join(goal['required']),
+                  'screened situations:', len(goal['screened_situations']), 'episodes:', len(goal['episodes']))
+            for row in goal['cases']:
+                print(' ', row['event_id'], row['target_id'], row['situation_id'],
+                      ', '.join(row['gaps']) or 'screened', 'factors:', ','.join(row['factors']) or '-')
+            for pair in goal['pairs']:
+                print(' ', pair['kind'], pair['left'], pair['right'])
+        for kind, rows in report['uncovered_behaviors'].items():
+            print('Outside current goals:', kind)
+            for row in rows:
+                print(' ', row['event_id'], row['target_id'], row['priority'], row['behavior'])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('plan', type=Path)
     parser.add_argument('--baseline-plan', type=Path, help='Compare stable IDs and surface lost observations')
     parser.add_argument('--json', action='store_true', help='Write the full review to stdout')
+    parser.add_argument('--simulation', action='store_true',
+                        help='Check comparable decisions and uncovered behaviors without changing research routes')
     args = parser.parse_args()
     try:
-        report = review(args.plan, args.baseline_plan)
+        report = review(args.plan, args.baseline_plan, simulation=args.simulation)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     if args.json:
