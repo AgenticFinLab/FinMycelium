@@ -2,6 +2,7 @@
 from datetime import date
 import re
 from .state import digest
+from .person_research import related_terms
 
 MODES = {'topic', 'bm25'}
 OPTIONS = {'mode', 'top_k', 'window_chars'}
@@ -286,10 +287,23 @@ def cached_candidates(state, action, selected=None, *, unread_only=False, max_ch
             if terms & aliases:
                 terms |= aliases
         return terms
-    def ranked(query):
+
+    person_event = state.data['task'].get('catalog', {}).get('kind') == 'person_event'
+
+    def rank_terms(terms):
         ranks = rank_blocks({'blocks':all_indexes}, {'blocks':candidates},
-                            [' '.join(sorted(focus(query)))], focused=True, query_coverage=True)
+                            [' '.join(sorted(terms))], focused=True, query_coverage=True)
         return ranks[0]['ranking'] if ranks else []
+
+    def ranked(query):
+        # Mixing aliases into BM25 can push an exact hit below the relative
+        # cutoff. Try a separate fallback only for unanswered lexical lookups.
+        ranking = rank_terms(focus(query))
+        if not ranking and person_event and (query in variants or query in questions):
+            cues = related_terms(set(tokens(query)) - name_terms)
+            if cues:
+                return rank_terms(cues)
+        return ranking
 
     # Rotation is derived from the persisted call count; no new planning state.
     # Prefer less covered directions, then rotate ties. Coverage here is a lexical

@@ -21,6 +21,7 @@ from .working_context import context_sizes, compact_context
 from .memory import project_memory, recall_memory
 from . import research_direction as directions
 from . import classification, decision_policy, research_gain, finalization, reflexion
+from .person_research import QUERY_GUIDANCE, research_questions
 from .adaptive_reading import short_completion_candidates
 from .model_transport import call_model, stream_action, streaming_timeout, ModelIdleTimeout
 
@@ -53,15 +54,15 @@ Search from the original task and concrete source leads; use focused queries for
 Use terms from foreign-language leads when reading them. Missing an English full name
 is not an entity conflict; verify abbreviations and attribution from the shown originals.
 
-For person_event, research event progress AND evidenced personal participation from the
-first inspection. Rank actions, statements, transaction process, conditions and outcomes
-by the original task's importance and current evidence gaps; none has fixed priority.
-Rotate unresolved task directions while advancing useful current questions. Follow names,
-quotes and references to decisions, communications,
-commitments, responses and adjustments in interviews, letters or credible retrospectives.
-No transaction, private record or exact day is required. Never invent acts, phases or counts.
-Prefer direct originals. Retain speakers and qualifiers in partial text. Keep company and
-other-party acts under their own actors. A collective "we" alone cannot prove personal action.
+For person_event, investigate the event and the person's role from the first inspection.
+When present, person_research guides atomic fact_checks within scope. It adds no mandatory
+questions. Rotate unresolved directions by importance and remaining gaps. Retain
+conditions, responses and outcomes. Follow co-actors and evidence against attribution.
+Prefer originals. Preserve speakers and qualifiers. A collective "we" alone cannot prove
+personal action. Distinguish recommending from executing, and chairing a vote from voting
+with the majority. A statement may itself be the target. A later account can document a
+prior choice. Keep later outcomes out of earlier knowledge. Never invent motives, actions
+or alternatives, or demand a trade, private record or exact day.
 
 Return ONE JSON action, then wait; no prose/XML/DSML or invented results.
 Follow evidence_review.response_schema. Handle required_passage_ids NOW, with the next
@@ -477,12 +478,19 @@ def context_for(state, *, finalize=False):
         from .scope import coverage, targets
         from .review import research_steps
         report = coverage(state)
+        person = task['catalog'].get('person_name')
+        if person:
+            context['person_research'] = dict(questions=research_questions(person))
+            if not finalizing:
+                context['person_research']['query_guidance'] = QUERY_GUIDANCE
         context['core_scope'] = dict(ready=report['ready'], requirements=[
             {k:r[k] for k in ('question', 'required', 'status', 'detail')} for r in report['requirements']],
             document_clues=targets(state), instruction=(
-                'Prioritize the central event and the named person’s action or statement. Assess each required '
-                'question separately with located, selected original text. A passage may support both when its '
-                'wording establishes both. Record specific unresolved secondary questions as gaps. '
+                'Assess each required question separately with located, selected original text. '
+                'For the personal question, verify the act requested in scope. If a choice is requested, '
+                'seek explicit individual or joint participation. A recap of company results alone '
+                'is insufficient. In that case keep the choice unresolved and record the comment separately. '
+                'A passage may support multiple questions when it establishes each. Record secondary gaps. '
                 'Verify archive number, reporting year and target page; similar titles do not prove document identity. '
                 'Document clues only guide navigation. Distinguish speakers, contributors and decision-makers. '
                 'Membership alone cannot establish personal decisions or payments. Flag disputed attribution. '

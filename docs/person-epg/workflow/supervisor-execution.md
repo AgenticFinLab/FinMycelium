@@ -14,11 +14,31 @@ task=(python -m finmy.person_epg.supervisor --dataset "$DATASET" --person "$PERS
 "${task[@]}" plan
 ```
 
-核对人名与事件编号、负责人、时期、纳入与排除范围、Search 模型与预算。`plan` 返回 `scope_sha256`，绑定本机数据集、事件和实际研究请求。Search 采用同一工作区的偏好，百度 query 改写关闭。Builder 使用 `kimi_workbench_config()`，默认 Kimi K3.1 Pro，累计 200 次，单次上下文 360,000 字符，输出最多 65,536 tokens，自动补搜关闭。[参数与例外](3-build-and-visualize.md)
+按首次 `plan` 返回的字段选择下一步。缺少[个人行为目标](1-research-and-scope.md)的旧计划直接核对范围。只列出 `research_targets` 的计划可直接选择 `priority` 或 `verify`，把目标的 `id` 赋给 `TARGET`。列出 `simulation_goals` 的计划需先核对要模拟的选择 `choice`、观察单位 `unit` 和必需证据 `required`，将获准用途的 `id` 赋给 `GOAL`。
+
+```bash
+# 仅在选定模拟用途后执行
+task+=(--goal-id "${GOAL:?}")
+"${task[@]}" plan
+```
+
+`goal_routes` 按该用途列出事件内各目标的去向。核读 `research_targets`，将候选 `candidate` 或待核 `verify` 的 `target_id` 赋给 `TARGET`。`other` 对应其他行为，`background` 仅作背景。`goal_coverage` 汇总该人物跨事件的候选情境、待核情境和未评估事件。相同 `situation_id` 只计一次，可按 `routes` 回查各事件。覆盖数不代表已核实样本数。
+
+上述候选预览均不返回确认指纹。获准研究整个事件时，从第一段的原始 `task` 开始，单独设 `TARGET=general`，不加 `--goal-id`，不采用任何候选的专属线索与必答题。
+
+```bash
+# 仅有行为目标的事件需要这一步，后续命令沿用选定的参数
+task+=(--target-id "${TARGET:?}")
+"${task[@]}" plan
+```
+
+核对人名与事件编号、负责人、时期、纳入与排除范围、Search 模型与预算。选定个人行为后，逐项检查 `research_target` 中的当时情境、行动归属、仍待核实的部分和证据上限，对照 `scope` 与 `core_questions`。选定用途后，核查 `simulation_goal`、`simulation_route.missing` 和 `research_target.observation`。`null` 表示未知。确认研究问题后仍须核验答案。证据也可能指向他人或不足以确定谁做了决定。
+
+命令使用 `plan.scope_sha256`，它绑定本机数据集、事件、实际研究请求和选定的目标。`target_sha256` 标识个人目标及边界，供跨入口比对。任务记录中的 `scope_confirmation.scope_sha256` 仍只覆盖时期、纳入与排除三个字段。Search 采用同一工作区的偏好，百度 query 改写关闭。Builder 使用 `kimi_workbench_config()`，默认 Kimi K3.1 Pro，累计 200 次，单次上下文 360,000 字符，输出最多 65,536 tokens，自动补搜关闭。[参数与例外](3-build-and-visualize.md)
 
 ## 2 · 保存并运行 Search
 
-若 `plan` 返回了 `collected`，可以直接核对其 `path` 对应的初始输入。范围仍一致且材料足够时，将 `collected.manifest_sha256` 赋给 `MANIFEST`，按第 3 节要求填入 `NOTE`。执行下行后直接转到第 4 节。换机后无需本机检索目录。审核期间追加的材料需从对应审核版回查。
+若 `plan` 返回了 `collected`，可以直接核对其 `path` 对应的初始输入。对照原包的 `scope`、`goal_id`（如有）、`target_id`、`target_sha256`。旧包缺少个人目标凭据时仅能按原有通用范围复用，不可追认个人目标或用途。用途、目标与范围仍一致且材料足够时，将 `collected.manifest_sha256` 赋给 `MANIFEST`，按第 3 节要求填入 `NOTE`。执行下行后直接转到第 4 节。换机后无需本机检索目录。审核期间追加的材料需从对应审核版回查。
 
 ```bash
 "${task[@]}" use-collected --manifest-sha256 "${MANIFEST:?}" --note "${NOTE:?}"
@@ -41,7 +61,9 @@ task=(python -m finmy.person_epg.supervisor --dataset "$DATASET" --person "$PERS
 
 ## 3 · 确认实际原文再冻结
 
-`materials` 报告选中样本、总字符、已知缺口、交接版本和材料指纹。`ready=true` 表示适配器可以读取。打开 `input_path` 指向的实际交接，按[原文核对要求](2-search-and-handoff.md)检查两项核心事实，逐项写出支持位置。空包、机构行为冒充个人行动、原文未交付或关键说法无法定位，均先暂停。若 `ready=false`，按[检索缺口处理手册](search-recovery.md)选择重新组装、离线补核或定向补搜。不能用说明文字跳过核心原文校验。旧版已确认交接可以按原回执复用。
+`materials` 报告选中样本、总字符、已知缺口、交接版本和材料指纹。`ready=true` 表示适配器可以读取。打开 `input_path` 指向的实际交接，按[原文核对要求](2-search-and-handoff.md)检查事件核心、人物行动及每道目标必答题，逐项写出支持位置。空包、机构行为冒充个人行动、原文未交付或关键说法无法定位，均先暂停。若 `ready=false`，按[检索缺口处理手册](search-recovery.md)选择重新组装、离线补核或定向补搜。不能用说明文字跳过核心原文校验。旧版已确认交接可以按原回执复用。
+
+同题补核或补搜沿用原用途和原目标。改题、改期或调整边界后，使用新参数再次运行 `plan` 和 `materials "$SID"`。即使目标和范围文字相同，更换用途也会改变 `target_sha256` 与 `scope_sha256`。当 `scope_changed=true` 时，顶层字段描述原任务，`proposed` 给出新用途、目标和范围。核对差异并获准后，用新 `plan.scope_sha256` 和原任务的 `materials.parent_sha256` 执行 `prepare-supplement --changed-scope`，另建后继。后继沿用累计用量，独立核实新题。离线 `recheck` 只适用于原范围。
 
 `materials.presentation` 和共享回执 `core_review.presentation` 按类别给出交接时的区间数和字符数。需要定位时打开 `selection_path`，查看 `presentation` 下对应的 `*_ranges`。未记录的类别表示未知。
 

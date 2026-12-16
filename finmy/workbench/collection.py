@@ -8,7 +8,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from finmy.dataset import catalog_event_directory, component
+from finmy.dataset import catalog_event_directory, component, validate_target_confirmation
 from finmy.search.sources import SourceStore
 from finmy.search.state import SearchState, digest
 from finmy.search.metadata import publication_metadata
@@ -29,6 +29,7 @@ def search_snapshot(controller, task_id, data=None):
         raise ValueError('请先结束检索并确认实际材料')
     if task.get('scope_confirmation', {}).get('scope_sha256') != digest(task.get('research_scope')):
         raise ValueError('检索范围确认不一致')
+    validate_target_confirmation(task)
     state = SearchState(controller.root, task_id)
     revision = component(data.get('handoff_revision', ''))
     folder = state.run_dir/'handoffs'/revision

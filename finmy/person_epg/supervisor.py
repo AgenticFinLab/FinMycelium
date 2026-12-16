@@ -1,14 +1,17 @@
 """Run one scoped Person Event in the foreground, using the team's native task records."""
 import argparse
 from dataclasses import asdict
+from functools import cached_property
 import json
 from pathlib import Path
 
-from finmy.dataset import DatasetCatalog, dataset_root, output_directory, save_dataset_root, search_task
+from finmy.dataset import (DatasetCatalog, confirm_scope, dataset_root, goal_routes, output_directory,
+                           save_dataset_root, search_task, select_target, selected_goal, target_digest,
+                           validate_target_confirmation)
 from finmy.local_environment import load_search_environment
 from finmy.search.control import SearchController, task_lock
 from finmy.search.handoff import presentation_counts
-from finmy.search.state import SearchConfig, digest as search_digest, now
+from finmy.search.state import SearchConfig, digest as search_digest
 from finmy.search.receipt import cumulative_usage, parent_chain
 from finmy.search.recovery import binding, successor
 from finmy.workbench.build_tasks import BuildController, ROOT
@@ -35,21 +38,46 @@ def identity(catalog):
 
 def scope_digest(selection):
     task = search_task(selection, **scope_for(selection))
+    # The request hash deliberately omits the catalog and its volatile snapshot metadata.
+    target = target_digest(task)
+    if target:
+        task['target_sha256'] = target
     task.pop('catalog')
     return digest(dict(identity=identity(selection), task=task))
+
+
+def selection_ids(catalog):
+    result = dict(target_id=catalog.get('target_id'))
+    if catalog.get('goal_id'):
+        result['goal_id'] = catalog['goal_id']
+    return result
+
+
+def scope_preview(task):
+    catalog = task['catalog']
+    result = dict(scope=task['research_scope'], **selection_ids(catalog),
+                  research_target=catalog.get('research_target'), core_questions=task.get('core_questions', []),
+                  target_sources=catalog['source_leads'] if catalog.get('research_target') else [],
+                  target_sha256=target_digest(task))
+    if catalog.get('goal_id'):
+        result.update(simulation_goal=catalog['simulation_goal'], simulation_route=catalog['simulation_route'])
+    return result
 
 
 def search_summary(tid, data):
     chain = parent_chain(data['task'])
     return dict(search_id=tid, parents=chain, cumulative_usage=cumulative_usage(data['usage'], chain),
-                event=data['task']['catalog']['event_id'], status=data['status'],
+                event=data['task']['catalog']['event_id'], **selection_ids(data['task']['catalog']),
+                status=data['status'],
                 reason=data.get('stop_reason'), usage=data.get('usage'), revision=data.get('handoff_revision'))
 
 
 class Supervisor:
-    def __init__(self, dataset, person, event, *, env_file=None):
+    def __init__(self, dataset, person, event, *, target_id=None, goal_id=None, env_file=None):
         self.catalog = DatasetCatalog(dataset)
-        self.selection = self.catalog.select(event, person)
+        self.event = self.catalog.select(event, person)
+        self.target_id = target_id
+        self.goal_id = goal_id
         self.root = self.catalog.root
         self.workspace = output_directory(self.root, 'workbench')
         if self.workspace != self.root / 'output/workbench':
@@ -57,18 +85,42 @@ class Supervisor:
         self.env_file = env_file or ROOT / '.env'
         self.searches = SearchController(self.workspace/'search', env_file=self.env_file)
 
+    @cached_property
+    def selection(self):
+        if self.event.get('research_targets') and self.target_id is None:
+            raise ValueError('请在子命令前用 --target-id 选择一个行为目标或 general')
+        if self.event.get('simulation_goals') and self.target_id != 'general' and self.goal_id is None:
+            raise ValueError('个人行为目标需要在子命令前用 --goal-id 明确模拟用途')
+        return select_target(self.event, self.target_id, self.goal_id)
+
     def plan(self):
+        s = self.event
+        result = dict(person=s['person_id'], person_name=s['person_name'], storyline=s['storyline_id'],
+                      event=s['event_id'], name=s['event_name'], owner=s['event_row'].get('owner'),
+                      status=s['event_row'].get('status'))
+        if s.get('research_targets') and self.target_id is None:
+            if s.get('simulation_goals') and self.goal_id is None:
+                return dict(result, goal_id=None, target_id=None, simulation_goals=s['simulation_goals'],
+                            next_step='请在 plan 前加 --goal-id <用途 ID>，或单独用 --target-id general。')
+            result.update(target_id=None, research_targets=s['research_targets'], target_sources=s['target_sources'])
+            if self.goal_id is not None:
+                return dict(result, goal_id=self.goal_id,
+                            simulation_goal=selected_goal(s.get('simulation_goals', []), self.goal_id),
+                            goal_routes=goal_routes(s, self.goal_id),
+                            goal_coverage=self.catalog.goal_coverage(s['person_id'], self.goal_id),
+                            next_step='保留 --goal-id，再用 --target-id 选择 candidate 或 verify 对应的目标。')
+            return dict(result, next_step='请在 plan 前加 --target-id <目标 ID> 或 --target-id general。background 仅作背景。')
         s = self.selection
         profile = load_defaults(self.searches.root / 'profile.json')
         prior = search_collection(s)
         collected = None
         if prior and 'builder-input.json' in prior['files']:
+            original = prior['manifest']['catalog']
             collected = dict(manifest_sha256=prior['sha256'],
                              path=str(prior['directory']/'builder-input.json'),
+                             **selection_ids(original), target_sha256=original.get('target_sha256'),
                              scope=prior['manifest'].get('research_scope'))
-        return dict(person=s['person_id'], person_name=s['person_name'], storyline=s['storyline_id'],
-                    event=s['event_id'], name=s['event_name'], owner=s['event_row'].get('owner'),
-                    status=s['event_row'].get('status'), scope=scope_for(s), scope_sha256=scope_digest(s),
+        return dict(result, **scope_preview(search_task(s, **scope_for(s))), scope_sha256=scope_digest(s),
                     search=search_config(profile), build=asdict(kimi_workbench_config()), collected=collected)
 
     def _builds(self, *, create=False):
@@ -87,7 +139,7 @@ class Supervisor:
         live = self.catalog.select(s['event_id'], s['person_id'])
         if live['event_row'].get('status') == 'accepted':
             raise ValueError('该事件已有正式收录，保留现有结果')
-        if scope_digest(s) != scope_digest(live):
+        if scope_digest(s) != scope_digest(select_target(live, self.target_id, self.goal_id)):
             raise ValueError('目录范围已变化，请重新预览')
 
     def _same_event(self, tid):
@@ -97,12 +149,15 @@ class Supervisor:
             raise ValueError('检索任务与所选事件不一致')
         return data
 
+    def _scope_changed(self, task):
+        validate_target_confirmation(task)
+        return (identity(task['catalog']) != identity(self.selection)
+                or scope_digest(task['catalog']) != scope_digest(self.selection)
+                or task['research_scope'] != scope_for(self.selection))
+
     def _search(self, tid):
         data = self._same_event(tid)
-        task = data['task']
-        if (identity(task['catalog']) != identity(self.selection)
-                or scope_digest(task['catalog']) != scope_digest(self.selection)
-                or task['research_scope'] != scope_for(self.selection)):
+        if self._scope_changed(data['task']):
             raise ValueError('检索任务与所选事件或当前范围不一致')
         return data
 
@@ -145,10 +200,8 @@ class Supervisor:
                     presentation=presentation_counts(selection),
                     coverage=selection.get('scope_coverage'), gaps=selection.get('gaps', []), ready=False)
         task = data['task']
-        info.update(config=search_config(data['config']), lineage_limits=task.get('lineage_limits'),
-                    parent_sha256=search_digest(binding(tid, data)), scope=task['research_scope'],
-                    scope_changed=(scope_digest(task['catalog']) != scope_digest(self.selection)
-                                   or task['research_scope'] != scope_for(self.selection)),
+        info.update(scope_preview(task), config=search_config(data['config']), lineage_limits=task.get('lineage_limits'),
+                    parent_sha256=search_digest(binding(tid, data)), scope_changed=self._scope_changed(task),
                     requirements=(data.get('scope_contract') or {}).get('requirements', []),
                     sources_path=str(self.searches.root/tid/'sources'),
                     reading_totals=data.get('reading_totals', {}),
@@ -158,7 +211,8 @@ class Supervisor:
             folder = self.searches.root/tid/'runs/initial/handoffs'/revision
             info.update(input_path=str(folder/'builder_input.json'), selection_path=str(folder/'selection.json'))
         if info['scope_changed']:
-            return dict(info, blocker='原范围已变化，请核对新范围后准备独立后继')
+            proposed = scope_preview(search_task(self.selection, **scope_for(self.selection)))
+            return dict(info, proposed=proposed, blocker='原范围已变化，请核对新范围后准备独立后继')
         if data['status'] not in {'finished','insufficient','limit','failed'} or not samples:
             return info
         try:
@@ -185,13 +239,11 @@ class Supervisor:
             raise ValueError('请按 plan 返回的研究范围指纹确认')
         with task_lock(self.workspace/'supervisor', digest(identity(self.selection))):
             old = self._same_event(tid)['task']
-            changed = (scope_digest(old['catalog']) != expected_scope
-                       or old['research_scope'] != scope_for(self.selection))
+            changed = self._scope_changed(old)
             if changed != changed_scope:
                 raise ValueError('研究范围变更必须按新范围显式确认')
             task = search_task(self.selection, **scope_for(self.selection))
-            task['scope_confirmation'] = dict(time=now(), scope_sha256=search_digest(task['research_scope']),
-                                              basis='Supervisor confirmed successor scope')
+            confirm_scope(task, basis='Supervisor confirmed successor scope')
             profile = SearchConfig(**load_defaults(self.searches.root/'profile.json'))
             new = successor(self.searches, tid, parent, task, profile, note=note, review=review,
                             changed_scope=changed, model_ceiling=model_ceiling, search_ceiling=search_ceiling)
@@ -241,7 +293,8 @@ class Supervisor:
         row = self._row(builds, bid)
         body = row['body']
         path = Path(body['artifact_directory'])
-        info = dict(event=row['event_id'], build_id=bid, status=row['status'], directory=str(path),
+        info = dict(event=row['event_id'], **selection_ids(body['catalog']),
+                    build_id=bid, status=row['status'], directory=str(path),
                     search_id=body['provenance'].get('search_task_id'), input_hash=body['input_hash'],
                     config=body['person_config'], error_type=body.get('error_type'))
         if (path/'state.json').is_file():
@@ -278,7 +331,8 @@ class Supervisor:
             raise ValueError('已舍弃的版本不能交接')
         binding = member_binding(row)
         directory = Path(row['body']['artifact_directory'])
-        return dict(event=row['event_id'], build_id=bid, binding=binding, input_directory=str(directory),
+        return dict(event=row['event_id'], **selection_ids(row['body']['catalog']),
+                    build_id=bid, binding=binding, input_directory=str(directory),
                     confirmation=row['body'].get('provenance', {}).get('supervisor_confirmation'),
                     inspect=['python', 'skills/review-person-epg/scripts/review_event.py', str(directory)],
                     template='skills/review-person-epg/references/launch-template.md',
@@ -290,6 +344,8 @@ def main(argv=None):
     parser.add_argument('--dataset', required=True, type=Path)
     parser.add_argument('--person', required=True)
     parser.add_argument('--event', required=True)
+    parser.add_argument('--goal-id', help='模拟用途 ID。对新版目标先用 plan 查看用途，再查看候选与情境覆盖。')
+    parser.add_argument('--target-id', help='行为目标 ID 或 general。省略时 plan 列出候选。')
     actions = parser.add_subparsers(dest='action', required=True)
     actions.add_parser('plan')
     actions.add_parser('prepare-search').add_argument('--scope-sha256', required=True)
@@ -324,7 +380,8 @@ def main(argv=None):
             sub.add_argument('--note', required=True)
     args = parser.parse_args(argv)
     try:
-        sup = Supervisor(args.dataset, args.person, args.event, env_file=getattr(args,'env_file',None))
+        sup = Supervisor(args.dataset, args.person, args.event, target_id=args.target_id, goal_id=args.goal_id,
+                         env_file=getattr(args,'env_file',None))
         if args.action == 'plan':
             result = sup.plan()
         elif args.action == 'prepare-search':

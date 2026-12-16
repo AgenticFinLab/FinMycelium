@@ -75,8 +75,21 @@ def _material_section(store, ref, current, searches, scope, *, show_details=True
             for name, data in current['files'].items():
                 st.download_button(name, data, name, key='person-material-'+name, on_click='ignore')
     if current:
+        original = current['manifest'].get('catalog', {})
+        if original.get('target_id') == 'general':
+            st.caption('收录时采用通用事件研究。')
+        elif original.get('target_id') and original.get('target_sha256'):
+            st.caption(f"收录时的研究目标 · {original['target_id']} · {original['target_sha256'][:12]}")
+            st.caption(f"收录时的模拟用途 · {original.get('goal_id') or '未绑定'}")
+        else:
+            st.caption('历史材料缺少目标确认记录，个人行为目标未评估。')
+        if original_scope := current['manifest'].get('research_scope'):
+            with st.expander('查看收录时的研究范围'):
+                st.text(f"时期 · {original_scope.get('period') or '未注明'}\n"
+                        f"纳入 · {original_scope.get('include') or '未注明'}\n"
+                        f"排除 · {original_scope.get('exclude') or '未注明'}")
         if 'builder-input.json' in current['files']:
-            st.caption('从已收录材料新建时使用初始 Search 交接。正式图审核期间的补证保存在对应审核包。')
+            st.caption('从已收录材料新建时沿用原范围和初始 Search 交接，不补写新目标。正式图审核期间的补证保存在对应审核包。')
             key = 'collected-' + current['sha256']
             opened = st.session_state.get('person-build-form') == key
             button_label = '收起构建设置' if opened else '用已收录材料创建构建'

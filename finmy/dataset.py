@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 import re
 
+from finmy.research_targets import (confirm_scope, goal_routes, read_goals, read_targets, select_target,
+                                    selected_goal, target_digest, validate_target_confirmation)
 from finmy.search.state import digest, now, write_json
 
 
@@ -120,6 +122,25 @@ def labelled(text, label):
     return match[1].strip() if match else ''
 
 
+def _plan_data(person_id, text):
+    header = section(text, 2, r'1\.\s*person and research scope')
+    identity = next((r[1] for r in table_rows(header) if len(r) > 1 and r[0] == 'person_id'), None)
+    if identity != person_id:
+        raise ValueError('研究计划与人物主表的 person_id 不一致')
+    return read_goals(person_id, text, header), list(table_rows(section(text, 2, r'6\.\s*Source index')))
+
+
+def _event_proposals(text, event, goals, sources):
+    event_id = event['event_id']
+    description = section(text, 3, re.escape(event_id) + r'\s*[·—:]\s*.+')
+    primary = re.search(r'\*\*Primary storyline:\*\*\s*(\S+)', description)
+    if not primary or primary[1] != event['storyline_id']:
+        raise ValueError('研究说明与 events.csv 的 storyline_id 不一致')
+    questions = section(description, 4, 'Further research')
+    shared, proposals = read_targets(event_id, description, questions, sources, goals)
+    return description, description.replace(questions, shared) if proposals else description, shared, proposals
+
+
 class DatasetCatalog:
     def __init__(self, root):
         if not str(root).strip():
@@ -195,6 +216,33 @@ class DatasetCatalog:
     def events(self, person_id=None):
         return self._event_table(person_id)[0]
 
+    def goal_coverage(self, person_id, goal_id, *, simulation=False):
+        """Compare distinct decisions across this person's events, never counts of sources."""
+        plan = self._person(person_id)[1].read_text(encoding='utf-8-sig')
+        goals, sources = _plan_data(person_id, plan)
+        goal = selected_goal(goals, goal_id)
+        routes, unassessed, records = [], [], {}
+        for event in self.events(person_id):
+            proposals = _event_proposals(plan, event, goals, sources)[-1]
+            if not proposals.get('simulation_goals'):
+                unassessed.append(event['event_id'])
+                continue
+            if simulation:
+                records[event['event_id']] = proposals
+            for target, route in zip(proposals['research_targets'], goal_routes(proposals, goal_id)):
+                routes.append(dict(route, event_id=event['event_id'], storyline_id=event['storyline_id'],
+                                   situation_id=target['situation_id']))
+        candidates = {r['situation_id'] for r in routes if r['route'] == 'candidate'}
+        pending = {r['situation_id'] for r in routes if r['route'] == 'verify'}
+        # Retain every question in routes, but a situation contributes at most once.
+        result = dict(goal_id=goal_id, candidate_situations=sorted(candidates),
+                      verify_situations=sorted(pending - candidates), routes=routes, unassessed_events=unassessed)
+        if simulation:
+            from finmy.simulation_review import assess_goal, uncovered_behaviors
+            result['simulation'] = assess_goal(goal, records)
+            result['uncovered_behaviors'] = uncovered_behaviors(goals, records)
+        return result
+
     def select(self, event_id, person_id=None):
         # Re-read actual files when preparing a snapshot; nothing is written to the dataset.
         rows, event_source = self._event_table(person_id)
@@ -210,20 +258,15 @@ class DatasetCatalog:
             person, plan_path, person_source = self._person(person_id)
             raw = plan_path.read_bytes()
             text = raw.decode('utf-8-sig')
-            identity = next((r[1] for r in table_rows(section(text, 2, r'1\.\s*person and research scope')) if r[0] == 'person_id'), None)
-            if identity != person_id:
-                raise ValueError('研究计划与人物主表的 person_id 不一致')
-            description = section(text, 3, re.escape(event_id) + r'\s*[·—:]\s*.+')
-            primary = re.search(r'\*\*Primary storyline:\*\*\s*(\S+)', description)
-            if not primary or primary[1] != event['storyline_id']:
-                raise ValueError('研究说明与 events.csv 的 storyline_id 不一致')
+            goals, rows = _plan_data(person_id, text)
+            description, shared_description, questions, proposals = _event_proposals(text, event, goals, rows)
             overview = section(description, 4, 'Event overview')
             connection = section(description, 4, 'Connection to the person')
             scope = section(description, 4, 'Research scope')
-            questions = section(description, 4, 'Further research')
+            record.update(proposals)
             sources = []
-            for row in table_rows(section(text, 2, r'6\.\s*Source index')):
-                if len(row) > 1 and re.search(r'(?<![\w-])' + re.escape(row[0]) + r'(?![\w-])', description):
+            for row in rows:
+                if len(row) > 1 and re.search(r'(?<![\w-])' + re.escape(row[0]) + r'(?![\w-])', shared_description):
                     sources.append({'id': row[0], 'record': ' | '.join(row)})
             sources_text = '\n'.join(s['record'] for s in sources)
             leads = list(dict.fromkeys(re.findall(r'https?://[^\s<>\[\]()]+', sources_text + '\n' + questions)))
@@ -249,10 +292,20 @@ class DatasetCatalog:
 
 
 def search_task(selection, *, period, include, exclude):
+    if 'research_targets' in selection and not selection.get('target_id'):
+        raise ValueError('请选择一个个人目标或明确选择 general 通用事件研究')
     if not include.strip() or not selection['description'].strip():
         raise ValueError('请补齐事件说明及本次纳入范围')
     record = deepcopy(selection)
+    if record.get('target_id'):
+        # The agent receives the entire task. Keep alternatives only in the
+        # preview and retain the original plan's file digest for provenance.
+        for key in ('simulation_goals', 'research_targets', 'target_sources', 'research_description'):
+            record.pop(key, None)
+    target = record.get('research_target')
     scope = dict(period=period.strip(), include=include.strip(), exclude=exclude.strip())
+    if target and not scope['period']:
+        raise ValueError('个人目标需要明确的行为时期')
     lines = ['Research this single event within the confirmed scope. Do not expand to other events.',
              f"Event: {record['event_name']} ({record['event_id']})"]
     if record['kind'] == 'person_event':
@@ -268,8 +321,26 @@ def search_task(selection, *, period, include, exclude):
               'Planning context below guides research and is not source evidence:', record['description']]
     for key in ('connection', 'further_research'):
         if record.get(key): lines.append(record[key])
+    if target:
+        if record.get('simulation_goal'):
+            goal = record['simulation_goal']
+            lines += [f"Research purpose: {goal['choice']}", f"Unit of choice: {goal['unit']}",
+                      'Check the proposed observations against originals. Null means unknown. '
+                      'Do not infer personal motives or treat missing activity as a choice to wait.']
+            missing = record['simulation_route']['missing']
+            if missing:
+                lines.append('Unresolved observations for this purpose: ' + ', '.join(missing))
+        lines += ['Investigate the proposed behavior without assuming personal participation. '
+                  'Distinguish a personal or joint choice, action by others and later explanations. '
+                  'Separate information available at the time from hindsight. Preserve unknowns.',
+                  json.dumps({k: v for k, v in target.items() if k not in ('priority', 'include', 'exclude', 'period')},
+                             ensure_ascii=False, sort_keys=True)]
     if record.get('source_leads'):
         lines += ['Source leads (to verify):', json.dumps(record['source_leads'], ensure_ascii=False)]
-    return dict(target_type='event', target_name=record['event_name'] + (f" — {record['person_name']}" if record['kind'] == 'person_event' else ''),
+    task = dict(target_type='event', target_name=record['event_name'] + (f" — {record['person_name']}" if record['kind'] == 'person_event' else ''),
                 query_text='\n\n'.join(lines), key_words=record['key_words'], seed_urls=record['seed_urls'],
                 catalog=record, research_scope=scope)
+    if target:
+        task['core_questions'] = deepcopy(target['core_questions'])
+        record['target_sha256'] = target_digest(task)
+    return task

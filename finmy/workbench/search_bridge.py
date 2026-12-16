@@ -75,14 +75,25 @@ def save_preview(controller, task_id, complete, limit):
 def create_catalog_search(store, controller, selection, config, mode, *, period, include, exclude,
                         confirmed=False, keywords=None, seeds=None, queries=None, supervisor=False):
     """Freeze one catalog event; only explicit scope confirmation creates a task."""
-    from finmy.dataset import search_task
-    from finmy.search.state import SearchConfig, digest, now
+    from finmy.dataset import DatasetCatalog, confirm_scope, search_task, select_target
+    from finmy.search.state import SearchConfig, digest
     from finmy.workbench.domain import event_record, validate_url
     if not confirmed:
         raise ValueError('请先确认本次研究范围')
     if mode not in {'agent', 'simple'}:
         raise ValueError('无效检索模式')
     task = search_task(selection, period=period, include=include, exclude=exclude)
+    if selection['kind'] == 'person_event':
+        current = DatasetCatalog(selection['root']).select(selection['event_id'], selection['person_id'])
+        if current.get('research_targets') or selection.get('target_id'):
+            live = select_target(current, selection.get('target_id'), selection.get('goal_id'))
+            refreshed = search_task(live, period=period, include=include, exclude=exclude)
+            fields = ('storyline_id', 'event_dir', 'period', 'scope_include', 'scope_exclude',
+                      'target_id', 'goal_id', 'target_sha256')
+            if (any(task['catalog'].get(k) != refreshed['catalog'].get(k) for k in fields)
+                    or task['query_text'] != refreshed['query_text'] or task['seed_urls'] != refreshed['seed_urls']):
+                raise ValueError('研究目标或范围已变化，请重新预览确认')
+            task = refreshed
     config = SearchConfig.for_new_task(task, config, mode)
     if keywords is not None: task['key_words'] = keywords
     if seeds is not None: task['seed_urls'] = seeds
@@ -90,9 +101,8 @@ def create_catalog_search(store, controller, selection, config, mode, *, period,
         raise ValueError('关键词需要字符串列表')
     for url in task['seed_urls']: validate_url(url)
     if queries: task['search_queries'] = queries
-    task['scope_confirmation'] = {'time': now(), 'scope_sha256': digest(task['research_scope']),
-                                  'basis': ('Explicit scope confirmation in the supervisor CLI' if supervisor
-                                            else 'Explicit scope confirmation in the local workbench')}
+    confirm_scope(task, basis=('Explicit scope confirmation in the supervisor CLI' if supervisor
+                               else 'Explicit scope confirmation in the local workbench'))
     if selection['kind'] == 'event':
         # Local records are scope snapshots, not another catalog or an overwrite of existing data.
         row = selection['event_row']
