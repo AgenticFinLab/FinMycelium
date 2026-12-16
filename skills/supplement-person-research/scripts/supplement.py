@@ -130,7 +130,95 @@ def catalog_table(plan, title, size):
     return table
 
 
-def check_plan(work, folder, files, person, old_rows):
+def check_template(plan):
+    template = (PLANNER / 'assets/research-plan-template.md').read_text(encoding='utf-8')
+    titles = re.findall(r'^## (.+)$', template, re.M)
+    require(re.findall(r'^## (.+)$', plan, re.M) == titles, 'Preserve the seven template sections')
+    for title in (titles[1], titles[2], titles[5]):
+        original, candidate = (next(table_rows(section(t, 2, re.escape(title))), None)
+                               for t in (template, plan))
+        require(candidate == original, f'Preserve table header: {title}')
+
+
+def check_handoff(old_plan, plan, old_count, added):
+    title = r'7\.\s*Handoff after confirmation'
+    old, new = (section(text, 2, title) for text in (old_plan, plan))
+    # A pending catalog total can go stale. Do not edit confirmations or historical counts.
+    total = f'All {old_count} events '
+    if (added and old.startswith('Pending confirmation') and not list(table_rows(old))
+            and old.count(total) == 1 and re.search(
+                re.escape(total) + r'(?:have finalized catalog IDs|are eligible for selection)', old)):
+        require(new != old, 'Remove stale event total in pending handoff')
+        old = old.replace(total, 'All events ')
+    require(new == old, 'Protected section: handoff')
+
+
+def check_description(desc, eid, sid, name):
+    primary = desc.split('#### ', 1)[0].strip()
+    require(primary in (f'**Primary storyline:** {sid}{sep}{name}{end}'
+                        for sep in (' · ', ' ') for end in ('', '.')),
+            f'{eid}: primary storyline mismatch')
+    headings = ['Event overview', 'Connection to the person', 'Research scope', 'Further research']
+    require(re.findall(r'^#{4,}\s+(.+)$', desc, re.M) == headings,
+            f'{eid}: use the four event headings in template order')
+    for title in headings[:2]:
+        require(section(desc, 4, title), f'{eid}: empty {title}')
+    for title, fields in (
+        ('Research scope', ('Activity period', 'Included', 'Excluded and related events')),
+        ('Further research', ('Questions', 'Search leads', 'Open issues and decisions')),
+    ):
+        lines = [s.strip() for s in section(desc, 4, title).splitlines() if s.strip()]
+        require(len(lines) == len(fields) and all(
+            re.fullmatch(r'- \*\*' + label + r'(?::\*\*|\*\*:?)\s+\S.*', line)
+            for label, line in zip(fields, lines)),
+            f'{eid}: {title} must contain exactly these populated fields in order: {", ".join(fields)}')
+
+
+def check_tree(layout, rows, names, directory):
+    expected = {sid: (sid, story[1]) for sid, story in names.items()}
+    expected.update({r['event_id']: (r['storyline_id'], r['event_name']) for r in rows})
+    current, paths = None, {}
+    for line in layout.splitlines():
+        match = re.search(r'/\s*#\s*(PERSON-\d{4}-[SE]\d{4})\s*$', line)
+        if not match:
+            continue
+        key = match[1]
+        require(key not in paths, f'{key}: duplicate directory tree entry')
+        if '-S' in key:
+            current = key
+        paths[key] = (current, re.sub(r'^.*?─+ ', '', line[:match.start()]).strip())
+    wrong = {k for k in expected.keys() | paths.keys() if expected.get(k) != paths.get(k)}
+    require(not wrong, f'Check directory tree names and parents: {sorted(wrong)}')
+    actual = {p.name for p in directory.iterdir() if p.is_dir()}
+    require(actual == {story[1] for story in names.values()}, 'Unexpected or missing storyline directory')
+    for sid, story in names.items():
+        root = directory / component(story[1])
+        actual = {p.name for p in root.iterdir() if p.is_dir()}
+        expected_names = {r['event_name'] for r in rows if r['storyline_id'] == sid}
+        require(actual == expected_names, f'{sid}: unexpected or missing event directory')
+
+
+def check_source_checks(report, old_plan, plan):
+    old = {r['source_id']: r for r in parse_sources(old_plan)}
+    new = {r['source_id']: r for r in parse_sources(plan)}
+    needed = {k for k, row in new.items() if old.get(k) != row}
+    rows = list(table_rows(section(report, 2, 'Source checks')))
+    require(rows and rows[0] == ['Source ID', 'Round 2 access', 'Passage or obstacle'],
+            'Use the Source checks table in the report template')
+    checks = {}
+    for row in rows[1:]:
+        require(len(row) == 3 and row[0] in new and row[0] not in checks and row[2],
+                f'Invalid or duplicate source check: {row}')
+        require(row[1] in ('reopened', 'first_read', 'lead_only', 'unavailable'),
+                f'{row[0]}: unknown second-round access status')
+        checks[row[0]] = row[1]
+    missing = needed - checks.keys()
+    require(not missing, f'Missing round-two source checks: {sorted(missing)}')
+    # These are the worker's statements. Only the supervisor can reconcile browser receipts.
+    return {k: v for k, v in checks.items() if v != 'reopened'}
+
+
+def check_candidate(work, folder, files, person, old_rows):
     catalog = DatasetCatalog(work)
     rows = catalog.events(person)
     by_id = {r['event_id']: r for r in rows}
@@ -149,8 +237,10 @@ def check_plan(work, folder, files, person, old_rows):
     relative = folder / 'research-plan.md'
     old_plan = files[relative].decode('utf-8-sig')
     plan = (work / relative).read_text(encoding='utf-8-sig')
-    for title in (r'1\.\s*person and research scope', r'7\.\s*Handoff after confirmation'):
-        require(section(plan, 2, title) == section(old_plan, 2, title), f'Protected section: {title}')
+    check_template(plan)
+    scope = r'1\.\s*person and research scope'
+    require(section(plan, 2, scope) == section(old_plan, 2, scope), 'Protected section: person')
+    check_handoff(old_plan, plan, len(old_rows), added)
     export_sources(work / relative, check=True)
     sources = {s['source_id']: s['url'] for s in parse_sources(plan)}
     for src in parse_sources(old_plan):
@@ -163,7 +253,7 @@ def check_plan(work, folder, files, person, old_rows):
         require(sid in names and names[sid][1] == story[1], f'Lost or renamed storyline {sid}')
     master = catalog_table(plan, r'3\.\s*event master table', 7)
     layout = section(section(plan, 2, r'3\.\s*event master table'), 3, 'Directory layout')
-    paths = {line.rsplit('# ', 1)[-1].strip(): line for line in layout.splitlines()}
+    check_tree(layout, rows, names, work / folder)
     descriptions = section(plan, 2, r'4\.\s*event research descriptions')
     headings = re.findall(r'^###\s+(\S+?)\s*[·—:]\s*(.+)$', descriptions, re.M)
     require(master.keys() == by_id.keys() and sorted(headings) ==
@@ -177,12 +267,9 @@ def check_plan(work, folder, files, person, old_rows):
         require(entry[1:4] == [sid, row['event_name'], row['period']] and
                 entry[5] == 'Public-source support' and names[sid][1] == row['storyline_name'],
                 f'{eid}: check name, period, source support and storyline')
-        require(row['event_name'] + '/' in paths.get(eid, '') and
-                row['storyline_name'] + '/' in paths.get(sid, ''), f'{eid}: update the directory tree')
         original = event_section(old_plan, eid) if eid in old_rows else None
         desc = event_section(plan, eid)
-        primary = re.search(r'\*\*Primary storyline:\*\*\s*(.+)', desc)
-        require(primary and row['storyline_name'] in primary[1], f'{eid}: primary storyline name mismatch')
+        check_description(desc, eid, sid, row['storyline_name'])
         if original is not None:
             require(section(original, 4, 'Research scope') == section(desc, 4, 'Research scope'),
                     f'{eid}: report scope changes separately')
@@ -195,10 +282,20 @@ def check_plan(work, folder, files, person, old_rows):
         require((work / selection['event_dir']).is_dir(), f'{eid}: event directory missing')
         search_task(selection, period=selection['period'], include=selection['scope_include'],
                     exclude=selection['scope_exclude'])
-    statuses = report_rows(work, 'supplement-report.md', by_id)
-    require(added == {k for k, v in statuses.items() if v == 'add'}, 'Report new events with add')
-    require(all(statuses[k] != 'keep' for k in changed), 'Explain changed descriptions')
     return dict(events=len(rows), added=sorted(added), changed_descriptions=changed, sources=len(sources))
+
+
+def check_plan(work, folder, files, person, old_rows):
+    result = check_candidate(work, folder, files, person, old_rows)
+    added = set(result['added'])
+    statuses = report_rows(work, 'supplement-report.md', old_rows.keys() | added)
+    require(added == {k for k, v in statuses.items() if v == 'add'}, 'Report new events with add')
+    require(all(statuses[k] != 'keep' for k in result['changed_descriptions']), 'Explain changed descriptions')
+    plan = folder / 'research-plan.md'
+    result['source_followup'] = check_source_checks(
+        (work / 'supplement-report.md').read_text(encoding='utf-8-sig'),
+        files[plan].decode('utf-8-sig'), (work / plan).read_text(encoding='utf-8-sig'))
+    return result
 
 
 def run(stage, dataset, revision, root, person):

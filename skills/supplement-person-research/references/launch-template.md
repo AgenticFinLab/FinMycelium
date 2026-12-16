@@ -35,11 +35,13 @@ Inspect the findings and browsing receipts. Check that every event was considere
 Send in the same session.
 
 ```text
-Re-read assignment.json, skills/supplement-person-research/SKILL.md, its templates, the assigned plan and findings.md. Run round two. Reopen the relevant original passages and challenge each proposed change. Update only the candidate copy, preserve existing scope and records, add supported independent events where justified, and regenerate sources.csv. Save supplement-report.md, list uncertainties and proposals for supervisor review, and stop before promotion.
+Re-read assignment.json, skills/supplement-person-research/SKILL.md, its templates, the assigned plan and findings.md. Run round two. Reopen decisive passages, challenge each change and record actual access under Source checks in supplement-report.md. Update only the candidate copy within the original template. Preserve existing scope and records, add supported independent events where justified, reconcile counts and directories, and regenerate sources.csv. Flag unresolved attribution and proposed window changes for supervisor review. Stop before promotion.
 ```
 
 ## Supervisor acceptance
 
 Run `python3 -B "$tool" round2 "${args[@]}"`. Inspect the diff against the approved baseline and the actual web receipts. Check source meaning, personal attribution, full event coverage, no loss of useful prior material, treatment of alternative actors and whether any new matter belongs inside an existing event. Review before promoting any changes. Structural checks cannot establish that an original was read or supports a claim.
+
+Match the private Source checks table to the actual page or document in each round by source ID and URL. Review every `source_followup` entry and any unmatched claim of reopening. Record supervisor checks separately. Keep unverified claims as leads or withdraw them. Reconcile narrative counts with the master table, handoff, CSV and directory tree. Check a changed choice for available information, real alternatives, authorizing actors and stated reasons. For any proposed scope change, keep the existing window until approved, then update the master table, activity period, related notes and CSV together and preview the resulting Search task offline.
 
 Only transfer approved changes to the corresponding person directory. Keep both reports, private receipts and working copies outside the dataset. Reconcile concurrent edits before applying anything. Validate the adopted plan and directory tree, run the dataset's `python3 scripts/validate_tables.py` and reconcile usage under `research_supplement`. Future jobs use the normal full-event Search scope. The supplemental questions are leads and do not become mandatory checks automatically.

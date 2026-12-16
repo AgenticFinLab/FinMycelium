@@ -21,9 +21,19 @@ Group entries by event or proposed new matter. Use as much detail as needed to i
 - Explain personal, joint, other or unresolved attribution and any contrary evidence. Separate event time, information available then, later testimony and outcomes. State only documented alternatives, limits or reasons.
 - In round two give the verification outcome, any correction or withdrawal and the affected section. Reference the first-round entries so additions and rejected hypotheses can be traced.
 
+## Source checks
+
+Round two only. Keep one row per new or revised source entry and any other decisive source used to change the plan. Use the exact index ID. Keep the header even if no rows apply. Record `reopened` for an original passage read in both rounds, `first_read` for a first direct reading in round two, `lead_only` for an indirect reference or locator, and `unavailable` for a failed check. Identify the passage actually read or the obstacle and the claim left open. A link, snippet or earlier receipt cannot justify `reopened`. List withdrawn or unindexed leads under Evidence and changes.
+
+| Source ID | Round 2 access | Passage or obstacle |
+| --- | --- | --- |
+| {{source_id}} | {{status}} | {{locator and extent or obstacle and limit}} |
+
 ## Coverage and outstanding decisions
 
 Summarize the periods and roles checked, omitted events sought, possible contrasts, shared choices and overlap. Explain any failed or inconclusive search. List protected changes for supervisor consideration, with affected IDs and reasoning. Never treat missing records as negative examples.
+
+For each material window mismatch, give the current and proposed dates, source and locator, choice lost under the current window and overlap with adjacent events. Mark the proposal pending. Keep the original fields intact.
 
 ## Handoff
 

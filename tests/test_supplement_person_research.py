@@ -45,6 +45,7 @@ The candidate was named [SRC-01].
 #### Further research
 - **Questions:** Was there an acceptance?
 - **Search leads:** SRC-01.
+- **Open issues and decisions:** Date unknown.
 '''
 PLAN = f'''# Example
 
@@ -52,7 +53,7 @@ PLAN = f'''# Example
 | person_id | {PID} |
 
 ## 2. storyline catalog
-| storyline_id | Name | Subject |
+| storyline_id | Name | Meaning and boundary |
 | {SID} | Work | Appointments |
 
 ## 3. event master table
@@ -84,6 +85,9 @@ REPORT = f'''Status: complete
 
 ## Evidence and changes
 Checked notice at p. 1.
+## Source checks
+| Source ID | Round 2 access | Passage or obstacle |
+| --- | --- | --- |
 ## Coverage and outstanding decisions
 The nomination does not establish acceptance.
 ## Handoff
@@ -213,3 +217,74 @@ def test_reported_enrichment(assignment):
     plan.write_text(plan.read_text().replace(f'Offer/  # {EID}', 'Different/'))
     with pytest.raises(ValueError, match='directory tree'):
         tool.run('round2', *args)
+
+
+@pytest.mark.parametrize('old,new,reason', [
+    ('Date unknown.', 'Date unknown.\n- **Supplemental research:** More?', 'Further research'),
+    ('Date unknown.', ' ', 'Further research'),
+    ('Open issues and decisions', 'Questions', 'Further research'),
+    ('- **Search leads:** SRC-01.', '', 'Further research'),
+    ('#### Research scope', '#### Context\nNotes.\n#### Research scope', 'four event headings'),
+    ('## 5.', '## 4b. Research notes\n## 5.', 'seven template'),
+    ('Scope overview', 'Scope', 'table header'),
+    (f'{SID} · Work', 'PERSON-9999-S0002 · Work', 'primary storyline'),
+    (f'Offer/  # {EID}', f'Offer/  # {EID}\n  Offer/  # {EID}', 'duplicate directory tree'),
+])
+def test_format_drift(assignment, old, new, reason):
+    args, work = assignment
+    tool.run('round1', *args)
+    (work / FOLDER / 'research-plan.md').write_text(PLAN.replace(old, new))
+    (work / 'supplement-report.md').write_text(REPORT.replace('keep', 'enrich'))
+    with pytest.raises(ValueError, match=reason):
+        tool.run('round2', *args)
+
+
+def test_existing_punctuation_and_misplaced_event(tmp_path):
+    desc = BODY.split('\n', 1)[1].replace(' · ', ' ').replace('Questions:**', 'Questions**:')
+    tool.check_description(desc, EID, SID, 'Work')
+    tool.check_description(desc.replace('Work', 'Work.').replace('Included:**', 'Included**'), EID, SID, 'Work')
+    other = PID + '-S0002'
+    layout = f'Work/  # {SID}\nSchool/  # {other}\n  Offer/  # {EID}'
+    with pytest.raises(ValueError, match=EID):
+        tool.check_tree(layout, tool.read_csv(EVENTS.encode()), {SID: [SID, 'Work'], other: [other, 'School']}, tmp_path)
+
+
+def test_unlisted_directory(assignment):
+    args, work = assignment
+    tool.run('round1', *args)
+    (work / 'supplement-report.md').write_text(REPORT)
+    (work / FOLDER / 'Work/Unlisted').mkdir()
+    with pytest.raises(ValueError, match='event directory'):
+        tool.run('round2', *args)
+
+
+def test_only_a_pending_catalog_total_can_be_removed():
+    old = PLAN.removesuffix('Pending.\n') + 'Pending confirmation. All 19 events have finalized catalog IDs and prepared directories.'
+    fixed = old.replace('All 19 events', 'All events')
+    tool.check_handoff(old, fixed, 19, {EID})
+    with pytest.raises(ValueError, match='stale'):
+        tool.check_handoff(old, old, 19, {EID})
+    with pytest.raises(ValueError, match='Protected'):
+        tool.check_handoff(old, fixed + ' Confirmed.', 19, {EID})
+    with pytest.raises(ValueError, match='Protected'):
+        tool.check_handoff(old + '\n| Confirmed event IDs |', fixed + '\n| Confirmed event IDs |', 19, {EID})
+
+
+def test_new_and_revised_sources_need_explicit_checks(assignment):
+    args, work = assignment
+    tool.run('round1', *args)
+    plan = work / FOLDER / 'research-plan.md'
+    plan.write_text(PLAN.replace('p. 1', 'page 1').replace(
+        '## 7.', '| SRC-02 | [Reply](https://example.org/reply) | 2000 | Link only | Lead |\n\n## 7.'))
+    tool.export_sources(plan)
+    report = work / 'supplement-report.md'
+    report.write_text(REPORT)
+    with pytest.raises(ValueError, match='SRC-01.*SRC-02'):
+        tool.run('round2', *args)
+    checks = '| SRC-01 | reopened | Page 1 |\n| SRC-02 | unavailable | No accessible text |\n'
+    report.write_text(REPORT.replace('## Coverage', checks + '## Coverage'))
+    assert tool.run('round2', *args)['source_followup'] == {'SRC-02': 'unavailable'}
+    for invalid in (checks * 2, checks.replace('reopened', 'verified'), checks.replace('SRC-02', 'SRC-03')):
+        report.write_text(REPORT.replace('## Coverage', invalid + '## Coverage'))
+        with pytest.raises(ValueError):
+            tool.run('round2', *args)
