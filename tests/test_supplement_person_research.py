@@ -198,6 +198,39 @@ def test_protected_changes(assignment, filename, old, new, reason):
         tool.run('round2', *args)
 
 
+@pytest.mark.parametrize('claim', ['An offer was made', 'The candidate was named'])
+def test_sync_existing_event_main_sources(assignment, claim):
+    args, work = assignment
+    tool.run('round1', *args)
+    plan = work / FOLDER / 'research-plan.md'
+    text = PLAN.replace('## 7.', '| SRC-02 | [Reply](https://example.org/reply) | 2000 | p. 2 | Reply |\n\n## 7.')
+    text = text.replace('Search leads:** SRC-01.', 'Search leads:** SRC-01, SRC-02.')
+    plan.write_text(text)
+    tool.export_sources(plan)
+    checks = '| SRC-02 | reopened | Page 2 |\n'
+    (work / 'supplement-report.md').write_text(
+        REPORT.replace('keep', 'enrich').replace('## Coverage', checks + '## Coverage'))
+    # A search lead alone does not require a new main source.
+    tool.run('round2', *args)
+    text = text.replace(claim + ' [SRC-01]', claim + ' [SRC-01, SRC-02]')
+    plan.write_text(text)
+    with pytest.raises(ValueError, match=EID + '.*Main sources.*SRC-02'):
+        tool.run('round2', *args)
+    plan.write_text(text.replace(ROW, ROW.replace('SRC-01', 'SRC-01, SRC-02')))
+    assert tool.run('round2', *args)['changed_descriptions'] == [EID]
+
+
+@pytest.mark.parametrize('span', ['SRC-01–SRC-03', 'SRC-01–03', 'SRC-01 through SRC-03'])
+def test_check_middle_source_in_range(span):
+    desc = BODY.replace('made [SRC-01]', f'made [{span}]')
+    leads = {'SRC-01', 'SRC-02', 'SRC-03'}
+    with pytest.raises(ValueError, match='Main sources.*SRC-02'):
+        tool.check_main_sources(EID, 'SRC-01, SRC-03', desc, leads)
+    tool.check_main_sources(EID, 'SRC-01, SRC-02, SRC-03', desc, leads)
+    with pytest.raises(ValueError, match='range'):
+        tool.check_main_sources(EID, span, desc, leads - {'SRC-02'})
+
+
 def test_incomplete_report_does_not_lock_first_round(assignment):
     args, work = assignment
     (work / 'findings.md').write_text(REPORT.replace('complete', 'partial'))

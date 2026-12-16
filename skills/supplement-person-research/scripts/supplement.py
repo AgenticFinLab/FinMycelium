@@ -174,6 +174,25 @@ def check_description(desc, eid, sid, name):
             f'{eid}: {title} must contain exactly these populated fields in order: {", ".join(fields)}')
 
 
+def check_main_sources(eid, cell, desc, leads):
+    def references(text):
+        ids = set(re.findall(r'\bSRC-?\d+\b', text))
+        # Older plans use both SRC01–SRC03 and SRC-01–03. Search needs explicit IDs.
+        for match in re.finditer(r'\b(SRC-?)(\d+)\s*(?:[–—-]|to|through)\s*(?:SRC-?)?(\d+)\b', text):
+            prefix, start, end = match.groups()
+            require(0 <= int(end) - int(start) < len(leads),
+                    f'{eid}: check source range {match[0]} and cite each ID explicitly in the event')
+            ids.update(prefix + str(i).zfill(len(start)) for i in range(int(start), int(end) + 1))
+        return ids
+
+    main = references(cell)
+    require(main and main <= leads,
+            f'{eid}: main source missing from the event handoff {sorted(main - leads)}')
+    for title in ('Event overview', 'Connection to the person'):
+        missing = references(section(desc, 4, title)) - main
+        require(not missing, f'{eid}: Main sources missing citations from {title}: {sorted(missing)}')
+
+
 def check_tree(layout, rows, names, directory):
     expected = {sid: (sid, story[1]) for sid, story in names.items()}
     expected.update({r['event_id']: (r['storyline_id'], r['event_name']) for r in rows})
@@ -277,8 +296,7 @@ def check_candidate(work, folder, files, person, old_rows):
                 changed.append(eid)
         selection = catalog.select(eid, person)
         leads = {s['id'] for s in selection['source_leads']}
-        cited = set(re.findall(r'\bSRC-?\d+\b', entry[6]))
-        require(cited and cited <= leads, f'{eid}: main source missing from the event handoff')
+        check_main_sources(eid, entry[6], desc, leads)
         require((work / selection['event_dir']).is_dir(), f'{eid}: event directory missing')
         search_task(selection, period=selection['period'], include=selection['scope_include'],
                     exclude=selection['scope_exclude'])
