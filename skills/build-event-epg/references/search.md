@@ -41,4 +41,3 @@ wsl.exe -d Ubuntu -- /home/dua/miniconda3/envs/finmycelium/bin/python -B skills/
 用 `final-handoff.json` 中的 `revision` 对照当前预览，再核对交接文件 `input_sha256`、原始主表种子 URL、去片段后的抓取 URL、正文来源及服务问题。`builder_input` 指向最终构建文件，`source_handoff` 记录原始阶段交接。发布时校验阶段文件的简介和关键词与主表对应行一致，将主表起止日期、纳入范围及排除范围写入 Builder 实际读取的 `user_query.query_text` 和 `extras.event_scope`。该操作保持证据正文及供应商查询，70,000 字符上限仍按 `samples[].content` 合计。
 
 `coverage` 为 `unassessed`，要根据实际原文记录关键时间、行动和参与方的证据缺口。搜索摘要和无正文候选仅作线索。缺少可验证定位、抓取失败或解析失败的种子保留为待复核。工作台可用于查看及审核其自身创建的任务，本流程以独立任务和交接 JSON 向 Builder 交付文件。
-
