@@ -143,6 +143,7 @@ celerybeat.pid
 .finmy-key-*
 .envrc
 .venv
+.venv-full/
 env/
 venv/
 ENV/

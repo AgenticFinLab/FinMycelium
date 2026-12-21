@@ -1,4 +1,7 @@
+# General event pipeline. Set up PyTorch and the sibling lmbase source first.
+# See docs/workflows/sparse-rag-build.md for the isolated environment.
 -r requirements-workbench.txt
+pytz
 streamlit-option-menu==0.4.0
 streamlit_input_box==0.0.3
 loguru==0.7.3

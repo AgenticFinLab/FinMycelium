@@ -60,22 +60,21 @@ https://github.com/user-attachments/assets/edd7d0f4-4c0f-4429-96b3-9a8846e2c270
 
 ## 快速开始
 
-参与人物事件构建的成员可从本机工作台配置服务、连接 GitHub 并批量送审。[环境配置与工作台启动](ENVIRONMENT.md)
+| 任务 | 安装入口 |
+| --- | --- |
+| 人物工作台与主管命令 | [成员环境手册](ENVIRONMENT.md) · Python 3.12、CPU PyTorch、`requirements-workbench.txt` |
+| 普通事件 Pipeline、Sparse / Agent Builder | [完整工程环境](docs/workflows/sparse-rag-build.md#install-and-configure) · Python 3.11+、`requirements.txt` |
 
-### 前置要求
-- Python 3.11+
-- LLM 服务的 API 密钥（OpenAI、DeepSeek 等）
+下面的普通事件示例需要两个并列的仓库。已有检出可直接复用。
 
-### 安装
 ```bash
 git clone https://github.com/AgenticFinLab/FinMycelium.git
+git clone https://github.com/AgenticFinLab/lmbase.git
 cd FinMycelium
-pip install -r requirements.txt
 test -f .env || cp .env.example .env
 ```
 
-编辑 `.env` 文件，填入您的 API 密钥和配置设置。
-FinMycelium 依赖 [lmbase](https://github.com/AgenticFinLab/lmbase) 仓库提供核心 LLM 推理与基础工具组件。[本地安装步骤](docs/workflows/sparse-rag-build.md#install-and-configure)
+在同一终端完成[完整工程安装与导入检查](docs/workflows/sparse-rag-build.md#install-and-configure)。两套环境都直接读取相邻的 lmbase 源码。实际运行示例前，在本机 `.env` 中填写所选服务的密钥。
 
 ### 基本使用
 

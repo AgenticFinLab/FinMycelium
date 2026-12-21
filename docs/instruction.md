@@ -1,8 +1,8 @@
 # Preparing PDF source material
 
-Run the examples from the FinMycelium checkout in an activated Python 3.11+
-environment. Install the package with `python -m pip install -e .`. Model-backed
-components use the sibling `lmbase` checkout. [Environment setup](workflows/sparse-rag-build.md#install-and-configure)
+From the FinMycelium checkout, activate the [general pipeline environment](workflows/sparse-rag-build.md#install-and-configure)
+and set the sibling `lmbase` path. To import FinMycelium when running the example
+scripts by filename, install this checkout with `python -m pip install -e .`.
 
 ## Parse and filter PDFs
 

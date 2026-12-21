@@ -2,6 +2,16 @@
 
 本手册供在自己电脑上参与 Person-EPG 构建的成员使用。负责人用 Codex 准备人物研究计划并确认范围。成员选择已确认的事件，完成检索、冻结材料、构建和送审。Codex 按版本给出审核建议，负责人逐事件决定收录或退修。
 
+## 选择环境
+
+| 任务 | 安装入口 |
+| --- | --- |
+| 人物事件工作台、主管命令、审核与收录 | 本页的 `.venv` 和 `requirements-workbench.txt`。默认使用托管模型，CPU 即可 |
+| 普通事件 Pipeline、Sparse / Agent Builder | [完整工程环境](docs/workflows/sparse-rag-build.md#install-and-configure)，单独使用 `.venv-full` 和 `requirements.txt` |
+| 可选的本地 Qwen3 向量检索 | 另按[本地语义检索说明](docs/workflows/search-semantic-memory.md)配置权重、设备和可选依赖。默认 Ark 向量无需这一步 |
+
+两种工程环境都从相邻的 `lmbase` 源码加载 API 适配器。直接安装整个 `lmbase` 会额外引入 `vllm` 等本地推理依赖，可能与工程的 Web 服务版本冲突。请在项目专用终端操作，保留旧任务使用的代码和环境。
+
 ## 首次启动
 
 主管在同一环境可用[原生执行手册](docs/person-epg/workflow/supervisor-execution.md)处理本机任务，无需启动界面。只读[人物验收](docs/person-epg/workflow/6-person-closeout.md)无需外部服务密钥。同步数据集 main 只更新本机数据集，升级 FinMycelium 代码前要为未完成的检查点保留原代码版本。
@@ -26,6 +36,8 @@ python3.12 -m venv .venv
 source .venv/bin/activate
 ```
 
+后续命令均在 FinMycelium 根目录运行。先用 `python -c "import sys; print(sys.executable)"` 确认解释器位于当前仓库的 `.venv`，避免误用父目录的共享环境。
+
 ### 3. 按系统安装 PyTorch
 
 人物 Search 和 Build 通过 lmbase 调用托管模型，适配器需要导入 PyTorch，使用 CPU 即可。在刚激活的虚拟环境中执行对应系统的一条命令。[PyTorch 官方安装说明](https://pytorch.org/get-started/previous-versions/)
@@ -44,31 +56,58 @@ python -m pip install torch==2.10.0
 
 ### 4. 安装其余依赖并检查环境
 
-两个平台从这里起使用相同命令。在 FinMycelium 根目录联网安装依赖，再运行下面的离线自检，确认模型适配器可导入、数据集目录可加锁且人物主表可读。
+两个平台从这里起使用相同命令。安装后运行 `pip check`，预期显示 `No broken requirements found.`。下方自检只导入模块、检查数据集目录锁和读取人物主表，无需 API Key。
 
 ```bash
 python -m pip install -r requirements-workbench.txt
 python -m pip check
-PYTHONPATH=../lmbase python - <<'PY'
+export PYTHONPATH="$PWD/../lmbase"
+python - <<'PY'
+import sys
+from pathlib import Path
+
+import lmbase
+import torch
 from finmy.dataset import DatasetCatalog
 from finmy.model_api import ModelAPIInference
+from finmy.person_epg.supervisor import Supervisor
 from finmy.search.summary import directory_lock
+from finmy.workbench import app
 
+adapter = Path(lmbase.__file__).resolve()
+if not adapter.is_relative_to(Path("../lmbase").resolve()):
+    raise SystemExit(f"请检查 PYTHONPATH，当前加载了 {adapter}")
 catalog = DatasetCatalog("../EPG-dataset")
 with directory_lock(catalog.root):
-    print("可用人物", ", ".join(person["name"] for person in catalog.people()))
+    people = catalog.people()
+print("Python", sys.executable, "PyTorch", torch.__version__)
+print("lmbase", adapter)
+print("数据集", catalog.root, "人物数", len(people))
 PY
 ```
 
-`pip check` 应显示 `No broken requirements found.`，自检应列出人物主表中的名字。普通事件 Sparse/Agent Builder 的完整环境和本地向量模型的可选依赖另见[普通事件环境](docs/workflows/sparse-rag-build.md#install-and-configure)与[本地向量依赖](requirements-embedding.txt)。
+核对输出中的解释器、相邻仓库路径和人物数。自检使用当前检出的主表，遇到空表或路径不符时先核对检出。扫描版 PDF 的 OCR 工具按需另装。
 
 ### 5. 启动工作台
 
+首次启动或重新打开终端，都可以在 FinMycelium 根目录运行以下命令。前两行也适用于[主管命令](docs/person-epg/workflow/supervisor-execution.md)，主管可以跳过启动工作台。
+
 ```bash
-PYTHONPATH=../lmbase python -m finmy.workbench --dataset-root ../EPG-dataset --port 8537
+source .venv/bin/activate
+export PYTHONPATH="$PWD/../lmbase"
+python -m finmy.workbench --dataset-root ../EPG-dataset --port 8537
 ```
 
-在浏览器打开 `http://127.0.0.1:8537`，在「设置 → 接口与工作区」核对本机 EPG-dataset 路径，再打开「数据集 → 人物事件」查看事件列表。工作台会记住数据集位置。下次从 FinMycelium 根目录激活虚拟环境，运行 `PYTHONPATH=../lmbase python -m finmy.workbench` 即可。`PYTHONPATH=../lmbase` 让工作台和构建子进程都能读取相邻仓库的适配器。开发演练可用 `--dataset-root` 选择独立的开发数据集。
+在浏览器打开 `http://127.0.0.1:8537`，在「设置 → 接口与工作区」确认本机数据集路径，再到「数据集 → 人物事件」查看列表。工作台会记住数据集位置。开发演练时选择独立的开发数据集。上述 `PYTHONPATH` 只在本终端和子进程中生效，关闭终端即可退出。
+
+### 环境排查
+
+| 现象 | 先检查什么 |
+| --- | --- |
+| 导入 `lmbase` 失败，或工作台能打开但子进程找不到适配器 | 回到 FinMycelium 根目录，确认存在 `../lmbase/lmbase/inference/api_call.py`。在同一终端重新执行第 5 步前两行，再做第 4 步自检 |
+| 缺少 `torch` 或安装时找不到匹配版本 | 核对 Python 3.12、系统架构及第 3 步对应的软件源。Mac M 系列使用原生 arm64 终端 |
+| `pip check` 同时提到 `vllm`、`mcp` 与 FastAPI、Starlette 或 Uvicorn | 用 `python -m pip --version` 确认环境。保留原环境，在独立检出或新的虚拟环境路径按本页重装，后续激活相应路径。避免对共享环境直接升降级 |
+| 人物主表、目录或权限异常 | 先确认 `../EPG-dataset/person-epg/people.csv` 和仓库所在路径，再检查本机写权限与 GitHub 送审权限 |
 
 ## 配置模型与检索
 
@@ -94,7 +133,7 @@ PYTHONPATH=../lmbase python -m finmy.workbench --dataset-root ../EPG-dataset --p
 
 ## 从选择事件到交付
 
-在 `person-epg/<人物>/events.csv` 的 `owner` 列填写负责构建该事件的成员。分工或收录结果推送到 EPG-dataset 的 `main` 后，成员在「设置 → GitHub」点击「同步数据集 main」，再打开「数据集 → 人物事件」。「负责人」显示登记的成员，空值显示「未分配」。正式收录的事件在「事件图」列显示「已收录」。
+主管在 `person-epg/<人物>/events.csv` 的 `owner` 列登记负责人。分工或收录结果推送到 EPG-dataset 的 `main` 后，成员在「设置 → GitHub」点击「同步数据集 main」，再打开「数据集 → 人物事件」。「负责人」显示登记的成员，空值显示「未分配」。正式收录的事件在「事件图」列显示「已收录」。
 
 | 操作 | 完成标志 |
 | --- | --- |

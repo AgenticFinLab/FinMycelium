@@ -1,6 +1,7 @@
 # Build from local evidence
 
-Run from the repository root in an environment with `requirements.txt` installed.
+From the repository root, activate the [general pipeline environment](sparse-rag-build.md#install-and-configure)
+and set the sibling lmbase path in the same terminal.
 This entry uses prepared source text directly: no search, collector, summarizer,
 database, PDF service or web UI is started. Only the chosen model provider's key
 is needed for execution; offline preflight and replay need no key.

@@ -12,9 +12,12 @@ For a foreground run, use the [supervisor CLI](../person-epg/workflow/supervisor
 
 For an accepted event, **检索材料** shows the verified effective input first, including any added passages. The initial Search handoff is listed separately. **用已收录材料创建构建** starts from the initial handoff. The catalog keeps accepted events visible after local runs are archived. [Person-level checks](../person-epg/workflow/6-person-closeout.md)
 
-From the repository root, in the existing FinMycelium Python environment:
+Use the [Person-EPG setup](../../ENVIRONMENT.md) for member tasks or the
+[general pipeline environment](sparse-rag-build.md#install-and-configure) for
+ordinary event builds. From the repository root with the chosen environment active:
 
 ```bash
+export PYTHONPATH="$PWD/../lmbase"
 python -m finmy.workbench --port 8537
 ```
 

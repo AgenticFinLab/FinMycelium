@@ -64,22 +64,23 @@ https://github.com/user-attachments/assets/590a0f93-fe37-4ff1-b7f8-b5cf7c613a52
 
 ## Quick Start
 
-Team members building Person-EPGs locally can configure services, connect GitHub and submit a review batch from the workbench. [Team environment and setup](ENVIRONMENT.md)
+| Task | Setup |
+| --- | --- |
+| Person-EPG workbench or supervisor CLI | [Member setup](ENVIRONMENT.md) · Python 3.12, CPU PyTorch, `requirements-workbench.txt` |
+| General pipeline or Sparse / Agent Builder | [Pipeline setup](docs/workflows/sparse-rag-build.md#install-and-configure) · Python 3.11+, `requirements.txt` |
 
-### Prerequisites
-- Python 3.11+
-- API Keys for LLM services (OpenAI, DeepSeek, etc.)
+For the example below, clone the two repositories side by side if needed.
 
-### Installation
 ```bash
 git clone https://github.com/AgenticFinLab/FinMycelium.git
+git clone https://github.com/AgenticFinLab/lmbase.git
 cd FinMycelium
-pip install -r requirements.txt
 test -f .env || cp .env.example .env
 ```
 
-Edit `.env` with your API keys and configuration settings.
-FinMycelium relies on the [lmbase](https://github.com/AgenticFinLab/lmbase) repository for core LLM inference and utility components. [Install the sibling checkout](docs/workflows/sparse-rag-build.md#install-and-configure).
+Complete the [pipeline installation and import check](docs/workflows/sparse-rag-build.md#install-and-configure)
+in this terminal. Both setups load the sibling lmbase source. Supply the keys for
+the selected providers in your local `.env` before running a live example.
 
 ### Basic Usage
 
