@@ -26,6 +26,8 @@ python -m finmy.person_epg.person_audit --dataset "$DATASET" --person "$PERSON"
 4. **待办与抽检。** `pending` 结合 `registry`、`pending_version`、`returned_versions` 和原 PR 的 `closeout.md` 判断具体工作。未保存原生回执时，不能从目录推断某一步能否续跑。`shared_urls` 统计跨事件出现的 URL 个数。`shared_quotes` 列出相同 URL 加完全一致引文的摘要与事件 ID。抽查是否重复记录同一行动、混用回顾性陈述和当时信息，必要时标注训练与测试切分风险。共享原文可以合理，不自动合并行动或建立关系。
 5. **换机复核。** 在不含 `output/` 的完整检出运行同一命令。对照正式事件数、审核版本链、图和输入指纹。只读验收核对已保存的材料与复演能力，语义判断归审核窗口，最终决定归负责人。
 
+转入归档前，按[主管清单](supervisor-collection.md#回读版本与登记用量)核对本批收录回执、已登记消耗和缺失项。旧报告中失效的本机链接单独登记，保留原始版本和决定。核对事件版本时优先读取收录回执及其关联的送审包。
+
 ## 只读清理预览
 
 ```bash

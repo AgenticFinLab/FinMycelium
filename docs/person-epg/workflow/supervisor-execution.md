@@ -7,6 +7,8 @@
 从可信的 FinMycelium 检出根目录运行，使用已配好的[项目环境](../../../ENVIRONMENT.md)。下面的 Bash 示例用 Marks 的一条已收录事件演示预览。真实开工前改成获准的未收录事件。已收录事件可以预览，不能在此重复启动。
 
 ```bash
+source .venv/bin/activate
+export PYTHONPATH="$PWD/../lmbase"
 DATASET=/path/to/EPG-dataset
 PERSON=PERSON-0005
 EVENT=PERSON-0005-E0010
@@ -93,3 +95,7 @@ task=(python -m finmy.person_epg.supervisor --dataset "$DATASET" --person "$PERS
 `handoff` 核对运行绑定，返回 `input_directory`、`binding`、检查命令和模板路径。在独立审核窗口使用[原生运行审核模板](../../../skills/review-person-epg/references/launch-template.md)，填真实目录和独立工作区。仅有收尾意见时保留 `closeout.md`。有完整建议后，按[本机草稿与独立归档](supervisor-collection.md#本机草稿与独立归档)登记，等待负责人逐事件决定。成员 PR 仍在原 PR 交回。最后执行[人物验收](6-person-closeout.md)。
 
 CLI 返回 JSON。执行失败、中断或触及上限时返回非零状态，仍须检查保存的记录。成功退出只说明该命令执行完毕。运行源码见[主管入口](../../../finmy/person_epg/supervisor.py)和[离线示例](../../../tests/test_person_supervisor.py)。
+
+## 交接与用量
+
+向审核窗口交接时保留人物和事件 ID、Search 与 Build 任务 ID、冻结输入及当前图的指纹。续建或补证后同时交代父版本、已用额度和新增回执。任务失败、暂停或放弃时也先保存已知用量和缺失项，再决定如何恢复。审核后由主管[核对版本与登记用量](supervisor-collection.md#回读版本与登记用量)。

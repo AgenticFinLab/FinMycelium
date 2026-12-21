@@ -45,6 +45,8 @@ python "$REVIEW" "$FINAL" --check-review "$REPORT" --archive-parent "$PARENT" \
 
 **事件仍需续建。** 在 `workbench/review/<人物ID>/<故事线ID>/<事件ID>/closeouts/<原始交接版本>/closeout.md` 记录已处理的事项、仍缺的步骤、检查点与接续条件。若已有可复演的离线处置，写明证据、具体处置和父版本，供续建后核对。保留原生运行供后续恢复。归档若裁剪过检查点，`manifest.json` 中的 `missing_checkpoint_tasks` 列出未随包交付的已接受任务检查点。
 
+交回清单前，先按[回读版本与登记用量](#回读版本与登记用量)检查报告可移植性、核对已发生的消耗。成员 PR 只交本批材料和处理结果，主管统一维护数据集用量台账。
+
 **回交清单。** 主管在原 PR 分支生成并暂存已核验的包、报告、收尾记录和清单。检查暂存内容，提交并普通推送到同一分支。重复执行后若没有差异，直接复用已有提交。远端有新提交时，先核对差异及受影响的事件版本，再追加结果。
 
 ```bash
@@ -106,14 +108,25 @@ python -m finmy.workbench.person_decision status "${CASE[@]}" --version "$VERSIO
 
 主管报告事件 ID、数据集版本、决定、正式报告及回执路径，并区分本地写入与远端同步。归档登记还应报告原始版本到数据集版本的对应关系。成员送审 PR 和主管的正式决定各有各的记录。
 
-在其他检出中，从数据集送审目录按版本读取冻结输入、图和修订记录。历史试跑报告里指向本地复演脚本的链接，仍按主管交接记录回到原工作目录读取。
+### 回读版本与登记用量
+
+1. **交接时核对引用。** 报告记录事件和任务 ID、证据 ID、来源或样本 ID 以及原文区间。分别从交接和正式目录核对相对链接。仅本机可用的附件在私有交接中保存位置，对外报告只写稳定标识与限制。
+2. **收录后核对版本。** 从 `events.csv` 找到正式 `review.md`，用 `collection_id` 打开 `workbench/collections/<collection_id>.json`。核对三件套的文件哈希，再以 `package_version` 打开对应送审目录的 `manifest.json`。区分初始 `search/builder-input.json` 和审核时生效的 `input.json`。按 [追溯说明](https://github.com/AgenticFinLab/EPG-dataset/blob/main/workbench/review/traceability.md) 回查原建议、修订和证据。遇到缺件或指纹不符，保留原件，先查版本与归档映射。
+3. **主管统一登记。** 以[数据集用量台账](https://github.com/AgenticFinLab/EPG-dataset/blob/main/person-epg-metrics/README.md)为准。按人物和事件关联任务及版本。研究验收后登记初稿、复核或补查，事件审核后登记 Search、Build、续建、补证、修订、复审及可归属的主管用量。退修、失败或放弃也计入。正式收录后对照回执只补增量。共享会话只计一次，累计值先扣除已登记部分。缺失用量和未计价项留待核对。
+4. **提交或同步数据集前复算。** 在相应数据集检出运行下列命令，按批次清单核对明细与汇总。更新台账时只暂存本批变更，不把工作目录、访问凭据和原始响应放入 Git。
+
+```bash
+(cd "$DATASET" && python3 scripts/validate_tables.py && python3 person-epg-metrics/summarize.py)
+```
+
+### 按授权同步
 
 ```bash
 git -C "$DATASET" status --short
 git -C "$DATASET" diff --check
 ```
 
-任务包括 Git 同步时，主管按实际变更逐路径暂存事件成果、人物主表、该事件的送审选择变更、版本资料、审核建议及对应回执。用 `git diff --cached --name-status` 和 `git diff --cached --check` 核对范围，再按项目流程提交和同步，并记录提交号。本机 `output/` 运行目录与其他人的待提交修改留在各自工作区。
+任务包括 Git 同步时，主管按实际变更逐路径暂存事件成果、该人物的 `events.csv`、该事件的送审选择变更、版本资料、审核建议及对应回执。用 `git diff --cached --name-status` 和 `git diff --cached --check` 核对范围，再按项目流程提交和同步，并记录提交号。本机 `output/` 运行目录与其他人的待提交修改留在各自工作区。
 
 对已合并成员 PR 的日常批次，主管可以把多条获准事件的正式决定放在一次收录提交中。以 `status` 返回的正式文件与回执路径为准，暂存相应的 `epg/` 或退修记录、人物 `events.csv`、已撤下的送审选择，以及本次回执。`TABLE` 是该人物的 `events.csv`，`SELECTION` 是本事件已撤下的送审选择 JSON，`FILED` 来自回读结果的 `official.path`。收录时 `RECEIPT` 取同一结果的 `official.collection_receipts[0]`。这些变量均使用相对数据集根目录的路径。
 
