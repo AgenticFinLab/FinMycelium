@@ -78,7 +78,14 @@ def test_saved_policy_labels_preserve_original_records():
     import copy
     from finmy.workbench.search_history import budget_policy_label
     for policy, expected in (
+        ('entity_attribute_windows_v2', '按研究问题选取已标记原文'),
+        ('entity_attribute_windows_v1', '按研究范围和检索词选取原文'),
+        ('evidence_priority_windows_v3', 'v3 · BM25 选段，保留重点原文与上下文'),
+        ('evidence_priority_windows_v4', 'v4 · BM25 按查询词覆盖率加权，保留重点原文与上下文'),
         ('balanced_source_windows_v1', '材料预算分配（来源配额与共享余量）'),
+        ('balanced_source_windows_v2', '材料预算分配（来源配额与共享余量）'),
+        ('balanced_source_windows_v3', '材料预算分配（来源配额与共享余量）'),
+        ('evidence_priority_windows_v1', '材料预算分配（来源配额、重点原文与共享余量）'),
         ('c2_base_shared_bm25_windows_v1', '材料预算分配（来源配额与共享余量）'),
         ('source_order_complete_paragraphs', '按来源顺序保留完整段落'),
         ('fair_source_quotas_bm25_windows', '按来源配额选取原文段落'),
@@ -88,3 +95,54 @@ def test_saved_policy_labels_preserve_original_records():
         assert budget_policy_label(saved) == expected
         assert saved == before
     assert budget_policy_label({'mode': 'spans'}) == '按片段组装'
+
+
+def test_directed_reading_and_stop_explanation_survive_trace_projection():
+    rows=timeline([
+        {'action':'read_started','source':'a','query':'negotiation'},
+        {'action':'read_source','source':'a','result':{'status':'success',
+            'spans':[{'text':'Original terms.'}], 'reading':{'mode':'query','query':'negotiation','matching_windows':4},
+            'next_location':None,'at_end_of_saved_text':False}},
+        {'action':'model_response','response':{'action':'finish','source_ids':['a'],
+            'gaps':['Personal participation unconfirmed'],'reason':'low_gain','reason_detail':'Remaining leads duplicate existing announcements.'}},
+        {'action':'action_completed','operation':'finish','sample_count':1},
+    ],{'status':'finished'})
+    assert rows[0]['query']=='negotiation' and rows[0]['reading']['mode']=='query'
+    assert not rows[0]['at_end'] and rows[0]['chars']==len('Original terms.')
+    assert rows[1]['reason_detail']=='Remaining leads duplicate existing announcements.'
+
+
+def test_interrupted_usage_survives_projection_without_double_counting():
+    usage={'prompt_tokens':100,'completion_tokens':20,'total_tokens':120}
+    rows=timeline([
+        {'action':'model_started','model_call':1},
+        {'action':'action_error','model_call':1,'usage':usage,'finish_reason':'length',
+         'error':{'error':'ValueError'}},
+        {'action':'model_started','model_call':2},
+        {'action':'model_response','model_call':2,'usage':usage,'response':'invalid json'},
+        {'action':'action_error','model_call':2,'usage':None,'usage_recorded_in_response':True,
+         'error':{'error':'InvalidActionOutput'}},
+    ],{'status':'limit'})
+    assert len(rows)==2 and sum(r['usage']['total_tokens'] for r in rows)==240
+    assert rows[0]['finish_reason']=='length'
+
+
+def test_stream_retries_keep_separate_attempt_times_and_usage():
+    usage = {'prompt_tokens': 100, 'completion_tokens': 20, 'total_tokens': 120}
+    events = []
+    for number in (1, 2, 3):
+        events.extend([
+            {'action': 'model_started', 'model_call': number, 'attempt': number},
+            {'action': 'model_attempt', 'model_call': number,
+             'status': 'idle_timeout' if number < 3 else 'success',
+             'duration_seconds': 30 if number < 3 else 8,
+             'attempt_usage': None if number < 3 else usage}])
+    events.extend([
+        {'action': 'model_response', 'model_call': 3, 'duration_seconds': 68,
+         'usage': usage, 'response': {'action': 'read_state', 'source_ids': ['a']}},
+        {'action': 'action_completed', 'operation': 'read_state'}])
+    rows = timeline(events, {'status': 'paused'})
+    assert len(rows) == 3
+    assert [r['status'] for r in rows] == ['warning', 'warning', 'completed']
+    assert sum(r['duration'] for r in rows) == 68
+    assert sum((r['usage'] or {}).get('total_tokens', 0) for r in rows) == 120

@@ -1,6 +1,7 @@
 # Build from local evidence
 
-Run from the repository root in an environment with `requirements.txt` installed.
+From the repository root, activate the [general pipeline environment](sparse-rag-build.md#install-and-configure)
+and set the sibling lmbase path in the same terminal.
 This entry uses prepared source text directly: no search, collector, summarizer,
 database, PDF service or web UI is started. Only the chosen model provider's key
 is needed for execution; offline preflight and replay need no key.
@@ -42,6 +43,12 @@ fictional evidence, not an external event. Reuse the same input file for a
 two-builder comparison; do not shorten the evidence between runs.
 
 ## Preflight and execute
+
+The build-only CLI uses Sparse by default. With no `--config`, it reads
+`configs/build_only_sparse.yml` from the working directory when present, then
+falls back to the installed preset. An explicit `--config` selects that exact
+file. The workbench starts from the packaged Agent or Sparse preset and applies
+the task’s model and output directory.
 
 Offline checks, with no model calls or run directories created:
 

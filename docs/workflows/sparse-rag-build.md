@@ -9,19 +9,52 @@ and descriptions, following the shared `agent_build/structure.py` contract.
 
 ## Install and Configure
 
-Use Python 3.11+ in a dedicated environment. From the repository root:
+For the general pipeline and both event builders, use a dedicated environment.
+The project supports Python 3.11+ and the example uses 3.12. For the Person-EPG
+workbench and supervisor CLI, follow the [member setup](../../ENVIRONMENT.md)
+instead.
+
+Keep [lmbase](https://github.com/AgenticFinLab/lmbase) next to FinMycelium.
+From the FinMycelium root in a dedicated terminal, create the environment once.
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python -m pip install -e ../lmbase
+python3.12 -m venv .venv-full
+source .venv-full/bin/activate
 ```
 
-The last command assumes a sibling checkout of `AgenticFinLab/lmbase`. The offline
-adapter tests were exercised against commit
-`5137b8c84b70b1c46b025247233777d1764783ad`; other versions need the same tests.
-No dependency installation or download happens in the sparse text entry.
+Install **one** PyTorch build for the hosted API adapter.
+
+| Platform | Command |
+| --- | --- |
+| Linux or WSL2, CPU | `python -m pip install torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu` |
+| macOS on Apple silicon | `python -m pip install torch==2.10.0` |
+
+Install the pipeline dependencies and run the offline import check.
+
+```bash
+python -m pip install -r requirements.txt
+python -m pip check
+export PYTHONPATH="$PWD/../lmbase"
+python - <<'PY'
+from pathlib import Path
+import lmbase
+from finmy.pipeline import FinmyPipeline
+from finmy.runner import build_only_runner, sparse_build_runner
+
+adapter = Path(lmbase.__file__).resolve()
+if not adapter.is_relative_to(Path("../lmbase").resolve()):
+    raise SystemExit(f"Unexpected lmbase path: {adapter}")
+print("Pipeline and builders loaded with", adapter)
+PY
+```
+
+In a new terminal run `source .venv-full/bin/activate` and
+`export PYTHONPATH="$PWD/../lmbase"` from the FinMycelium root before using the
+commands below. The API adapter uses the sibling source directly. Installing
+the whole lmbase distribution also pulls in local inference services such as
+vLLM, which can conflict with the pipeline's FastAPI and Uvicorn versions.
+The adapter was checked at lmbase commit
+`5137b8c84b70b1c46b025247233777d1764783ad`. Repeat the checks when upgrading.
 
 Use `configs/sparse_pipeline.yml` as a starting point. Change `lm_name` and its YAML
 anchor together, and set a token limit appropriate to the chosen model. The sample
@@ -39,7 +72,7 @@ Only the matching provider key is needed for this entry:
 | `qwen/` | `QWEN_API_KEY` |
 | `aihubmix/` | `AIHUBMIX_API_KEY` |
 
-Provider URLs follow the installed lmbase adapter. Put credentials in a local
+Provider URLs follow the selected lmbase adapter. Put credentials in a local
 `.env`, never in YAML, source documents or Git. Pass `--env-file .env` to load it;
 already exported environment variables take precedence. Key presence checks do
 not prove authentication, quota or model compatibility. MinerU, search keys and a

@@ -8,7 +8,6 @@ __pycache__/
 
 # Distribution / packaging
 .Python
-.vscode/
 venv/
 data/
 venv2/
@@ -141,8 +140,10 @@ celerybeat.pid
 
 # Environments
 .env
+.finmy-key-*
 .envrc
 .venv
+.venv-full/
 env/
 venv/
 ENV/
@@ -233,3 +234,8 @@ EXPERIMENT/
 *.duckdb
 *.duckdb.wal
 *.duckdb-*
+*.patch
+.vscode*
+
+# Embedding Models used for semantic search
+models/

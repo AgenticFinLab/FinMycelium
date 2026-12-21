@@ -26,7 +26,7 @@ def test_writer_lock_and_config_revision_preserve_usage(tmp_path):
     controller.configure(tid,{'max_model_calls':70})
     data=controller.inspect(tid)
     assert data['usage']['model']==1
-    assert data['config_history'][0]['config']['max_model_calls']==30
+    assert data['config_history'][0]['config']['max_model_calls']==SearchConfig().max_model_calls
 
 def test_continued_span_union_can_be_selected(tmp_path):
     state=SearchState(tmp_path,'case',task=TASK,config=SearchConfig(max_read_chars=4))
@@ -80,3 +80,63 @@ def test_credentials_load_only_on_explicit_enabled_start(tmp_path,monkeypatch):
     c.start(tid);c.threads[tid].join(3)
     assert os.environ['FINMY_TEST_CREDENTIAL']=='fixture-only'
     monkeypatch.delenv('FINMY_TEST_CREDENTIAL')
+
+
+def test_failed_task_retry_continues_full_run_with_cumulative_usage(tmp_path):
+    from finmy.search.errors import SearchConfigurationError
+    url='https://example.org/acquisition'
+    repaired=False
+    def model(context):
+        if not context['prior_actions']:
+            return dict(action='read_source',source=url)
+        if not repaired:
+            raise SearchConfigurationError('Search model API rejected access; correct the key before retrying.')
+        return dict(action='finish',source_ids=[context['sources'][0]['source_id']],gaps=[],reason='supported')
+    fetched=[]
+    def fetch(source):
+        fetched.append(source)
+        return b'The fictional acquisition was announced.', 'txt', 'utf-8'
+    controller=SearchController(tmp_path,model=model,fetcher=fetch,
+                                transport=lambda *a:pytest.fail('No search action'))
+    task_id=controller.create(TASK,{'max_model_calls':10})
+    controller.start(task_id);controller.threads[task_id].join(3)
+    assert not controller.active(task_id)
+    failed=controller.inspect(task_id)
+    assert failed['status']=='failed' and failed['usage']['model']==2
+    assert failed['stop_reason']=='configuration_error'
+    trace_path=tmp_path/task_id/'runs/initial/trace.jsonl'
+    trace_before=trace_path.read_bytes()
+    repaired=True
+    controller.start(task_id);controller.threads[task_id].join(3)
+    assert not controller.active(task_id)
+    retried=controller.inspect(task_id)
+    assert retried['status']=='finished'
+    assert retried['usage']=={'model':3,'search':0}
+    assert retried['task']==failed['task'] and retried['config']==failed['config']
+    assert len(retried['read_sources'])==1 and fetched==[url]
+    assert trace_path.read_bytes().startswith(trace_before)
+
+
+def test_build_disposition_is_reversible_and_blocks_execution(tmp_path):
+    from finmy.workbench.workflow import search_status_code, search_status_label
+    controller = SearchController(tmp_path)
+    tid = controller.create(TASK, {})
+    before = controller.inspect(tid)
+    with task_lock(tmp_path, tid):
+        with pytest.raises(ValueError):
+            controller.set_build_disposition(tid, 'excluded')
+    controller.set_build_disposition(tid, 'excluded')
+    assert search_status_code(controller.inspect(tid)) == 'excluded'
+    assert search_status_label(controller.inspect(tid)) == '不参与构建'
+    with pytest.raises(ValueError, match='恢复'):
+        controller.start(tid)
+    controller = SearchController(tmp_path)  # persists across interface restarts
+    controller.set_build_disposition(tid, 'pending')
+    after = controller.inspect(tid)
+    assert after['status'] == before['status'] == 'ready'
+    assert after['usage'] == before['usage']
+    assert len(after['build_disposition_history']) == 2
+    state = SearchState(tmp_path, tid)
+    state.data['status'] = 'running'; state.save()
+    with pytest.raises(ValueError, match='暂停'):
+        controller.set_build_disposition(tid, 'excluded')

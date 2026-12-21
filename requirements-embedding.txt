@@ -1,0 +1,4 @@
+# Optional local semantic memory. Install a CUDA-compatible PyTorch build first.
+numpy>=1.24
+transformers>=4.51,<5
+sentence-transformers>=4.1,<6

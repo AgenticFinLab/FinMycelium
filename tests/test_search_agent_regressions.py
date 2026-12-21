@@ -67,7 +67,7 @@ def test_joint_full_chain_resume_and_independent_source_text(tmp_path,kind):
 def test_selected_provider_constraints_match_validation(tmp_path):
     state=SearchState(tmp_path,'case',task=task(),config=SearchConfig(providers=['exa','baidu','bocha']))
     c=context_for(state)['tool_constraints']
-    assert c['requests_per_new_query']==3 and c['query_max_units']==72
+    assert c['requests_per_new_query']==3 and c['provider_query_max_units']['baidu']==72
     request_payload('baidu','中'*36,state.config)
     with pytest.raises(ValueError):request_payload('baidu','中'*37,state.config)
     state.config.providers=['exa','bocha']
@@ -107,7 +107,7 @@ def test_finalization_recovers_earlier_read_text_and_retries_invalid_ids(tmp_pat
     def decide(c):
         calls.append(c)
         assert c['phase']=='finalize'
-        assert any('conditional' in e.get('preview','') for e in c['sources'])
+        assert any('conditional' in ' '.join(p['text'] for p in e.get('read_evidence',[])) for e in c['sources'])
         return dict(action='finish',source_ids=['bad'] if len(calls)==1 else [s['source_id'] for s in c['sources']],gaps=['Unresolved'],reason='low_gain')
     run_agent(state,SearchTools(state),decide)
     assert state.data['status']=='finished' and state.data['usage']['model']==8
@@ -115,14 +115,14 @@ def test_finalization_recovers_earlier_read_text_and_retries_invalid_ids(tmp_pat
 
 
 def test_document_budget_omits_whole_paragraphs_and_records_gap(tmp_path):
-    config=SearchConfig(max_model_calls=1,max_builder_material_chars=500,max_model_context_chars=6000)
+    config=SearchConfig(max_model_calls=1,max_builder_material_chars=500,max_model_context_chars=len(SYSTEM_PROMPT)+2000)
     state=SearchState(tmp_path,'case',task=task(),config=config);store=SourceStore(state)
     for name,text in [('small',b'Not yet approved.'),('big',b'x'*2000)]:
         sid=store.register('https://example.org/'+name);store.save_raw(sid,text,'txt');store.read(sid)
     c=context_for(state)
-    assert len(SYSTEM_PROMPT)+len(json.dumps(c,ensure_ascii=False))<=6000
+    assert len(SYSTEM_PROMPT)+len(json.dumps(c,ensure_ascii=False))<=config.max_model_context_chars
     assert all('read_ranges' not in source for source in c['sources'])
-    assert all(len(source.get('preview','')) <= 1200 for source in c['sources'])
+    assert all(len(json.dumps(source.get('read_evidence',[]),ensure_ascii=False)) <= 3200 for source in c['sources'])
     run_agent(state,SearchTools(state),model)
     selection=json.loads((state.run_dir/'selection.json').read_text())
     assert any('omitted' in g for g in selection['gaps'])
@@ -153,12 +153,15 @@ def test_search_model_does_not_overwrite_builder_model(tmp_path,monkeypatch):
     assert factory.call_args.args[0]['builder_config']['lm_name']=='ark/builder-test'
 
 
-def test_default_search_profile_matches_python_and_leaves_network_off():
+def test_default_search_profile_enables_bm25_and_leaves_network_off():
     repo=Path(__file__).resolve().parents[1]
     saved=yaml.safe_load((repo/'configs/search.yml').read_text())
-    assert saved==asdict(SearchConfig())
-    assert saved['lm_name']=='ark/doubao-seed-2-1-lite-260915'
+    assert asdict(SearchConfig(**saved)) == saved
+    assert saved['retrieval'] == {'mode': 'bm25'}
+    assert saved['lm_name'] == 'ark/deepseek-v4-1-flash-261017'
+    assert saved['generation_config'] == {'max_tokens':16384}
     assert saved['allow_network'] is False
+    assert saved['max_builder_material_chars'] == 90000
     for name in ('build_only_agent.yml','build_only_sparse.yml'):
         builder=yaml.safe_load((repo/'configs'/name).read_text())
         assert builder['builder_config']['lm_name']!=saved['lm_name']
@@ -167,7 +170,7 @@ def test_default_search_profile_matches_python_and_leaves_network_off():
 def test_daily_limits_and_followup_gap_guard(tmp_path):
     from finmy.search.agent import execute_action
     cfg=SearchConfig(providers=['baidu','bocha','exa'])
-    assert (cfg.max_results,cfg.max_search_requests,cfg.max_read_sources,cfg.max_model_calls)==(5,12,12,30)
+    assert (cfg.max_results,cfg.max_search_requests,cfg.max_read_sources,cfg.max_model_calls)==({'baidu':3,'bocha':3,'exa':5},24,40,80)
     state=SearchState(tmp_path,'case',task=task(),config=cfg)
     calls=[]
     def observed(provider,payload,config):
@@ -188,7 +191,29 @@ def test_daily_limits_and_followup_gap_guard(tmp_path):
 
 
 def test_existing_task_keeps_previously_saved_limits(tmp_path):
-    old=SearchConfig(max_results=10,max_search_requests=50,max_read_sources=30,max_model_calls=60)
+    old=SearchConfig(max_results=10,max_search_requests=50,max_read_sources=12,max_model_calls=30,max_builder_material_chars=60000)
     SearchState(tmp_path,'case',task=task(),config=old)
     restored=SearchState(tmp_path,'case')
     assert asdict(restored.config)==asdict(old)
+
+
+def test_oversize_query_skips_only_baidu_without_model_repair(tmp_path):
+    config=SearchConfig(providers=['baidu','bocha','exa'],max_model_calls=6)
+    state=SearchState(tmp_path,'case',task=task(),config=config)
+    too_long='合并' * 19
+    calls=[]
+    contexts=[]
+    def observed(provider,payload,config):
+        calls.append(provider)
+        return transport(provider,payload,config)
+    def decide(context):
+        contexts.append(context)
+        if len(contexts)==1:return dict(action='search',query=too_long)
+        if len(contexts)==2:
+            assert calls==['bocha','exa']
+            assert context['feedback']['providers'][0]['status']=='skipped_length'
+        return dict(action='finish',source_ids=[],gaps=['Sources not yet inspected'],reason='insufficient')
+    run_agent(state,SearchTools(state,transport=observed),decide)
+    assert state.data['status']=='insufficient'
+    assert state.data['usage']=={'model':2,'search':2}
+    assert calls==['bocha','exa']

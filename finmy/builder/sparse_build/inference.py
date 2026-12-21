@@ -1,10 +1,10 @@
 """Preserve completion status and usage for the sparse builder only."""
 
-from lmbase.inference.api_call import LangChainAPIInference
+from finmy.model_api import ModelAPIInference
 from lmbase.inference.base import InferCost, InferOutput
 
 
-class SparseAPIInference(LangChainAPIInference):
+class SparseAPIInference(ModelAPIInference):
     def __init__(self, lm_name, generation_config, timeout=900):
         super().__init__(lm_name=lm_name, generation_config=generation_config)
         # Account for every submission ourselves; SDK retries would be invisible.
@@ -22,6 +22,9 @@ class SparseAPIInference(LangChainAPIInference):
         choice = response.choices[0] if response.choices else None
         content = choice.message.content if choice is not None else None
         prompt_details = getattr(usage, "prompt_tokens_details", None)
+        cached_tokens = getattr(prompt_details, "cached_tokens", None)
+        if cached_tokens is None:
+            cached_tokens = getattr(usage, "prompt_cache_hit_tokens", None)
         completion_details = getattr(usage, "completion_tokens_details", None)
         return InferOutput(
             prompt=messages,
@@ -37,7 +40,7 @@ class SparseAPIInference(LangChainAPIInference):
                 "refusal": getattr(choice.message, "refusal", None) if choice else None,
                 "tool_calls": bool(getattr(choice.message, "tool_calls", None)) if choice else False,
                 "reasoning_tokens": getattr(completion_details, "reasoning_tokens", None),
-                "cached_tokens": getattr(prompt_details, "cached_tokens", None),
+                "cached_tokens": cached_tokens,
                 "provider_response": response.model_dump(mode="json"),
             },
         )
