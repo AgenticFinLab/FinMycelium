@@ -64,20 +64,23 @@ https://github.com/user-attachments/assets/590a0f93-fe37-4ff1-b7f8-b5cf7c613a52
 
 ## Quick Start
 
-### Prerequisites
-- Python 3.11+
-- API Keys for LLM services (OpenAI, DeepSeek, etc.)
+| Task | Setup |
+| --- | --- |
+| Person-EPG workbench or supervisor CLI | [Member setup](ENVIRONMENT.md) · Python 3.12, CPU PyTorch, `requirements-workbench.txt` |
+| General pipeline or Sparse / Agent Builder | [Pipeline setup](docs/workflows/sparse-rag-build.md#install-and-configure) · Python 3.11+, `requirements.txt` |
 
-### Installation
+For the example below, clone the two repositories side by side if needed.
+
 ```bash
 git clone https://github.com/AgenticFinLab/FinMycelium.git
+git clone https://github.com/AgenticFinLab/lmbase.git
 cd FinMycelium
-pip install -r requirements.txt
-cp .env.example .env
+test -f .env || cp .env.example .env
 ```
 
-Edit `.env` with your API keys and configuration settings.
-FinMycelium relies on the [lmbase](https://github.com/AgenticFinLab/lmbase) repository for core LLM inference and utility components.
+Complete the [pipeline installation and import check](docs/workflows/sparse-rag-build.md#install-and-configure)
+in this terminal. Both setups load the sibling lmbase source. Supply the keys for
+the selected providers in your local `.env` before running a live example.
 
 ### Basic Usage
 
@@ -125,6 +128,8 @@ Builder tasks use confirmed inputs and a separate build-only worker.
 #### Detailed Guidance
 
 - [Data Preparation Guide](docs/instruction.md) - PDF processing, keyword search, and data import
+- [Person-EPG documentation](docs/person-epg/README.md) - Research, search, build, visualization and review of a person event. [Workbench build guide](docs/person-epg/builder/usage.md)
+  - [Supervisor commands](docs/person-epg/workflow/supervisor-execution.md) · [Person-level acceptance checks](docs/person-epg/workflow/6-person-closeout.md)
 - [Event Workbench](docs/workflows/event-workbench.md) - Local workspace and review workflow
 - [Event Master](docs/workflows/event-master.md) - Fields, scope and table import rules
 - [Search Workflow](docs/workflows/search-enhancement.md) - Source acquisition and Builder handoff
@@ -206,6 +211,6 @@ Please feel free to [open an issue](https://github.com/AgenticFinLab/FinMycelium
 
 ### Made by [AgenticFin Lab](https://github.com/AgenticFinLab)
 
-[⬆ Back to Top](#-finmycelium)
+[⬆ Back to Top](#finmycelium)
 
 </div>

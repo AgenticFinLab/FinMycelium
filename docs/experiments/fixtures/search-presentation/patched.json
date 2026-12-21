@@ -1,0 +1,30 @@
+{
+  "latest_body": {
+    "target_chars": 832,
+    "shown_chars": 832,
+    "coverage": "complete",
+    "context_chars": 52940,
+    "limit": 180000
+  },
+  "continuation": {
+    "offered": true,
+    "target_range": [
+      1200,
+      2251
+    ],
+    "candidate_count": 1
+  },
+  "task_gap": {
+    "offered": true,
+    "candidate_count": 3,
+    "slots": [
+      "current",
+      "task_gap",
+      "current"
+    ]
+  },
+  "external_model_calls": 0,
+  "search_requests": 0,
+  "tokens": null,
+  "elapsed_seconds": 0.189569
+}

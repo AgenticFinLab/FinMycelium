@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from dataclasses import asdict
+from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
@@ -63,6 +64,7 @@ class _SingleCallTransport(SparseAPIInference):
         messages = self._create_messages(infer_input, **kwargs)
         index = len(owner.calls) + 1
         record = {"index": index, "agent": owner.current_role, "attempt": 1,
+                  "started_at": datetime.now(timezone.utc).isoformat(),
                   "status": "pending", "prompt_tokens": None, "completion_tokens": None,
                   "reasoning_tokens": None, "cached_tokens": None, "elapsed_seconds": None}
         owner.save_traces(messages, f"request-{index:03d}", "json")

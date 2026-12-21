@@ -60,20 +60,21 @@ https://github.com/user-attachments/assets/edd7d0f4-4c0f-4429-96b3-9a8846e2c270
 
 ## 快速开始
 
-### 前置要求
-- Python 3.11+
-- LLM 服务的 API 密钥（OpenAI、DeepSeek 等）
+| 任务 | 安装入口 |
+| --- | --- |
+| 人物工作台与主管命令 | [成员环境手册](ENVIRONMENT.md) · Python 3.12、CPU PyTorch、`requirements-workbench.txt` |
+| 普通事件 Pipeline、Sparse / Agent Builder | [完整工程环境](docs/workflows/sparse-rag-build.md#install-and-configure) · Python 3.11+、`requirements.txt` |
 
-### 安装
+下面的普通事件示例需要两个并列的仓库。已有检出可直接复用。
+
 ```bash
 git clone https://github.com/AgenticFinLab/FinMycelium.git
+git clone https://github.com/AgenticFinLab/lmbase.git
 cd FinMycelium
-pip install -r requirements.txt
-cp .env.example .env
+test -f .env || cp .env.example .env
 ```
 
-编辑 `.env` 文件，填入您的 API 密钥和配置设置。
-FinMycelium 依赖 [lmbase](https://github.com/AgenticFinLab/lmbase) 仓库提供核心 LLM 推理与基础工具组件。
+在同一终端完成[完整工程安装与导入检查](docs/workflows/sparse-rag-build.md#install-and-configure)。两套环境都直接读取相邻的 lmbase 源码。实际运行示例前，在本机 `.env` 中填写所选服务的密钥。
 
 ### 基本使用
 
@@ -120,6 +121,8 @@ python -m finmy.workbench --port 8537
 #### 详细指南
 
 - [数据准备指南](docs/instruction.md) - PDF 处理、关键词检索与数据导入
+- [Person-EPG 人物事件文档](docs/person-epg/README.md)　从研究计划到检索、构建、绘图和审核收录。[工作台构建操作](docs/person-epg/builder/usage.md)
+  - [主管直接执行](docs/person-epg/workflow/supervisor-execution.md) · [人物级验收](docs/person-epg/workflow/6-person-closeout.md)
 - [事件工作台](docs/workflows/event-workbench.md) - 本地工作区与审核流程
 - [事件主表规范](docs/workflows/event-master.md) - 字段、范围与表格导入规则
 - [检索工作流](docs/workflows/search-enhancement.md) - 来源获取与构建输入交接
@@ -200,7 +203,7 @@ python -m finmy.workbench --port 8537
 
 ### 由 [AgenticFin Lab](https://github.com/AgenticFinLab) 制作
 
-[⬆ 返回顶部](#-finmycelium)
+[⬆ 返回顶部](#finmycelium)
 
 </div>
 

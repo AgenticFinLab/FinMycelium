@@ -6,8 +6,9 @@ import os
 from pathlib import Path
 import sys
 
-import yaml
+from finmy.runner.configuration import load_builder_config
 
+from finmy.model_config import api_key_variable, model_name
 from finmy.builder.base import BuildInput
 from finmy.builder.sparse_build.main_build import SparseRagBuilder
 from finmy.builder.sparse_build.runtime import digest, validate_config, validate_input
@@ -27,9 +28,7 @@ def load_inputs(path):
 def preflight(config, build_input):
     validate_config(config)
     validate_input(build_input)
-    provider = config["lm_name"].split("/", 1)[0].lower()
-    if provider not in {"ark", "deepseek", "openai", "qwen", "aihubmix"}:
-        raise ValueError("Provider is not supported by the installed lmbase adapter")
+    provider = model_name(config["lm_name"]).split("/", 1)[0]
     target = Path(config["save_folder"]).resolve()
     parent = target
     while not parent.exists():
@@ -37,7 +36,7 @@ def preflight(config, build_input):
     if not parent.is_dir() or not os.access(parent, os.W_OK):
         raise ValueError("Output directory is not writable")
     return {"status": "offline_preflight_pass", "model": config["lm_name"],
-            "credential_present": bool(os.environ.get(provider.upper() + "_API_KEY")),
+            "credential_present": bool(os.environ.get(api_key_variable(provider))),
             "online_compatibility_verified": False, "sample_count": len(build_input.samples),
             "source_characters": sum(len(s.content) for s in build_input.samples),
             "output_root": str(target)}
@@ -45,7 +44,7 @@ def preflight(config, build_input):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", default="configs/sparse_pipeline.yml")
+    parser.add_argument("--config", help="Builder settings (default: configs/sparse_pipeline.yml, then the installed preset)")
     parser.add_argument("--input", help="JSON containing user_query and samples")
     parser.add_argument("--env-file", help="Optional local dotenv file; values are never printed")
     parser.add_argument("--execute", action="store_true", help="Allow real model calls")
@@ -71,7 +70,7 @@ def main(argv=None):
         if not Path(args.env_file).is_file():
             raise ValueError("Requested dotenv file does not exist")
         load_dotenv(args.env_file, override=False)
-    config = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))["builder_config"]
+    config = load_builder_config("sparse_pipeline.yml", path=args.config, local_default=True)
     if config.get("builder_type") != "SparseRagBuilder":
         raise ValueError("This entry only accepts SparseRagBuilder")
     build_input, input_hash = load_inputs(args.input)

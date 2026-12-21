@@ -12,8 +12,17 @@ def get_long_description():
 
 
 def get_requirements():
-    with open("requirements.txt") as f:
-        return f.read().splitlines()
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent
+    requirements = []
+    for line in (root / "requirements.txt").read_text().splitlines():
+        if line.startswith("-r "):
+            included = (root / line[3:].strip()).read_text().splitlines()
+            requirements.extend(item for item in included if item and not item.startswith("#"))
+        elif line and not line.startswith("#"):
+            requirements.append(line)
+    return requirements
 
 
 def get_version():
@@ -32,12 +41,19 @@ setuptools.setup(
     long_description=get_long_description(),
     long_description_content_type="text/markdown",
     url="https://github.com/AgenticFinLab/FinMycelium",
-    packages=setuptools.find_packages(exclude=["tests"]),
+    packages=setuptools.find_packages(exclude=["tests"]) + ["finmy.workbench.review_assets"],
+    package_dir={"finmy.workbench.review_assets": "skills/review-person-epg/assets"},
     python_requires=">=3.11",
     install_requires=get_requirements(),
     extras_require={"tests": ["pytest"]},
     include_package_data=True,
-    package_data={"finmy.workbench": ["style.css"]},
+    package_data={
+        "configs": ["*.yml", "uTEST/builder/*.yml"],
+        "finmy.workbench": ["style.css"],
+        "finmy.workbench.review_assets": ["review-template.md"],
+        "finmy.person_epg": ["schema.json", "schema_model.json", "gantt.html"],
+        "finmy.person_epg.event": ["graph.html", "graph_authored.html", "graph_inspector.js"],
+    },
     options={"bdist_wheel": {"python_tag": "py311"}},
     classifiers=[
         "Development Status :: 3 - Alpha",

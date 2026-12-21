@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 import json
 import streamlit as st
 from .search_history import LABELS, read_trace, timeline
+from .search_defaults import MODEL_ASSESSMENTS, finalization_label
 
 STATES = {'waiting':'进行中', 'completed':'已执行', 'warning':'需注意', 'error':'失败', 'unconfirmed':'未确认完成'}
 PROVIDERS = {'baidu':'百度', 'bocha':'博查', 'exa':'Exa'}
@@ -33,6 +34,29 @@ def render_process(controller, task_id, data, *, read_only=False):
     rows = timeline(events, data)
     sources = data['sources']
     st.subheader('运行过程')
+    if data.get('provider_health'):
+        for name, item in data['provider_health'].items():
+            if item.get('failures'):
+                status = '下次请求将恢复探测' if item.get('probe_due') else (
+                    '已恢复' if item.get('last_status') in {'success', 'no_results'} else item['last_error'])
+                st.caption(f"{PROVIDERS.get(name, name)} · 连接或请求失败 {item['failures']} / {item['attempts']} 次"
+                           f" · 暂缓 {item.get('deferred',0)} 次 · {status}")
+    if data.get('reading_totals'):
+        counts = data['reading_totals']
+        st.caption(f"新增原文 {counts.get('new_text',0)} 次 · 复读 {counts.get('verification',0)} 次"
+                   f" · 已抑制重复 {counts.get('suppressed',0)} 次 · 未返回区间 {counts.get('empty',0)} 次")
+    if data.get('task',{}).get('supersedes_search'):
+        from finmy.search.receipt import cumulative_usage, parent_chain
+        total = cumulative_usage(data['usage'], parent_chain(data['task']))
+        if total:
+            st.caption(f"含父任务合计 · 模型 {total['model']} 次 · 渠道 {total['search']} 次。费用面板仅计当前任务。")
+    if finalization_label(data):
+        st.caption('程序收尾原因：' + finalization_label(data))
+    history = (data.get('substantive_progress') or {}).get('history', [])
+    if history:
+        rejected = sum(len(row.get('rejected', [])) for row in history)
+        unclassified = sum(1 for row in history if row.get('unclassified'))
+        st.caption(f'已记录的增量判断中，{rejected} 条申报未通过校验，{unclassified} 轮有新增原文标记尚未被认定为实质增量。')
     if incomplete:
         st.caption('部分过程记录尚未写完或无法解析，当前跳过；下次刷新会重新读取。')
     if data['status'] == 'running':
@@ -52,7 +76,7 @@ def render_process(controller, task_id, data, *, read_only=False):
     elif data.get('status') in {'failed', 'limit'}:
         st.warning('任务尚未成功交接；查看下面的失败步骤及停止原因。')
     if not rows:
-        st.caption('保存任务不会启动调用。点击“执行一步”后，这里展示一次决策及其执行结果。')
+        st.caption('保存任务不会启动调用。点击“开始／继续”后，这里展示决策及执行结果；失败后可点击“重试”。')
     else:
         errors = sum(bool(r['errors']) for r in rows)
         a, b, c = st.columns(3)
@@ -66,7 +90,10 @@ def render_process(controller, task_id, data, *, read_only=False):
             missing = max(0, data['usage']['model'] - len(usage))
             st.write(f"已返回用量：输入 {sum(u.get('prompt_tokens',0) or 0 for u in usage):,} · 输出 {sum(u.get('completion_tokens',0) or 0 for u in usage):,} tokens")
             st.caption(f'{missing} 次调用尚无用量记录（可能运行中、超时或历史记录缺失）；输出已包含推理 token，不重复相加。此处不估算完整账单。')
-            st.json({k:data['config'].get(k) for k in ('providers','lm_name','max_results','max_search_requests','max_read_sources','max_model_calls','max_read_chars','max_builder_material_chars','max_model_context_chars','timeout')})
+            st.json({k:data['config'].get(k) for k in ('providers','lm_name','max_results','max_search_requests','max_read_sources','max_model_calls','max_read_chars','max_builder_material_chars','max_model_context_chars','timeout','generation_config')})
+            if data.get('last_model_request_options'):
+                st.write('最近一次模型请求的实际参数')
+                st.json(data['last_model_request_options'])
         view = st.radio('过程筛选', ['全部步骤','搜索','阅读来源','整理交接','失败与提醒'], horizontal=True, key='filter-'+key)
         filtered = [r for r in rows if view == '全部步骤' or LABELS.get(r['action']) == view or (view == '失败与提醒' and r['status'] in {'error','warning'})]
         if not filtered:
@@ -119,7 +146,7 @@ def render_process(controller, task_id, data, *, read_only=False):
                     st.success('交接已生成，内容和证据仍需审核。')
                 else:
                     st.warning('这只是一次交接尝试，尚未成功通过校验。')
-                st.caption('停止理由：' + {'supported':'认为关键过程已有支持','low_gain':'认为继续补搜收益较低','insufficient':'资料不足'}.get(row.get('reason'),str(row.get('reason','未记录'))))
+                st.caption('模型材料判断：' + MODEL_ASSESSMENTS.get(row.get('reason'), str(row.get('reason', '未记录'))))
                 for gap in row.get('gaps',[]):
                     st.text('待确认：' + gap)
             for error in row['errors']:

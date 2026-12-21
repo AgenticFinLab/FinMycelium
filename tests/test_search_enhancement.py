@@ -42,11 +42,17 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(read['status'],'partial')
         self.assertIn('Not yet completed.',read['spans'][0]['text'])
 
-    def test_invalid_query_rejected_before_any_selected_provider(self):
+    def test_provider_length_limit_does_not_reject_other_providers(self):
         state=self.state(providers=['exa','baidu'])
-        tools=SearchTools(state, transport=lambda *a:self.fail('must not call'))
-        with self.assertRaises(ValueError): tools.search('长'*40)
-        self.assertEqual(state.data['usage']['search'],0)
+        calls=[]
+        def transport(provider,payload,config):
+            calls.append(provider)
+            return {'results':[]}
+        tools=SearchTools(state, transport=transport)
+        result=tools.search('长'*40)
+        self.assertEqual(calls,['exa'])
+        self.assertEqual(result['providers'][0]['status'],'skipped_length')
+        self.assertEqual(state.data['usage']['search'],1)
         payload=request_payload('exa','长'*40,SearchConfig(providers=['exa']))
         self.assertEqual(payload['query'],'长'*40)
 
@@ -103,12 +109,12 @@ class SearchTests(unittest.TestCase):
         with self.assertRaises(ValueError): store.read(sid,block=-1)
 
     def test_defaults_and_offline_transport(self):
+        from finmy.search.errors import SearchConfigurationError
         state=self.state()
         payload=request_payload('baidu','deal',state.config)
-        self.assertEqual(payload['resource_type_filter'],[{'type':'web','top_k':5}])
+        self.assertEqual(payload['resource_type_filter'],[{'type':'web','top_k':3}])
         self.assertFalse(payload['query_policy']['enable_rewrite'])
-        result=SearchTools(state).search('deal')
-        self.assertEqual(result['providers'][0]['error_type'],'PermissionError')
+        with self.assertRaises(SearchConfigurationError): SearchTools(state).search('deal')
 
     def test_malformed_response_is_failure_not_empty_success(self):
         state=self.state()
@@ -168,13 +174,13 @@ class AgentTests(unittest.TestCase):
         again=run_search(**kwargs)
         self.assertEqual(again['usage'],result['usage'])
 
-    def test_invalid_actions_stop_and_count_across_resume(self):
+    def test_invalid_actions_consume_total_budget_across_resume(self):
         from finmy.search.pipeline import run_search
         opts=dict(root=self.tmp.name,task_id='task',model=lambda c:'bad json')
-        self.assertEqual(run_search(self.task,max_steps=2,**opts)['status'],'paused')
+        self.assertEqual(run_search(self.task,config={'max_model_calls':8},max_steps=2,**opts)['status'],'paused')
         result=run_search(**opts)
-        self.assertEqual(result['status'],'failed')
-        self.assertEqual(result['usage']['model'],3)
+        self.assertEqual(result['status'],'limit')
+        self.assertEqual(result['usage']['model'],8)
 
     def test_model_cap_no_fabricated_finish(self):
         from finmy.search.pipeline import run_search

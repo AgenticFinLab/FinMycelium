@@ -1,0 +1,44 @@
+[
+  {
+    "id": "goldman-history-11-68",
+    "label": "redundant",
+    "prior": "Year-end 2013 holdings table shows 13,062,594 Goldman shares still held (2.8%), cost $750 million, market $2,315 million — a dated residual endpoint.",
+    "candidate": "Year-end 2013 Goldman holding row: 13,062,594 shares, cost $750m, market $2,315m, 2.8% owned.",
+    "note": "Exact accepted gain details, eval-fb58ad61c7b6ff45 calls 11 and 68."
+  },
+  {
+    "id": "receipt-rounded",
+    "label": "redundant",
+    "prior": "Berkshire received 13,062,594 Goldman common shares in October 2013.",
+    "candidate": "In October 2013 Berkshire received approximately 13.1 million Goldman shares.",
+    "note": "Constructed paraphrase diagnostic; exact amount remains in the original record."
+  },
+  {
+    "id": "planned-vs-actual",
+    "label": "related_distinct",
+    "prior": "Goldman planned to deliver 13,062,594 shares to Berkshire on October 4, 2013.",
+    "candidate": "Berkshire's 2013 annual report confirms the warrants were exercised in October 2013 with 13,062,594 GS shares received — Berkshire's own record of the receipt.",
+    "note": "Prior is a constructed summary; candidate is call 11 from eval-fb58ad61c7b6ff45. Planned and actual remain distinct."
+  },
+  {
+    "id": "redemption-vs-reason",
+    "label": "related_distinct",
+    "prior": "Goldman redeemed the Berkshire preferred shares in April 2011.",
+    "candidate": "Buffett preferred continuing to receive the high preferred dividends because equivalent cash yields were hard to obtain.",
+    "note": "Constructed comparison example; not a new verified fact or evaluation answer."
+  },
+  {
+    "id": "distinct-transactions",
+    "label": "unrelated",
+    "prior": "Goldman redeemed Berkshire's preferred shares in April 2011.",
+    "candidate": "Berkshire received Goldman common shares after the warrant exercise in October 2013.",
+    "note": "Constructed negative for proposition overlap, not for event-level retrieval."
+  },
+  {
+    "id": "unrelated-control",
+    "label": "unrelated",
+    "prior": "The Goldman warrants were exercised in October 2013.",
+    "candidate": "The municipal library extended its opening hours in May.",
+    "note": "Constructed negative control."
+  }
+]

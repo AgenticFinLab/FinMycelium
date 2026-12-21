@@ -1,0 +1,1897 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Event process graph</title>
+<style>
+:root {
+  --navy: #0b3865;
+  --ink: #203547;
+  --muted: #687c8b;
+  --border: #d5e0e7;
+  --green: #2c745e;
+  --purple: #80589f;
+  --shared-edge: #346994;
+  --action-context-fill: #fff0c9;
+  --action-context-edge: #ba944a;
+  --reference-fill: #f0f2f5;
+  --reference-edge: #788594
+}
+
+* {
+  box-sizing: border-box
+}
+
+[hidden] {
+  display: none !important
+}
+
+body {
+  margin: 0;
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--ink);
+  background: white;
+  font: 14px/1.4 Arial, Helvetica, sans-serif
+}
+
+button,
+select {
+  font: inherit;
+  color: inherit
+}
+
+button {
+  cursor: pointer
+}
+
+button:focus-visible,
+select:focus-visible {
+  outline: 3px solid #398bc3;
+  outline-offset: 2px
+}
+
+#toolbar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 16px;
+  background: white;
+  border-bottom: 1px solid var(--border)
+}
+
+#toolbar button,
+#toolbar select {
+  border: 1px solid #c6d3dd;
+  border-radius: 4px;
+  background: white;
+  padding: 4px 9px
+}
+
+#picker {
+  flex: 0 1 28em;
+  min-width: 0;
+  width: 0
+}
+
+.phase-controls, .zoom-controls {
+  display: flex;
+  align-items: center;
+  gap: 5px
+}
+.phase-controls { flex: 1 1 160px; min-width: 0 }
+.phase-controls button, .zoom-controls button { white-space: nowrap }
+#toolbar > span { font-size: 12px; color: var(--muted) }
+#zoom-level { min-width: 4ch; text-align: center; font-variant-numeric: tabular-nums }
+#toolbar button[aria-pressed=true] { color: var(--navy); border-color: #6689a8; background: #edf4fa }
+
+#workspace, #sheet, #viewport {
+  flex: 1;
+  min-width: 0;
+  min-height: 0
+}
+#workspace { display: flex; overflow: hidden }
+#sheet { position: relative; display: flex; flex-direction: column }
+#phase-bridges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4 }
+#phase-bridges .bridge { fill: none; pointer-events: stroke; cursor: pointer }
+.phase-number { display: none }
+#outline[open] #phase-destination { display: none }
+
+#viewport { overflow: hidden auto }
+#viewport.phase-fitted, #viewport.measuring-fit { overflow-y: hidden }
+
+#content { position: relative; isolation: isolate }
+#diagram-scroll { overflow: auto hidden }
+#diagram-size { position: relative; overflow: clip; min-width: 100% }
+#graph { position: absolute; inset: 0 auto auto 0; transform-origin: top left }
+#trace-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3 }
+
+#heading {
+  background: var(--navy);
+  color: white;
+  margin: 0;
+  padding: 10px 18px;
+  font-size: clamp(17px, 2vw, 24px);
+  line-height: 1.2
+}
+#heading, #subheading { overflow-wrap: anywhere }
+
+#subheading {
+  container: context-header / inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  justify-content: space-between;
+  padding: 6px 18px;
+  color: var(--muted)
+}
+.context-keys { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 20px; max-width: 100%; min-width: 0 }
+@container context-header (max-width: 94rem) {
+  .context-keys { order: 1; flex-basis: 100% }
+}
+.context-key { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; font-size: 12px; color: #394f60 }
+.context-key strong { font-weight: 600 }
+.context-key > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap }
+.scope-swatch { display: inline-block; width: 18px; height: 12px; border-radius: 2px }
+.category-swatch { flex: none; height: 13px }
+.scope-swatch[data-scope="action"], .card.context[data-scope="action"] {
+  background: var(--action-context-fill); border: 1px solid var(--action-context-edge)
+}
+.scope-swatch[data-scope="reference"], .card.context[data-scope="reference"] {
+  background: var(--reference-fill); border: 2px dashed var(--reference-edge)
+}
+
+#outline { flex: none; border-bottom: 1px solid var(--border) }
+#outline summary { cursor: pointer; color: var(--navy); padding: 3px 18px 5px; font-size: 12px }
+#navigation {
+  display: flex;
+  gap: 8px;
+  padding: 0 16px 6px;
+  max-height: 18vh;
+  overflow: auto;
+  align-items: stretch
+}
+
+.stage {
+  background: #f7fafc;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px;
+  min-width: 210px;
+  flex: 1
+}
+
+.stage small {
+  font-size: 10px;
+  color: var(--muted)
+}
+
+.stage h2 {
+  font-size: 13px;
+  margin: 3px 0 8px;
+  line-height: 1.3
+}
+
+.phase-list {
+  display: flex;
+  gap: 6px
+}
+
+.phase-list button {
+  flex: 1;
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 6px;
+  font-size: 11px;
+  line-height: 1.3
+}
+
+.phase-list button.active {
+  background: #2868a8;
+  color: white;
+  border-color: #2868a8
+}
+.phase-list button.relation-destination { outline: 2px solid var(--purple); outline-offset: 1px }
+@media (max-width: 799px), (max-height: 599px) {
+  #navigation { gap: 3px; padding: 0 6px 5px }
+  .stage { min-width: 72px; padding: 2px 4px }
+  .stage small, .phase-name { display: none }
+  .stage h2 { margin: 1px; font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+  .phase-list { gap: 2px; flex-wrap: wrap }
+  .phase-list button { padding: 3px 2px; font-size: 10px }
+  .phase-number { display: inline; white-space: nowrap }
+}
+
+#regions,
+#cards,
+#links {
+  position: absolute;
+  inset: 0;
+  pointer-events: none
+}
+
+.section {
+  position: absolute;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: white
+}
+.section.shared-context { background: #eff5fd; border: 1px solid #8aa9c5; border-top: 4px solid var(--shared-edge) }
+.section.additional-context { background: #f8f9fa; border: 2px dashed var(--reference-edge) }
+.shared-context .scope-heading { padding: 2px 8px; border-radius: 3px; background: #2d567b; color: white }
+.additional-context .scope-heading { color: #475566 }
+.section .context-note { margin-left: 12px; color: #455969; font-size: 14px; font-weight: 400 }
+
+#references { display: grid; gap: 12px; padding: 0 16px; zoom: var(--content-scale, 1) }
+#references:empty { display: none }
+.reference-section { border: 1px solid var(--border); border-radius: 7px; padding: 12px; background: #f8fbfa }
+.reference-section.sources { background: #f7f9fc }
+.reference-section header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px }
+.reference-section h3 { font-size: 18px; margin: 0 }
+.reference-section .legend { flex-wrap: wrap; font-size: 11px }
+.reference-grid { display: grid; gap: 10px; margin-top: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)) }
+.reference-grid .card { position: relative; z-index: 4; min-height: 64px; width: 100% }
+.reference-grid .card.evidence .title { -webkit-line-clamp: 4 }
+.card.evidence { background: #f0f6ee; border-color: #9eb699 }
+.relation-control { pointer-events: stroke; cursor: pointer }
+.relation-control:focus-visible { stroke: var(--purple); stroke-opacity: .35; outline: none }
+.edge-label.relation-control { pointer-events: all }
+.scope-control { pointer-events: stroke; cursor: pointer }
+.scope-control:focus-visible { stroke: #866a32; stroke-opacity: .4; outline: none }
+.edge-label.scope-control { pointer-events: all }
+#inspector { flex: 0 0 clamp(320px, 32vw, 480px); min-width: 0; display: flex; flex-direction: column;
+  background: #fff; border-left: 1px solid var(--border); color: var(--ink) }
+.inspector-nav { display: flex; justify-content: space-between; align-items: center; padding: 10px 16px;
+  border-bottom: 1px solid var(--border) }
+.inspector-nav button, .trace-link { background: #fff; border: 1px solid var(--border);
+  border-radius: 4px; padding: 4px 8px; font-size: 12px; text-align: left }
+.area-links { display: inline-flex; gap: 10px; align-items: center }
+.stage h2 .trace-link, #subheading .trace-link { background: transparent; color: inherit; border: 0; padding: 0; margin: 0; font: inherit }
+.stage h2 .trace-link:hover, #subheading .trace-link:hover { text-decoration: underline }
+.area-links button { border: 0; padding: 0; background: transparent; color: var(--navy); text-decoration: underline }
+.inspector-nav button:disabled { opacity: .45; cursor: default }
+#inspection { overflow: auto; padding: 18px; overflow-wrap: anywhere }
+#inspection h2 { margin: 4px 0 12px; font-size: 20px; line-height: 1.25; color: var(--navy) }
+#inspection h3 { margin: 20px 0 7px; color: var(--navy); font-size: 15px }
+#inspection p { margin: 5px 0 9px; white-space: pre-wrap }
+#inspection blockquote { margin: 12px 0; padding: 10px 12px; background: #f1f6f1;
+  border-left: 3px solid var(--green); white-space: pre-wrap }
+#inspection a { color: var(--navy); text-underline-offset: 2px }
+.inspection-meta, .field-note { font-size: 12px; color: #506678 }
+.field-note.warning { color: #84501d }
+.claim, .occurrence { padding: 7px 0; border-top: 1px solid #dbe4e8 }
+.claim summary, .occurrence summary { cursor: pointer; font-weight: 600; line-height: 1.4 }
+.claim .support { padding: 5px 0 4px 10px; margin: 7px 0; border-left: 2px solid #c3d7ca }
+.trace-link { margin: 2px 4px 3px 0; color: #235d49; background: #f7faf7 }
+.trace-link:hover { border-color: #719782 }
+.relation-list .trace-link, .passage-list .trace-link { display: block; width: 100% }
+.occurrence .claim { margin-left: 10px }
+@media (max-width: 600px), (max-width: 1024px) and (min-height: 520px) {
+  #workspace { flex-direction: column }
+  #inspector { min-height: 0; max-height: 48%; flex: 0 1 auto; border-left: 0; border-top: 1px solid var(--border) }
+  #inspection { padding: 10px 14px }
+}
+@media (max-width: 640px) {
+  #toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; padding: 5px }
+  #toolbar button, #toolbar select { padding: 4px 6px }
+  .phase-controls { grid-column: 1 / -1 }
+  #toolbar > span { grid-area: 2 / 1; font-size: 11px }
+  #picker { flex: 1 }
+  .zoom-controls { grid-area: 2 / 2 }
+  #toolbar .phase-word { display: none }
+  #heading, #subheading, #outline summary { padding-inline: 10px }
+  .context-key { column-gap: 7px }
+  #references { padding-inline: 8px }
+  .reference-section { padding: 9px }
+}
+
+.section h3 {
+  font-size: 18px;
+  margin: 9px 12px
+}
+
+/* Time marks use the same column coordinates as the cards. */
+.chronology-heading small { margin-left: 12px; font: 13px Arial, sans-serif; color: var(--muted) }
+.section.time-axis { background: #f7faf9; border-inline: 0; border-radius: 0 }
+.section.action-band { background: transparent; border: 0; border-top: 1px dashed #9aaab5; border-radius: 0 }
+.section.action-band h3 { color: #44596a; margin: 5px 12px; font-size: 15px }
+.axis-tick { position: absolute; bottom: 6px; transform: translateX(-50%); max-width: 288px;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; border-top: 2px solid #577b77;
+  text-align: center; padding: 4px 8px 0; font-size: 13px; color: #305553 }
+.axis-scope { display: block; margin: 3px 12px; color: #626e74; border-top: 1px dashed #aebbc0; padding-top: 5px }
+.action-span { position: absolute; border-top: 2px dotted #597773; height: 7px; color: #405e59;
+  border-inline: 2px solid #597773; text-align: center }
+.action-span.duration { border-top-style: solid; border-top-width: 3px }
+.action-span.scope { color: #626e74; border: 0; border-top: 1px dashed #aebbc0 }
+.action-span.upper { border-left: 0; border-top-style: dashed }
+.action-span.lower { border-right: 0; border-top-style: dashed }
+.action-span span { display: inline-block; margin-top: 1px; padding: 0 5px; background: white;
+  font-size: 11px; white-space: nowrap; vertical-align: top }
+.action-span.shared-time span { position: absolute; transform: translateX(-50%) }
+.time-key { font: 12px Arial, sans-serif; margin-left: 14px; color: #405e59; white-space: nowrap }
+.time-key::before { content: ''; display: inline-block; margin-right: 5px; width: 21px; height: 4px;
+  border-inline: 1px solid; border-top: 2px dotted }
+.time-key.duration::before { border-top-style: solid }
+.time-key.upper::before { border-left: 0; border-top-style: dashed }
+.time-key.lower::before { border-right: 0; border-top-style: dashed }
+.time-key.scope::before { border: 0; border-top: 1px dashed #8a9aa0 }
+.section .legend {
+  position: absolute;
+  left: 620px;
+  max-width: 450px;
+  font-size: 11px;
+  color: var(--green);
+  margin: 14px
+}
+
+.relationship-legend { display: flex; align-items: center; gap: 10px }
+.legend-item { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap }
+
+#links {
+  overflow: visible;
+  z-index: 1
+}
+
+#cards {
+  z-index: 2
+}
+
+.edge-line,
+.edge-halo,
+.edge-flow {
+  stroke-linecap: round;
+  stroke-linejoin: round
+}
+
+.edge-line,
+.edge-label,
+.edge-origin,
+.edge-halo {
+  transition: opacity 140ms ease
+}
+
+.edge-flow {
+  stroke-dasharray: 6 24;
+  animation: edge-direction 1.8s linear infinite
+}
+
+@keyframes edge-direction {
+  to { stroke-dashoffset: -60 }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .edge-flow { display: none !important; animation: none }
+  .edge-line, .edge-label, .edge-origin, .edge-halo, .card { transition: none !important }
+}
+
+#links .edge-label text {
+  font: 600 10.5px Arial, Helvetica, sans-serif;
+  stroke: none
+}
+#links .edge-label.relation-control text { font-size: 12px }
+
+.card {
+  pointer-events: auto;
+  position: absolute;
+  display: block;
+  text-align: left;
+  border: 1px solid #9dbeb0;
+  background: #e2f0e6;
+  border-radius: 6px;
+  padding: 8px 10px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  cursor: pointer
+}
+
+.card.context,
+.card.phase {
+  background: #fff4d7;
+  border-color: #d8be76
+}
+.card.context[data-category], .category-swatch { border-left: 5px solid var(--context-accent) }
+.card.context[data-category] { padding-left: 7px }
+[data-category="environment"] { --context-accent: #987226 }
+[data-category="relations"] { --context-accent: #52738b }
+[data-category="person_state"] { --context-accent: #995668 }
+
+.card.source {
+  background: #f2f6fa;
+  border-color: #a5b6c7
+}
+
+.card.party {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  text-align: center
+}
+.card.party > .preview { position: absolute; inset: 0; display: block }
+
+.party-icon {
+  display: block;
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 4px
+}
+
+.card.party .title {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  -webkit-line-clamp: 2
+}
+
+.party-caption {
+  display: block;
+  font-size: 10px;
+  color: var(--muted);
+  margin-top: 3px
+}
+
+.card:hover {
+  outline: 2px solid #7093a8;
+  outline-offset: 1px
+}
+
+.card { transition: opacity 140ms ease, box-shadow 140ms ease }
+.card.relation-muted { opacity: .48 }
+.card.evidence-active { opacity: 1; box-shadow: 0 0 0 2px #709983 }
+.card.relation-neighbor { box-shadow: 0 0 0 2px #7eac9566 }
+.card.context.relation-neighbor { box-shadow: 0 0 0 2px #d8be7680 }
+.card.relation-focus { outline: 2px solid #537f98; outline-offset: 2px }
+.card.action.scope-member { outline: 3px solid var(--shared-edge); outline-offset: 1px; border-bottom: 4px solid var(--shared-edge) }
+.card.party.relation-neighbor,
+.card.party.relation-focus { outline: none; box-shadow: none }
+.card.party.relation-neighbor .party-icon circle:first-child {
+  stroke: #6e98bc;
+  stroke-width: 2
+}
+.card.party.relation-focus .party-icon circle:first-child {
+  stroke: #3e6b92;
+  stroke-width: 2.6
+}
+
+.card .meta {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 10px;
+  font-weight: 600;
+  padding-right: 0;
+  margin-bottom: 5px;
+  color: #385164
+}
+.card .context-meta { display: flex; align-items: baseline; gap: 5px }
+.context-meta .context-kind, .context-meta .retrospective, .context-meta .context-id { flex: none }
+.context-meta .context-date { flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400 }
+.context-meta .retrospective { color: #704735; font-style: italic }
+.card .context-meta .badges { position: static; margin-left: auto; flex: 0 1 auto; line-height: 1; min-width: 0 }
+
+.card .title {
+  font-size: 13px;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden
+}
+
+.card.compact .title {
+  -webkit-line-clamp: 2
+}
+
+.card.compact .participants {
+  display: none
+}
+
+.card.action .title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+  -webkit-line-clamp: 3
+}
+
+.card.context .title {
+  font-weight: 400
+}
+
+.card .participants {
+  display: block;
+  color: #2868a8;
+  font-size: 10px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  margin-top: 6px
+}
+
+.badges {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  background: var(--green);
+  color: white;
+  border-radius: 3px;
+  font-size: 9px;
+  padding: 2px 4px;
+  max-width: 90px;
+  overflow: hidden;
+  white-space: nowrap
+}
+
+.card.source .title {
+  color: var(--green);
+  font-size: 13px;
+  font-weight: 600;
+  -webkit-line-clamp: 2
+}
+
+.card .excerpt {
+  font-size: 11px;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin-top: 7px;
+  line-height: 1.35
+}
+
+.card .targets {
+  display: block;
+  color: var(--green);
+  font-size: 10px;
+  margin-top: 7px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis
+}
+
+.card[aria-expanded=true] {
+  z-index: 8;
+  box-shadow: 0 5px 20px #233b4c35;
+  outline: 2px solid #537f98
+}
+
+svg text {
+  font: 10px Arial, Helvetica, sans-serif;
+  paint-order: stroke;
+  stroke: white;
+  stroke-width: 5px;
+  stroke-linejoin: round
+}
+</style>
+</head>
+<body>
+<div id="toolbar">
+<div class="phase-controls"><button id="previous" aria-label="Previous phase">←<span class="phase-word"> Phase</span></button>
+<select id="picker" aria-label="Phase"></select>
+<button id="next" aria-label="Next phase"><span class="phase-word">Phase </span>→</button></div>
+<!--__BUILD_STATUS__-->
+<div class="zoom-controls" role="group" aria-label="Diagram zoom">
+<button id="fit" aria-pressed="true" title="Fit all cards in this phase (100%)">Fit phase</button>
+<button id="minus" aria-label="Zoom out">−</button>
+<output id="zoom-level" aria-label="Zoom relative to the fitted phase"></output>
+<button id="plus" aria-label="Zoom in">+</button>
+<button id="zoom" title="Show cards at their original reading size">Reading size</button></div>
+</div>
+<div id="workspace"><main id="sheet">
+<h1 id="heading"></h1><div id="subheading"></div>
+<details id="outline"><summary>Stages and phases<span id="phase-destination"></span></summary><nav id="navigation" aria-label="Stages and phases"></nav></details>
+<div id="viewport"><div id="content">
+<div id="diagram-scroll" tabindex="0" role="region" aria-label="Phase diagram"><div id="diagram-size"><div id="graph"><div id="regions"></div><svg id="links" aria-label="Graph relationships"></svg><div id="cards"></div></div></div></div>
+<div id="references"></div>
+<svg id="trace-overlay" aria-hidden="true"><defs id="trace-defs"></defs><g id="evidence-lines"></g></svg>
+</div></div>
+<svg id="phase-bridges" aria-hidden="true"><defs><marker id="phase-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="strokeWidth" markerWidth="4.5" markerHeight="4.5" orient="auto"><path d="M0 1L9 5L0 9L3 5Z" fill="var(--purple)"/></marker></defs><g></g></svg>
+</main>
+<aside id="inspector" hidden aria-labelledby="inspection-title">
+  <div class="inspector-nav"><button id="inspection-back" type="button">← Back</button>
+  <button id="inspection-close" type="button" aria-label="Close details">Close ×</button></div>
+  <div id="inspection"></div>
+</aside></div>
+<script id="epg-data" type="application/json">__EPG_GRAPH_JSON__</script>
+<script id="epg-layout" type="application/json">__EPG_LAYOUT_JSON__</script>
+<script id="epg-view" type="application/json">__EPG_VIEW_JSON__</script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const graph = JSON.parse($('epg-data').textContent);
+const view = JSON.parse($('epg-view').textContent);
+const evidence = new Map(graph.evidence.map(item => [item.evidence_id, item]));
+const sources = new Map(graph.sources.map(item => [item.source_id, item]));
+const cards = new Map();
+let drawnEdges = [], hovered = null, focused = null;
+let relationshipLabels = null, relationshipObstacles = [];
+const EDGE_STYLES = {
+  relation: {color: '#80589f', tint: '#f7f3fa', border: '#d8c9e3', width: 2.2, opacity: .94},
+  party: {color: '#607f9c', tint: '#f2f7fb', border: '#c0d1df', width: 1.4, opacity: .76},
+  context: {color: '#a18a51', tint: '#fff8e8', border: '#dfcea0', width: 1.45, opacity: .82},
+  evidence: {color: '#4f8270', tint: '#f2f8f5', border: '#bdd5c8', width: 1.05, opacity: .34}
+};
+
+function edgeStyle(edge) {
+  const style = EDGE_STYLES[edge.kind] || EDGE_STYLES.context;
+  return {...style, opacity: edge.type === 'about' ? .52 : style.opacity};
+}
+
+function edgePattern(edge) {
+  if (edge.kind === 'relation' && (edge.type === 'order_unknown' || edge.record?.basis === 'inferred')) return '5 4';
+  if (edge.kind === 'context') return '8 3';
+  if (edge.kind === 'evidence') return '2 5';
+  return '';
+}
+let current = 0,
+  expanded = null,
+  scale = 1,
+  zoomRatio = 1,
+  fitCache = null;
+let diagramWidth = 0;
+let phaseTrail = [];
+
+function el(tag, text, cls) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+}
+
+function position(node, box) {
+  const [x, y, w, h] = box;
+  Object.assign(node.style, {
+    left: x + 'px',
+    top: y + 'px',
+    width: w + 'px',
+    height: h + 'px'
+  });
+}
+
+function svg(tag, attrs) {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+  return node;
+}
+
+function bounds(node) {
+  return [node.offsetLeft, node.offsetTop, node.offsetWidth, node.offsetHeight];
+}
+
+function partyIcon(type) {
+  const icon = svg('svg', {'viewBox': '0 0 56 56', 'class': 'party-icon', 'aria-hidden': 'true'});
+  icon.append(svg('circle', {cx: 28, cy: 28, r: 27, fill: '#dfedfa', stroke: '#83a6c7'}));
+  if (type === 'organization') {
+    icon.append(svg('path', {d: 'M16 14H40V43H16Z', fill: '#2868a8'}));
+    for (const x of [21, 31]) for (const y of [20, 29])
+      icon.append(svg('rect', {x, y, width: 4, height: 5, fill: 'white'}));
+  } else {
+    icon.append(svg('circle', {cx: 28, cy: 19, r: 7, fill: '#2868a8'}));
+    icon.append(svg('path', {d: 'M15 42V35Q15 28 22 28H34Q41 28 41 35V42Z', fill: '#2868a8'}));
+  }
+  return icon;
+}
+
+function linkBox(item) {
+  const box = bounds(item.button);
+  if (item.card.kind === 'party')
+    return [box[0] + (box[2] - 56) / 2, box[1], 56, 56];
+  return box;
+}
+
+function involvesCard(edge, key) {
+  if (edge.from_key === key || edge.to_key === key) return true;
+  const id = cards.get(key)?.card.id;
+  if (edge.type === 'about' && id === edge.to) return true;
+  return Boolean(id && edge.kind === 'context' && (edge.record?.context_id === id || edge.owner === id));
+}
+
+function showMention(edge, active) {
+  return edge.type !== 'about' || !contextScopes.get(edge.from)?.coverage || cards.get(active)?.card.id === edge.to;
+}
+
+function highlight(key) {
+  hovered = key;
+  const active = hovered || focused || expanded;
+  const moving = Boolean(hovered || (focused && !expanded));
+  const neighbors = new Set(active ? [active] : []);
+  const linkedActions = contextScopes.get(selection?.id)?.members;
+  for (const item of drawnEdges) {
+    const {edge, line, halo, flow, origin, emphasis} = item;
+    const visible = showMention(edge, active);
+    const selected = visible && ((edge.relation_id && edge.relation_id === selection?.id) ||
+      Boolean(active && involvesCard(edge, active)));
+    const style = edgeStyle(edge);
+    if (selected) {
+      neighbors.add(edge.from_key);
+      neighbors.add(edge.to_key);
+    }
+    line.setAttribute('opacity', visible ? (selected ? 1 : active ? .16 : style.opacity) : 0);
+    line.setAttribute('stroke-width', selected ? style.width + .8 : style.width);
+    halo.setAttribute('stroke-width', style.width + 4);
+    halo.setAttribute('opacity', selected ? .95 : 0);
+    emphasis.style.display = selected ? '' : 'none';
+    flow.style.display = selected && moving && !symmetricRelation(edge.type) &&
+      edge.record?.basis !== 'inferred' ? '' : 'none';
+    origin.setAttribute('opacity', selected && !symmetricRelation(edge.type) ? .9 : 0);
+  }
+  for (const [nodeKey, item] of cards) {
+    const member = Boolean(linkedActions?.has(item.card.id));
+    item.button.classList.toggle('scope-member', member);
+    item.button.classList.toggle('relation-focus', nodeKey === active);
+    item.button.classList.toggle('relation-neighbor', nodeKey !== active && neighbors.has(nodeKey));
+    item.button.classList.toggle('relation-muted', Boolean(active && !member && !neighbors.has(nodeKey)));
+  }
+  drawRelationshipLabels(active);
+}
+
+function drawRelationshipLabels(active) {
+  if (!relationshipLabels) return;
+  // Keep action labels mounted when focus leaves a card for a relation.
+  // Only the ancillary labels depend on which card the reader is inspecting.
+  const persistent = relationshipLabels.firstElementChild, contextual = relationshipLabels.lastElementChild;
+  contextual.replaceChildren();
+  const obstacles = [...relationshipObstacles];
+  const priority = {relation: 0, context: 1, party: 2, evidence: 3};
+  const labelledScopes = new Set();
+  const visible = drawnEdges.filter(({edge}) => edge.kind === 'relation' || edge.inherited || (active ?
+    involvesCard(edge, active) && showMention(edge, active) :
+    edge.kind !== 'evidence' && edge.type !== 'about'));
+  visible.sort((a, b) => (priority[a.edge.kind] ?? 4) - (priority[b.edge.kind] ?? 4));
+  for (const item of visible) {
+    const {edge, points} = item;
+    const relation = edge.kind === 'relation';
+    if (edge.inherited) {
+      if (labelledScopes.has(edge.ref_path)) continue;
+      labelledScopes.add(edge.ref_path);
+    }
+    if ((relation || edge.inherited) && item.label) { obstacles.push(item.labelBox); continue; }
+    const text = relation ? relationName(edge.record) :
+      edge.type === 'participation' ? short(contextUseName(edge.record), 42) : pretty(edge.type);
+    let location;
+    if (edge.jump) {
+      const connector = port(item.slot, 3);
+      location = {box: item.slot, anchor: connector, connector};
+    } else if (edge.inherited) {
+      const [x, y] = item.junction, width = labelWidth(text, false);
+      const left = Math.max(8, Math.min(x + 8, diagramWidth - width - 8));
+      location = {box: [left, y - 10, width, 20], anchor: [x, y], connector: [left, y]};
+    } else if (relation) {
+      location = actionLabelPosition(points, item.slot, obstacles);
+    } else {
+      location = labelPosition(points, labelWidth(text, false), obstacles, diagramWidth);
+    }
+    if (!location) continue;
+    const {box, anchor, connector} = location;
+    obstacles.push(box);
+    const style = edgeStyle(edge);
+    const label = svg('g', {'class': 'edge-label', 'data-from': edge.from_key, 'data-to': edge.to_key});
+    if (edge.relation_id) {
+      label.classList.add('relation-control');
+      label.dataset.relation = edge.relation_id;
+      label.onclick = () => inspectRecord(edge.relation_id);
+    } else if (edge.kind === 'context') {
+      label.classList.add('scope-control');
+      label.onclick = () => inspectRecord(edge.owner, edge.ref_path);
+      if (edge.inherited) label.dataset.phaseRef = edge.ref_path;
+    }
+    if (Math.abs(anchor[0] - connector[0]) + Math.abs(anchor[1] - connector[1]) > 8) {
+      label.append(svg('line', {x1: anchor[0], y1: anchor[1], x2: connector[0], y2: connector[1],
+        stroke: style.color, 'stroke-width': .8, opacity: .6}));
+    }
+    label.append(svg('rect', {x: box[0], y: box[1], width: box[2], height: box[3], rx: 5,
+      fill: style.tint, stroke: style.border, 'stroke-width': 1}));
+    const caption = svg('text', {x: box[0] + box[2] / 2, y: box[1] + 13.5,
+      fill: style.color, 'text-anchor': 'middle'});
+    caption.textContent = text;
+    label.append(caption);
+    (relation || edge.inherited ? persistent : contextual).append(label);
+    item.label = label;
+    item.labelBox = box;
+  }
+}
+
+function relationshipLegend() {
+  const legend = el('span', null, 'legend relationship-legend');
+  legend.title = 'Hover or focus a card to follow its relationships';
+  for (const [kind, title, type] of [['relation', 'Action links'], ['relation', 'Inferred / order unknown', 'order_unknown'],
+                                    ['party', 'Roles'], ['context', 'Context'], ['evidence', 'Evidence']]) {
+    const item = el('span', null, 'legend-item');
+    const sample = svg('svg', {width: 28, height: 12, 'aria-hidden': 'true'});
+    const style = EDGE_STYLES[kind];
+    item.style.color = style.color;
+    sample.append(svg('path', {d: 'M1 6H23', fill: 'none', stroke: style.color,
+      'stroke-width': style.width, 'stroke-dasharray': edgePattern({kind, type})}));
+    if (type !== 'order_unknown') sample.append(svg('path', {d: 'M22 2L28 6L22 10Z', fill: style.color}));
+    item.append(sample, el('span', title));
+    legend.append(item);
+  }
+  return legend;
+}
+
+function contextKey(dimension, title, entries) {
+  const key = el('span', null, 'context-key ' + dimension + '-key');
+  key.setAttribute('role', 'group');
+  key.setAttribute('aria-label', title);
+  key.append(el('strong', title));
+  for (const [value, label] of entries) {
+    const item = el('span', null, dimension + '-item'), swatch = el('i', null, dimension + '-swatch');
+    swatch.dataset[dimension] = value;
+    swatch.setAttribute('aria-hidden', 'true');
+    item.append(swatch, label);
+    key.append(item);
+  }
+  return key;
+}
+
+function contextKeys() {
+  const keys = el('span', null, 'context-keys');
+  const scopes = new Set([...contextScopes.values()].map(scope => scope.kind));
+  keys.append(contextKey('scope', 'Context scope', Object.entries(scopeNames).filter(([kind]) => scopes.has(kind))));
+  if ([...contextScopes.keys()].some(id => contextCategories.has(objects.get(id)?.record.category))) {
+    keys.append(contextKey('category', 'Context category (left stripe)', contextCategories));
+  }
+  return keys;
+}
+
+function paintCard(card, container) {
+  const button = el('button', null, 'card ' + card.kind + (card.box[3] < 100 ? ' compact' : ''));
+  button.type = 'button';
+  button.dataset.key = card.key;
+  button.dataset.id = card.id;
+  button.setAttribute('aria-expanded', 'false');
+  button.setAttribute('aria-label', card.alias + ' ' + card.title);
+  button.title = view.details[card.id].title;
+  if (container === $('cards')) position(button, card.box);
+  const preview = el('span', null, 'preview');
+  if (card.kind === 'party') {
+    preview.append(partyIcon(card.entity_type), el('span', card.title, 'title'),
+      el('span', card.caption, 'party-caption'));
+  } else {
+    const meta = el('span', null, 'meta');
+    if (card.kind === 'context') {
+      const record = objects.get(card.id).record;
+      const scope = contextScopes.get(card.id);
+      button.dataset.scope = scope.kind;
+      button.title = scope.label + ' · ' + button.title;
+      const category = contextCategories.get(record.category), retrospective = record.perspective === 'post_hoc';
+      if (category) button.dataset.category = record.category;
+      meta.classList.add('context-meta');
+      meta.append(el('span', card.alias, 'context-id'), el('span', category || 'Context', 'context-kind'));
+      if (retrospective) meta.append(el('span', 'Retrospective', 'retrospective'));
+      if (card.date) meta.append(el('span', card.date, 'context-date'));
+      const caption = [card.alias, scope.label, category, retrospective && 'Retrospective', card.date, card.title];
+      button.setAttribute('aria-label', caption.filter(Boolean).join(' · '));
+    } else {
+      const placement = card.chronology?.placement;
+      const time = card.date || placement?.note || (card.chronology && 'Time unknown');
+      meta.textContent = [card.alias, time].filter(Boolean).join(' · ');
+    }
+    preview.append(meta, el('span', card.title, 'title'));
+    if (card.kind !== 'source' && card.badges.length) {
+      const badges = card.badges.join(', ');
+      const badge = el('span', badges, 'badges');
+      if (card.kind === 'context') meta.append(badge);
+      else {
+        meta.style.paddingRight = Math.min(94, badges.length * 6 + 12) + 'px';
+        preview.append(badge);
+      }
+    }
+  }
+  button.setAttribute('aria-controls', 'inspector');
+  button.append(preview);
+  button.onclick = () => selection?.id === card.id ? closeInspection() : inspectRecord(card.id);
+  button.onmouseenter = () => highlight(card.key);
+  button.onmouseleave = () => highlight(null);
+  button.onfocus = () => { focused = card.key; highlight(hovered); };
+  button.onblur = () => { if (focused === card.key) focused = null; highlight(hovered); };
+  container.append(button);
+  let span = null;
+  const cell = card.chronology?.placement;
+  if (cell) {
+    button.dataset.row = cell.row;
+    button.dataset.column = cell.column;
+    button.dataset.band = cell.band;
+    const grouped = Array.isArray(cell.mark_members);
+    const timeHint = [card.date, cell.note, grouped && 'Order within group unknown'].filter(Boolean).join(' · ');
+    button.title = [button.title, timeHint].filter(Boolean).join(' · ');
+    if (cell.mark && (!grouped || cell.mark_members.length)) {
+      const kind = timeMarkName(cell.mark);
+      span = el('div', null, 'action-span ' + cell.mark);
+      span.dataset.action = card.id;
+      let caption = cell.mark === 'scope' && cell.note === 'Phase only' ? cell.note : [kind, cell.note].filter(Boolean).join(' · ');
+      const aliases = grouped ? cell.mark_members.map(id => view.aliases[id]).join(' / ') : card.alias;
+      if (grouped) {
+        span.classList.add('shared-time');
+        caption = aliases + ' · Order unknown';
+      } else caption = card.alias + ' · ' + caption;
+      span.append(el('span', caption));
+      span.setAttribute('aria-label', [aliases, kind, timeHint].filter(Boolean).join(' · '));
+      $('regions').append(span);
+    }
+    button.setAttribute('aria-label', [card.alias, card.title, timeHint].filter(Boolean).join(' · '));
+  }
+  cards.set(card.key, {card, button, span});
+}
+
+function timeMarkName(mark) {
+  return {window:'Possible window', duration:'Duration', upper:'Upper limit', lower:'Lower limit',
+    scope:'Phase scope'}[mark];
+}
+
+function selectedPhaseLink() {
+  return view.pages[current].jumps.find(link => link.relation_id === selection?.id);
+}
+
+function markPhaseDestination() {
+  const link = selectedPhaseLink();
+  for (const tab of $('navigation').querySelectorAll('[data-page]')) {
+    const target = Number(tab.dataset.page) === link?.page;
+    tab.classList.toggle('relation-destination', target);
+    if (target && $('outline').open) tab.scrollIntoView({block: 'nearest', inline: 'nearest'});
+  }
+  $('phase-destination').textContent = link ? ' · ' + phaseLabel(view.pages[link.page]) + ' · ' + alias(link.id) : '';
+  drawPhaseBridges();
+}
+
+// The diagram scrolls independently of the outline. Join each diagram port to
+// its actual Phase button using viewport coordinates, including after zoom.
+function drawPhaseBridges() {
+  const overlay = $('phase-bridges'), layer = overlay.lastElementChild;
+  layer.replaceChildren();
+  if (!$('outline').open) return;
+  const base = overlay.getBoundingClientRect(), nav = $('navigation').getBoundingClientRect();
+  const viewport = $('viewport').getBoundingClientRect(), graphBox = $('graph').getBoundingClientRect();
+  if (graphBox.top < viewport.top - 1 || graphBox.top >= viewport.bottom) return;
+  const byPage = new Map();
+  for (const line of drawnEdges) {
+    const link = line.edge.jump;
+    if (!link) continue;
+    if (!byPage.has(link.page)) byPage.set(link.page, []);
+    byPage.get(link.page).push(line);
+  }
+  for (const [index, lines] of byPage) {
+    const tab = $('navigation').querySelector('[data-page="' + index + '"]');
+    if (!tab) continue;
+    const box = tab.getBoundingClientRect();
+    if (box.bottom <= nav.top || box.bottom > nav.bottom + 1) continue;
+    // Fan edges along the same tab in port order and retain the recorded arrow direction.
+    lines.sort((a, b) => a.edge.gateX - b.edge.gateX);
+    lines.forEach(({edge}, i) => {
+      const tabX = box.left + box.width * (i + 1) / (lines.length + 1);
+      const graphX = graphBox.left + edge.gateX * scale;
+      if (tabX < nav.left || tabX > nav.right || graphX < viewport.left || graphX > viewport.right) return;
+      const port = [graphX - base.left, graphBox.top - base.top],
+        button = [tabX - base.left, box.bottom - base.top];
+      const [a, b] = edge.remoteFrom ? [button, port] : [port, button];
+      const mid = (a[1] + b[1]) / 2;
+      const path = svg('path', {class: 'bridge', 'data-relation-id': edge.relation_id, 'data-page': index,
+        d: 'M' + a + ' C' + [a[0], mid] + ' ' + [b[0], mid] + ' ' + b,
+        stroke: EDGE_STYLES.relation.color, 'stroke-width': Math.max(.8,
+          (EDGE_STYLES.relation.width + (selection?.id === edge.relation_id ? .8 : 0)) * scale),
+        'stroke-dasharray': edgePattern(edge) ? (5 * scale) + ' ' + (4 * scale) : 'none'});
+      if (!edge.remoteFrom && !symmetricRelation(edge.type)) path.setAttribute('marker-end', 'url(#phase-arrow)');
+      path.onclick = () => inspectRecord(edge.relation_id);
+      layer.append(path);
+    });
+  }
+}
+
+function showAction(index, id, trail) {
+  showPage(index, trail);
+  const target = [...cards.values()].find(item => item.card.id === id);
+  if (target) {
+    target.button.focus({preventScroll: true});
+    target.button.scrollIntoView({block: 'nearest', inline: 'nearest'});
+  }
+}
+
+function followPhaseLink(link) {
+  showAction(link.page, link.id, [...phaseTrail, {page: current, id: link.action_id}]);
+}
+
+function showPage(index, trail = []) {
+  if (!view.pages[index]) return;
+  closeInspection(false);
+  current = index;
+  $('phase-bridges').lastElementChild.replaceChildren();
+  phaseTrail = trail;
+  expanded = null;
+  hovered = null;
+  focused = null;
+  cards.clear();
+  const page = view.pages[index];
+  contextScopes = contextScopesOn(page);
+  if (page.jumps.length) $('outline').open = true;
+  diagramWidth = 0;
+  $('picker').value = String(index);
+  $('previous').disabled = index === 0;
+  $('next').disabled = index === view.pages.length - 1;
+  $('heading').textContent = page.title;
+  const areas = el('span', null, 'area-links');
+  if (trail.length) {
+    const origin = trail[trail.length - 1];
+    const back = el('button', 'Back to ' + alias(origin.id) + ' · ' + phaseLabel(view.pages[origin.page]));
+    back.onclick = () => showAction(origin.page, origin.id, trail.slice(0, -1));
+    areas.append(back);
+  }
+  const owner = page.phase || graph.event.event_id;
+  areas.append(traceButton(phaseLabel(page), owner));
+  for (const region of page.sections.filter(s => ['Evidence', 'Sources'].includes(s.title))) {
+    const button = el('button', region.title);
+    button.onclick = () => {
+      const card = [...cards.values()].find(item => item.card.kind === (region.title === 'Sources' ? 'source' : 'evidence'));
+      if (card) { card.button.scrollIntoView({block: 'center', inline: 'nearest'}); card.button.focus({preventScroll:true}); }
+    };
+    areas.append(button);
+  }
+  const eventName = traceButton(graph.person.name + ' · ' + graph.event.name, graph.event.event_id);
+  $('subheading').replaceChildren(eventName);
+  if (contextScopes.size) $('subheading').append(contextKeys());
+  $('subheading').append(areas);
+  $('navigation').replaceChildren();
+  const stages = graph.stages.length ? graph.stages : [{
+    stage_id: null,
+    name: graph.event.name
+  }];
+  for (const [i, stage] of stages.entries()) {
+    const section = el('section', null, 'stage');
+    const name = el('h2');
+    name.append(stage.stage_id ? traceButton(stage.name, stage.stage_id) : document.createTextNode(stage.name));
+    section.append(el('small', 'STAGE ' + (i + 1)), name);
+    const phaseList = el('div', null, 'phase-list');
+    for (const phase of graph.phases.filter(p => p.stage_id === stage.stage_id || !graph.stages.length)) {
+      const button = el('button');
+      button.title = phase.name;
+      button.setAttribute('aria-label', phase.name);
+      button.append(el('span', phase.name, 'phase-name'), el('span', phaseLabel({phase: phase.phase_id}), 'phase-number'));
+      button.classList.toggle('active', page.phase === phase.phase_id);
+      const pageIndex = view.pages.findIndex(p => p.phase === phase.phase_id);
+      button.dataset.page = pageIndex;
+      button.onclick = () => {
+        const link = selectedPhaseLink();
+        if (link?.page === pageIndex) followPhaseLink(link);
+        else showPage(pageIndex);
+      };
+      phaseList.append(button);
+    }
+    section.append(phaseList);
+    $('navigation').append(section);
+  }
+  $('regions').replaceChildren();
+  $('cards').replaceChildren();
+  $('references').replaceChildren();
+  const grids = {};
+  let diagramHeight = 0;
+  for (const region of page.sections) {
+    if (region.title === 'Evidence' || region.title === 'Sources') {
+      const section = el('section', null, 'reference-section ' + region.title.toLowerCase());
+      const header = el('header');
+      header.append(el('h3', region.title));
+      if (region.title === 'Evidence') header.append(relationshipLegend());
+      const grid = el('div', null, 'reference-grid');
+      section.append(header, grid);
+      $('references').append(section);
+      grids[region.title === 'Sources' ? 'source' : 'evidence'] = grid;
+      continue;
+    }
+    const section = el('section', null, 'section');
+    position(section, region.box);
+    section.style.right = (page.width - region.box[0] - region.box[2]) + 'px';
+    section.style.width = 'auto';
+    diagramHeight = Math.max(diagramHeight, region.box[1] + region.box[3] + 10);
+    if (region.title === 'Actions and their context') section.append(el('span',
+      '● People / organizations · ■ Actions · ■ Context', 'legend'));
+    const heading = el('h3');
+    if (region.title === 'Action chronology') {
+      section.classList.add('time-axis');
+      heading.className = 'chronology-heading';
+      heading.append('Action chronology', el('small', 'Spacing does not measure elapsed time.'));
+      for (const type of ['window', 'duration', 'upper', 'lower', 'scope']) {
+        if (page.cards.some(c => c.chronology?.placement?.mark === type)) {
+          heading.append(el('span', timeMarkName(type), 'time-key ' + type));
+        }
+      }
+      section.append(heading);
+      if (!region.ticks.length) {
+        const period = region.phase_period ? region.phase_period[0] + ' to before ' + region.phase_period[1] : '';
+        section.append(el('small', ['Phase scope', period, 'Action dates unknown'].filter(Boolean).join(' · '), 'axis-scope'));
+      }
+      if (region.phase_period) section.title = 'Phase bounds: ' + region.phase_period[0] + ' to ' + region.phase_period[1] + ' (exclusive)';
+      for (const tick of region.ticks) {
+        const label = el('span', tick.label, 'axis-tick');
+        label.dataset.column = tick.column;
+        label.title = tick.label;
+        section.append(label);
+      }
+      $('regions').append(section);
+      continue;
+    }
+    if (region.kind === 'action-band') section.classList.add('action-band');
+    if (region.title === 'Shared phase context' || region.title === 'Additional context') {
+      const shared = region.title === 'Shared phase context';
+      section.classList.add(shared ? 'shared-context' : 'additional-context');
+      heading.append(el('span', region.title, 'scope-heading'), ' ', el('small', shared
+        ? 'Select a card to highlight linked Actions and inspect exceptions' : 'No recorded action or phase link on this page', 'context-note'));
+    } else heading.textContent = region.title;
+    section.append(heading);
+    $('regions').append(section);
+  }
+  $('graph').style.height = diagramHeight + 'px';
+  $('diagram-scroll').hidden = !diagramHeight;
+  for (const card of page.cards) paintCard(card, grids[card.kind] || $('cards'));
+  $('viewport').scrollTo(0, 0);
+  $('diagram-scroll').scrollLeft = 0;
+  zoomRatio = 1;
+  fitCache = null;
+  sizeDiagram();
+}
+
+function port(box, side) {
+  const [x, y, w, h] = box;
+  return [
+    [x, y + h / 2],
+    [x + w, y + h / 2],
+    [x + w / 2, y],
+    [x + w / 2, y + h]
+  ][side];
+}
+
+function outward(point, side) {
+  const shifts = [
+    [-12, 0],
+    [12, 0],
+    [0, -12],
+    [0, 12]
+  ];
+  return point.map((v, i) => v + shifts[side][i]);
+}
+
+function ports(a, b, kind) {
+  const dx = b[0] + b[2] / 2 - a[0] - a[2] / 2;
+  const dy = b[1] + b[3] / 2 - a[1] - a[3] / 2;
+  if (kind === 'evidence') return [2, Math.abs(dx) > b[2] ? dx > 0 ? 0 : 1 : 3];
+  if (Math.abs(dy) > Math.max(a[3], b[3])) return dy > 0 ? [3, 2] : [2, 3];
+  return dx > 0 ? [1, 0] : [0, 1];
+}
+
+function blocked(a, b, boxes) {
+  return boxes.some(([x, y, w, h]) => {
+    if (a[0] === b[0]) return a[0] > x - 3 && a[0] < x + w + 3 && Math.max(a[1], b[1]) > y - 3 && Math
+      .min(a[1], b[1]) < y + h + 3;
+    return a[1] > y - 3 && a[1] < y + h + 3 && Math.max(a[0], b[0]) > x - 3 && Math.min(a[0], b[0]) < x +
+      w + 3;
+  });
+}
+
+function routingGrid(boxes, canvasWidth, height, gates, tracks) {
+  const xs = new Set([10, canvasWidth - 10, ...gates]),
+    ys = new Set([8, height - 10, ...tracks]);
+  for (const [x, y, w, h] of boxes) {
+    [x - 12, x + w + 12, x + w / 2].forEach(v => xs.add(v));
+    [y - 12, y + h + 12, y + h / 2].forEach(v => ys.add(v));
+  }
+  const x = [...xs].sort((a, b) => a - b),
+    y = [...ys].sort((a, b) => a - b),
+    width = x.length;
+  const neighbors = Array.from({
+    length: width * y.length
+  }, () => []);
+  for (let j = 0; j < y.length; j++)
+    for (let i = 0; i < x.length; i++) {
+      const id = j * width + i,
+        p = [x[i], y[j]];
+      for (const [ni, nj] of [
+          [i + 1, j],
+          [i, j + 1]
+        ]) {
+        if (ni >= x.length || nj >= y.length) continue;
+        const q = [x[ni], y[nj]],
+          other = nj * width + ni;
+        if (blocked(p, q, boxes)) continue;
+        const cost = Math.abs(q[0] - p[0]) + Math.abs(q[1] - p[1]);
+        neighbors[id].push([other, cost]);
+        neighbors[other].push([id, cost]);
+      }
+    }
+  return {
+    x,
+    y,
+    width,
+    neighbors
+  };
+}
+class Heap {
+  constructor() {
+    this.items = [];
+  }
+  push(item) {
+    const a = this.items;
+    a.push(item);
+    let i = a.length - 1;
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (a[p][0] <= item[0]) break;
+      a[i] = a[p];
+      i = p;
+    }
+    a[i] = item;
+  }
+  pop() {
+    const a = this.items,
+      result = a[0],
+      last = a.pop();
+    if (a.length) {
+      let i = 0;
+      while (i * 2 + 1 < a.length) {
+        let c = i * 2 + 1;
+        if (c + 1 < a.length && a[c + 1][0] < a[c][0]) c++;
+        if (a[c][0] >= last[0]) break;
+        a[i] = a[c];
+        i = c;
+      }
+      a[i] = last;
+    }
+    return result;
+  }
+}
+
+function route(start, end, grid) {
+  const {
+    x,
+    y,
+    width,
+    neighbors
+  } = grid;
+  const first = y.indexOf(start[1]) * width + x.indexOf(start[0]),
+    last = y.indexOf(end[1]) * width + x.indexOf(end[0]);
+  const distance = new Map([
+      [first, 0]
+    ]),
+    previous = new Map(),
+    heap = new Heap();
+  const point = id => [x[id % width], y[Math.floor(id / width)]];
+  const heuristic = id => {
+    const p = point(id);
+    return Math.abs(p[0] - end[0]) + Math.abs(p[1] - end[1]);
+  };
+  heap.push([heuristic(first), first]);
+  while (heap.items.length) {
+    const [estimate, id] = heap.pop();
+    if (id === last) {
+      const path = [point(id)];
+      let cursor = id;
+      while (previous.has(cursor)) {
+        cursor = previous.get(cursor);
+        path.push(point(cursor));
+      }
+      return path.reverse();
+    }
+    if (estimate > distance.get(id) + heuristic(id)) continue;
+    for (const [next, length] of neighbors[id] || []) {
+      const cost = distance.get(id) + length + 1;
+      if (cost >= (distance.get(next) ?? Infinity)) continue;
+      distance.set(next, cost);
+      previous.set(next, id);
+      heap.push([cost + heuristic(next), next]);
+    }
+  }
+  return null;
+}
+
+function simplify(points) {
+  const result = [];
+  for (const point of points) {
+    const last = result[result.length - 1];
+    if (last && point[0] === last[0] && point[1] === last[1]) continue;
+    while (result.length > 1) {
+      const a = result[result.length - 2], b = result[result.length - 1];
+      if (!((a[0] === b[0] && b[0] === point[0]) ||
+            (a[1] === b[1] && b[1] === point[1]))) break;
+      result.pop();
+    }
+    result.push(point);
+  }
+  return result;
+}
+
+function labelWidth(text, relation) {
+  return Math.ceil(text.length * (relation ? 6.6 : 5.7)) + 14;
+}
+
+function overlapsLabel([x, y, w, h], [ox, oy, ow, oh]) {
+  return x < ox + ow + 3 && x + w > ox - 3 && y < oy + oh + 3 && y + h > oy - 3;
+}
+
+// Project onto the wire itself, including the interior of each orthogonal segment.
+function actionLabelPosition(points, slot, obstacles) {
+  const [left, top, w, h] = slot, cx = left + w / 2, cy = top + h / 2;
+  const clamp = (v, a, b) => Math.max(Math.min(a, b), Math.min(Math.max(a, b), v));
+  let anchor = points[0], distance = Infinity;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i];
+    const x = clamp(cx, a[0], b[0]), y = clamp(cy, a[1], b[1]);
+    const d = Math.hypot(x - cx, y - cy);
+    if (d < distance) { anchor = [x, y]; distance = d; }
+  }
+  const [x, y] = anchor;
+  const positions = [[x - w / 2, y - h - 5], [x - w / 2, y + 5],
+                     [x + 5, y - h / 2], [x - w - 5, y - h / 2]];
+  const box = positions.map(([bx, by]) => [bx, by, w, h]).find(b =>
+    b[0] >= 8 && b[0] + w <= diagramWidth - 8 && b[1] >= 0 &&
+    !obstacles.some(o => o !== slot && overlapsLabel(b, o))) || slot;
+  return {box, anchor, connector: [clamp(x, box[0], box[0] + w), clamp(y, box[1], box[1] + h)]};
+}
+
+function labelPosition(points, width, obstacles, canvasWidth) {
+  const height = 20;
+  const candidates = [];
+  for (let offset = 0; offset < 4; offset++) {
+    const gap = 5 + offset * 27;
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1], b = points[i];
+      const x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2;
+      if (a[1] === b[1] && Math.abs(a[0] - b[0]) >= Math.min(width, 32)) {
+        candidates.push(
+          {box: [x - width / 2, y - height - gap, width, height], anchor: [x, y], connector: [x, y - gap]},
+          {box: [x - width / 2, y + gap, width, height], anchor: [x, y], connector: [x, y + gap]});
+      } else if (a[0] === b[0] && Math.abs(a[1] - b[1]) > height + 8) {
+        candidates.push(
+          {box: [x + gap, y - height / 2, width, height], anchor: [x, y], connector: [x + gap, y]},
+          {box: [x - width - gap, y - height / 2, width, height], anchor: [x, y], connector: [x - gap, y]});
+      }
+    }
+  }
+  return candidates.find(({box, anchor, connector}) =>
+    box[0] > 8 && box[0] + box[2] < canvasWidth - 10 && box[1] > 0 &&
+    box[1] + box[3] < parseFloat($('graph').style.height) - 5 &&
+    !obstacles.some(other => overlapsLabel(box, other)) && !blocked(anchor, connector, obstacles));
+}
+
+// Reserve off-centre ports for inherited branches; the main relation wires
+// use the centre of a card. Parallel uses have distinct arrowheads.
+function scopePort(box, side, index, count) {
+  const fraction = .14 + .32 * (index + 1) / (count + 1);
+  return [box[0] + box[2] * fraction, port(box, side)[1]];
+}
+
+function inheritedRoute(a, b, junction, fromPort, toPort, grid, obstacles) {
+  const [x, y] = junction;
+  for (const entry of [2, 0, 1, 3]) {
+    const end = entry === 2 ? toPort : port(b, entry), approach = outward(end, entry);
+    const turn = [approach[0], y];
+    const tail = !blocked(junction, turn, obstacles) && route(turn, approach, grid);
+    if (!tail) continue;
+    for (const exit of [3, 1, 0, 2]) {
+      const start = exit === 3 ? fromPort : port(a, exit);
+      const stem = route(outward(start, exit), [x, y], grid);
+      if (stem) return simplify([start, ...stem, ...tail, end]);
+    }
+  }
+  return null;
+}
+
+function drawEdges() {
+  const page = view.pages[current],
+    canvas = $('links'),
+    height = parseFloat($('graph').style.height);
+  const focusId = canvas.contains(document.activeElement) && document.activeElement.dataset.edgeControl;
+  const returnId = canvas.contains(returnTo) && returnTo.dataset.edgeControl;
+  canvas.replaceChildren();
+  drawnEdges = [];
+  canvas.setAttribute('width', diagramWidth);
+  canvas.setAttribute('height', height);
+  const defs = svg('defs', {});
+  $('trace-defs').replaceChildren();
+  for (const [kind, style] of Object.entries(EDGE_STYLES)) {
+    const marker = svg('marker', {
+      id: 'arrow-' + kind,
+      viewBox: '0 0 10 10',
+      refX: 9,
+      refY: 5,
+      markerUnits: 'userSpaceOnUse',
+      markerWidth: kind === 'relation' ? 11 : 9,
+      markerHeight: kind === 'relation' ? 11 : 9,
+      orient: 'auto'
+    });
+    marker.append(svg('path', {
+      d: 'M0 1L9 5L0 9L3 5Z',
+      fill: style.color
+    }));
+    (kind === 'evidence' ? $('trace-defs') : defs).append(marker);
+  }
+  canvas.append(defs);
+  const baseLayer = svg('g', {'class': 'edge-layer'});
+  const emphasisLayer = svg('g', {'class': 'edge-emphasis-layer'});
+  relationshipLabels = svg('g', {'class': 'edge-label-layer'});
+  relationshipLabels.append(svg('g', {}), svg('g', {}));
+  const hitLayer = svg('g', {});
+  canvas.append(baseLayer, emphasisLayer, hitLayer, relationshipLabels);
+  const boxes = new Map([...cards].filter(([, item]) => !['source', 'evidence'].includes(item.card.kind))
+    .map(([key, item]) => [key, linkBox(item)]));
+  const slots = new Map();
+  for (const {relation_id: rid} of page.jumps) {
+    const [fraction, y] = page.relation_slots[rid];
+    const width = labelWidth(relationName(objects.get(rid).record), true);
+    slots.set(rid, [fraction * diagramWidth - width / 2, y - 10, width, 20]);
+  }
+  const actionKeys = new Map(page.cards.filter(c => c.kind === 'action').map(c => [c.id, c.key]));
+  const jumps = [...page.jumps].sort((a, b) => a.page - b.page);
+  const singleRow = jumps.length > 0 &&
+    slots.get(jumps[0].relation_id)[1] === slots.get(jumps[jumps.length - 1].relation_id)[1];
+  const cross = jumps.map((jump, i) => {
+    const rid = jump.relation_id, record = objects.get(rid).record;
+    const local = actionKeys.get(jump.action_id), remote = 'port:' + rid;
+    const remoteFrom = jump.id === record.from_action_id;
+    const slot = slots.get(rid);
+    boxes.set(remote, slot);
+    return {kind: 'relation', type: record.type, relation_id: rid, record, jump, remoteFrom,
+      from_key: remoteFrom ? remote : local, to_key: remoteFrom ? local : remote,
+      gateX: singleRow ? slot[0] + slot[2] / 2 : (i + .5) * diagramWidth / jumps.length};
+  });
+  const partyLabels = [...cards.values()].filter(item => item.card.kind === 'party').map(item => {
+      const [x, y, w] = bounds(item.button);
+      return [x, y + 60, w, 48];
+    });
+  const headings = [];
+  for (const section of page.sections) {
+    if (['Evidence', 'Sources'].includes(section.title)) continue;
+    const [x, y] = section.box;
+    const width = ['Shared phase context', 'Additional context'].includes(section.title)
+      ? 495 : Math.min(400, section.title.length * 10);
+    headings.push([x + 10, y + 5, width, 30]);
+    if (section.title === 'Actions and their context') headings.push([645, y + 7, 450, 28]);
+  }
+  const graphBounds = $('graph').getBoundingClientRect();
+  const timeLabels = [...$('regions').querySelectorAll('.action-span span')].map(el => {
+    const r = el.getBoundingClientRect();
+    return [(r.left - graphBounds.left) / scale, (r.top - graphBounds.top) / scale, r.width / scale, r.height / scale];
+  });
+  const obstacles = [...boxes.values(), ...partyLabels, ...headings, ...timeLabels];
+  for (const {edge, lane, width} of page.actionLabels) {
+    const a = boxes.get(edge.from_key), b = boxes.get(edge.to_key);
+    slots.set(edge.relation_id, [actionLabelX(a, b) - width / 2,
+      Math.max(a[1], b[1]) - (lane + 1) * LABEL_LANE_HEIGHT, width, 20]);
+  }
+  relationshipObstacles = obstacles.concat([...slots.values()]);
+  const structural = page.edges.filter(edge => edge.kind !== 'evidence').concat(cross);
+  const sharedBand = page.sections.find(section => section.title === 'Shared phase context');
+  const inherited = structural.filter(edge => edge.inherited);
+  const scopeRoutes = new Map(), portXs = cross.map(edge => edge.gateX), trackYs = new Set();
+  const usesByCard = new Map();
+  for (const edge of inherited) {
+    for (const key of [edge.from_key, edge.to_key]) {
+      if (!usesByCard.has(key)) usesByCard.set(key, new Set());
+      usesByCard.get(key).add(edge.ref_path);
+    }
+  }
+  for (const edge of inherited) {
+    const a = boxes.get(edge.from_key);
+    const getPort = (key, side) => {
+      const uses = [...usesByCard.get(key)];
+      return scopePort(boxes.get(key), side, uses.indexOf(edge.ref_path), uses.length);
+    };
+    const from = getPort(edge.from_key, 3), to = getPort(edge.to_key, 2);
+    const base = sharedBand ? sharedBand.box[1] + sharedBand.box[3] : a[1] + a[3];
+    const junction = [from[0], base + 16 + 28 * edge.scope_lane];
+    scopeRoutes.set(edge, {from, to, junction});
+    portXs.push(from[0], to[0]);
+    trackYs.add(junction[1]);
+  }
+  const grid = routingGrid(obstacles, diagramWidth, height, portXs, trackYs);
+  structural.sort((a, b) => Number(a.kind === 'relation') - Number(b.kind === 'relation'));
+  for (const edge of structural) {
+    const a = boxes.get(edge.from_key),
+      b = boxes.get(edge.to_key);
+    if (!a || !b) continue;
+    const preferred = ports(a, b, edge.kind);
+    // A cross-page wire passes through its label and exits at the graph's upper border.
+    if (edge.jump) preferred[edge.remoteFrom ? 0 : 1] = 3;
+    const scope = scopeRoutes.get(edge), junction = scope?.junction;
+    let points = scope && inheritedRoute(a, b, junction, scope.from, scope.to, grid, obstacles);
+    const alternatives = [
+      [...preferred]
+    ];
+    for (const as of [preferred[0], 0, 1, 2, 3])
+      for (const bs of [preferred[1], 0, 1, 2, 3]) {
+        if (as !== preferred[0] || bs !== preferred[1]) alternatives.push([as, bs]);
+      }
+    for (const [as, bs] of alternatives) {
+      if (points) break;
+      if (edge.jump && (edge.remoteFrom ? as : bs) !== 3) continue;
+      const start = port(a, as),
+        end = port(b, bs);
+      const path = route(outward(start, as), outward(end, bs), grid);
+      if (path) {
+        points = simplify([start, ...path, end]);
+        break;
+      }
+    }
+    if (!points) {
+      if (edge.kind !== 'relation') continue;
+      const start = port(a, preferred[0]), end = port(b, preferred[1]);
+      points = [start, [start[0], end[1]], end];
+    }
+    if (edge.jump) {
+      const box = slots.get(edge.relation_id), top = port(box, 2);
+      const gate = [edge.gateX, 8], above = outward(top, 2);
+      const path = route(gate, above, grid) || [gate, [gate[0], above[1]], above];
+      const stem = [[edge.gateX, 0], ...path, top];
+      points = simplify(edge.remoteFrom ? [...stem, ...points] : [...points, ...stem.reverse()]);
+    }
+    const style = edgeStyle(edge);
+    const attributes = {
+      points: points.map(p => p.join(',')).join(' '),
+      fill: 'none',
+      stroke: style.color,
+      'marker-end': symmetricRelation(edge.type) || (edge.jump && !edge.remoteFrom) ?
+        'none' : 'url(#arrow-' + edge.kind + ')',
+      'stroke-dasharray': edgePattern(edge) || 'none',
+      'data-from': edge.from_key,
+      'data-to': edge.to_key
+    };
+    const line = svg('polyline', {...attributes, 'class': 'edge-line'});
+    const tooltip = svg('title', {});
+    tooltip.textContent = edge.type === 'participation' ? contextUseName(edge.record) : pretty(edge.type);
+    if (edge.inherited) line.dataset.phaseRef = edge.ref_path;
+    line.append(tooltip);
+    baseLayer.append(line);
+    if (edge.relation_id || edge.kind === 'context') {
+      const controlId = edge.relation_id || JSON.stringify([edge.owner, edge.ref_path, edge.from, edge.to]);
+      const caption = edge.relation_id ? relationName(edge.record) :
+        [alias(edge.from), tooltip.textContent, alias(edge.to)].join(' · ');
+      const hit = svg('polyline', {points: attributes.points, fill: 'none', stroke: 'transparent',
+        'stroke-width': 14, 'class': edge.relation_id ? 'relation-control' : 'scope-control',
+        role: 'button', tabindex: 0, 'aria-controls': 'inspector', 'aria-label': caption});
+      if (edge.relation_id) hit.dataset.relationId = edge.relation_id;
+      hit.dataset.edgeControl = controlId;
+      const inspect = () => edge.relation_id ? inspectRecord(edge.relation_id) : inspectRecord(edge.owner, edge.ref_path);
+      hit.onclick = inspect;
+      hit.onkeydown = event => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); inspect(); }
+      };
+      hitLayer.append(hit);
+      if (controlId === returnId) returnTo = hit;
+      if (controlId === focusId) hit.focus({preventScroll: true});
+    }
+    const emphasis = svg('g', {'class': 'edge-emphasis'});
+    const halo = svg('polyline', {points: attributes.points, fill: 'none', stroke: 'white',
+      'class': 'edge-halo'});
+    const focusLine = svg('polyline', {...attributes, 'class': 'edge-line', 'stroke-width': style.width + .8});
+    const flow = svg('polyline', {points: attributes.points, fill: 'none', stroke: style.color,
+      'stroke-width': style.width + 1.2, 'class': 'edge-flow', opacity: .8});
+    const origin = svg('circle', {cx: points[0][0], cy: points[0][1], r: 2.5,
+      fill: style.color, stroke: 'white', 'stroke-width': 1, 'class': 'edge-origin'});
+    emphasis.append(halo, focusLine, flow, origin);
+    emphasisLayer.append(emphasis);
+    drawnEdges.push({edge, line, points, halo, focusLine, flow, origin, emphasis,
+      slot: slots.get(edge.relation_id), junction, label: null});
+  }
+  highlight(hovered);
+  paintEvidenceSelection();
+}
+
+function paintEvidenceSelection() {
+  const evidenceLayer = $('evidence-lines');
+  evidenceLayer.replaceChildren();
+  for (const item of cards.values()) item.button.classList.remove('evidence-active');
+  if (!selection) return;
+  const {id, field} = fieldFocus || selection;
+  const quotes = selectedPassages(id, field);
+  const page = view.pages[current];
+  const links = page.edges.filter(edge => edge.kind === 'evidence');
+  const kind = objects.get(id)?.kind;
+  if (kind === 'relation' && selectedPhaseLink()) {
+    for (const {card, button} of cards.values())
+      if (card.kind === 'evidence' && quotes.has(card.id)) button.classList.add('evidence-active');
+  }
+  if (!fieldFocus && (kind === 'entity' || kind === 'person')) {
+    for (const edge of links) if (edge.to === id) quotes.add(edge.from);
+  }
+  const origin = $('trace-overlay').getBoundingClientRect();
+  const frame = $('diagram-scroll').getBoundingClientRect();
+  function relativePoint(x, y, inDiagram) {
+    if (inDiagram && (x < frame.left || x > frame.right)) return null;
+    return [x - origin.left, y - origin.top];
+  }
+  function point(key, top) {
+    const {card, button} = cards.get(key);
+    const node = card.kind === 'party' ? button.querySelector('.party-icon') : button;
+    const box = node.getBoundingClientRect();
+    return relativePoint(box.left + box.width / 2, top ? box.top : box.bottom, $('graph').contains(button));
+  }
+  function connect(a, b) {
+    if (!a || !b) return;
+    const middle = (a[1] + b[1]) / 2;
+    evidenceLayer.append(svg('path', {d: 'M' + a + ' C' + [a[0], middle] + ' ' + [b[0], middle] + ' ' + b,
+      fill: 'none', stroke: EDGE_STYLES.evidence.color, 'stroke-width': 1.6, 'stroke-dasharray': '3 5',
+      'marker-end': 'url(#arrow-evidence)'}));
+  }
+  for (const edge of links) {
+    const show = edge.type === 'contains' ? quotes.has(edge.to) :
+      quotes.has(edge.from) && (edge.to === id || edge.from === id);
+    if (!show) continue;
+    cards.get(edge.from_key).button.classList.add('evidence-active');
+    cards.get(edge.to_key).button.classList.add('evidence-active');
+    connect(point(edge.from_key, true), point(edge.to_key, false));
+  }
+  for (const line of drawnEdges) {
+    const rid = line.edge.relation_id;
+    if (!rid || (rid !== id && !(kind === 'evidence' && selectedPassages(rid, null).has(id)))) continue;
+    const p = line.line.getPointAtLength(line.line.getTotalLength() / 2).matrixTransform(line.line.getScreenCTM());
+    for (const [key, item] of cards) if (item.card.kind === 'evidence' && quotes.has(item.card.id)) {
+      item.button.classList.add('evidence-active');
+      connect(point(key, true), relativePoint(p.x, p.y, true));
+    }
+  }
+}
+
+function fitScale() {
+  const viewport = $('viewport');
+  const width = viewport.offsetWidth, height = viewport.clientHeight;
+  if (!width || !height) return 0;
+  if (fitCache?.width === width && fitCache.height === height) return fitCache.scale;
+  const coreHeight = $('diagram-scroll').hidden ? 0 : $('graph').offsetHeight;
+  const content = $('content'), refs = $('references');
+  viewport.classList.add('measuring-fit');
+  // Quote and source rows wrap at different scales. Measure their actual layout
+  // without redrawing the diagram or routing any edges during the search.
+  function fits(value) {
+    content.style.setProperty('--content-scale', value);
+    const tail = refs.getBoundingClientRect().height;
+    return Math.round(coreHeight * value) + tail <= height &&
+      refs.scrollWidth <= refs.clientWidth + 1;
+  }
+  let upper = coreHeight ? Math.min(width / view.pages[current].width, height / coreHeight) : 1;
+  if (!coreHeight) while (upper < height && fits(upper)) upper *= 2;
+  let best = upper;
+  if (!fits(upper)) {
+    best = 0;
+    for (let i = 0; i < 14; i++) {
+      const middle = (best + upper) / 2;
+      if (fits(middle)) best = middle;
+      else upper = middle;
+    }
+  }
+  viewport.classList.remove('measuring-fit');
+  fitCache = {width, height, scale: best};
+  return best;
+}
+
+function spreadColumns(width) {
+  diagramWidth = width;
+  $('graph').style.width = width + 'px';
+  const nodes = [...cards.values()].filter(item => $('cards').contains(item.button));
+  if (!nodes.length) return;
+  const boxes = nodes.map(item => item.card.box);
+  const page = view.pages[current];
+  const body = page.sections.find(s => s.columns);
+  // A window endpoint can occupy a column even when no card is centred on it.
+  if (body) for (const col of [0, body.columns - 1]) {
+    boxes.push([body.origin + col * body.step - 130, 0, 260, 0]);
+  }
+  const left = Math.min(...boxes.map(([x]) => x));
+  const right = Math.max(...boxes.map(([x, , w]) => x + w));
+  const centers = boxes.map(([x, , w]) => x + w / 2);
+  const first = Math.min(...centers), last = Math.max(...centers);
+  const inset = Math.min(left, page.width - right), extra = Math.max(0, width - right - inset);
+  const mapX = x => x + extra * (first === last ? .5 : (x - first) / (last - first));
+  nodes.forEach(({button, card}, i) => {
+    const cell = card.chronology?.placement;
+    // Spare screen width separates time slots. Keep siblings sharing one
+    // bracket together with their original gutter at every zoom level.
+    const anchor = body && Array.isArray(cell?.mark_members) ? body.origin + cell.column * body.step : centers[i];
+    button.style.left = mapX(anchor) + centers[i] - anchor - card.box[2] / 2 + 'px';
+  });
+  if (!body) return;
+  const columnX = col => mapX(body.origin + col * body.step);
+  const nodesById = new Map(nodes.map(({card, button}) => [card.id, button]));
+  for (const label of $('regions').querySelectorAll('.axis-tick')) {
+    const region = label.parentElement;
+    label.style.left = columnX(Number(label.dataset.column)) - region.offsetLeft - region.clientLeft + 'px';
+  }
+  for (const {card, button, span} of nodes) {
+    if (!span) continue;
+    const cell = card.chronology.placement;
+    // The closed end of a one-sided limit aligns with the calendar column.
+    const start = columnX(cell.first) - (cell.mark === 'lower' ? 0 : 126);
+    const end = columnX(cell.last) + (cell.mark === 'upper' ? 0 : 126);
+    let height = button.offsetHeight;
+    if (cell.mark_members) {
+      span.firstElementChild.style.left = columnX(cell.column) - start + 'px';
+      for (const id of cell.mark_members) height = Math.max(height, nodesById.get(id).offsetHeight);
+    }
+    position(span, [start, button.offsetTop + height + 7, end - start, 7]);
+  }
+}
+
+function sizeDiagram() {
+  const area = $('diagram-scroll'), diagram = $('graph');
+  const empty = area.hidden && !$('references').childElementCount;
+  $('viewport').classList.toggle('phase-fitted', zoomRatio === 1);
+  for (const button of ['fit', 'minus', 'plus', 'zoom']) $(button).disabled = empty;
+  if (empty) {
+    $('zoom-level').textContent = '—';
+    if (!diagramWidth) { spreadColumns(view.pages[current].width); drawEdges(); }
+    return;
+  }
+  const fit = fitScale();
+  if (!fit) return;
+  scale = fit * zoomRatio;
+  $('content').style.setProperty('--content-scale', scale);
+  $('diagram-size').style.height = Math.round(diagram.offsetHeight * scale) + 'px';
+  const width = Math.max(view.pages[current].width, area.clientWidth / scale);
+  diagram.style.transform = 'scale(' + scale + ')';
+  $('diagram-size').style.width = Math.round(width * scale) + 'px';
+  $('fit').setAttribute('aria-pressed', String(zoomRatio === 1));
+  $('zoom-level').textContent = Math.round(zoomRatio * 100) + '%';
+  $('minus').disabled = zoomRatio <= Math.min(.25, 1 / fit) + .001;
+  $('plus').disabled = zoomRatio >= Math.max(2, 2 / fit) - .001;
+  if (width !== diagramWidth) {
+    spreadColumns(width);
+    drawEdges();
+  } else {
+    paintEvidenceSelection();
+  }
+  drawPhaseBridges();
+}
+
+function changeZoom(value) {
+  const area = $('diagram-scroll'), viewport = $('viewport');
+  const frame = viewport.getBoundingClientRect(), before = $('graph').getBoundingClientRect();
+  const centerX = area.clientWidth / 2;
+  const centerY = Math.min(viewport.clientHeight, Math.max(0, before.bottom - frame.top)) / 2;
+  const fractionX = before.width ? (frame.left + centerX - before.left) / before.width : 0;
+  let y = (frame.top + centerY - before.top) / scale;
+  let targetY = centerY;
+  // Start detailed reading at the selected card or the first action in the overview.
+  const selected = cards.get(expanded)?.button;
+  const anchor = zoomRatio === 1 && value > 1 && centerY
+    ? ($('cards').contains(selected) ? selected : $('cards').querySelector('.action')) : null;
+  if (anchor) {
+    const box = anchor.getBoundingClientRect();
+    y = (box.top + box.height / 2 - before.top) / scale;
+    targetY = viewport.clientHeight / 2;
+  }
+  const fit = fitScale();
+  if (!fit) return;
+  // Keep visible Phase ports at the top when stepping the zoom on a tall diagram.
+  // Reading size and an explicit selection still focus the card being read.
+  const keepTop = !selection && viewport.scrollTop === 0 && value !== 1 / fit;
+  zoomRatio = Math.max(Math.min(.25, 1 / fit), Math.min(Math.max(2, 2 / fit), value));
+  sizeDiagram();
+  if (zoomRatio === 1) {
+    area.scrollLeft = 0;
+    viewport.scrollTop = 0;
+  } else if (!area.hidden) {
+    const after = $('graph').getBoundingClientRect();
+    const box = anchor?.getBoundingClientRect();
+    const targetX = box ? box.left + box.width / 2 : after.left + fractionX * after.width;
+    area.scrollLeft += targetX - frame.left - centerX;
+    if (keepTop) viewport.scrollTop = 0;
+    else if (centerY) viewport.scrollTop += after.top + y * scale - frame.top - targetY;
+  }
+  drawPhaseBridges();
+  paintEvidenceSelection();
+}
+
+function phaseLabel(page) {
+  const index = graph.phases.findIndex(phase => phase.phase_id === page.phase);
+  return index >= 0 ? 'Phase ' + (index + 1) : 'Event background';
+}
+/*__FIELD_INSPECTOR__*/
+
+// A workbench already running during an upgrade can supply pre-slot page geometry.
+// Reserve the label band once, before measuring the diagram or drawing any edges.
+function prepareLegacyRelationLayout(page) {
+  if (page.relation_slots) return;
+  page.jumps = (page.jumps || []).flatMap(link => {
+    const r = objects.get(link.relation_id)?.record;
+    if (!r || !page.phase) return [];
+    const local = link.id === r.to_action_id ? r.from_action_id :
+      link.id === r.from_action_id ? r.to_action_id : null;
+    const destination = view.pages[link.page]?.phase;
+    if (!destination || destination === page.phase || objects.get(local)?.record.phase_id !== page.phase ||
+        objects.get(link.id)?.record.phase_id !== destination) return [];
+    return [{...link, action_id: local}];
+  });
+  const ids = [...page.jumps].sort((a, b) => a.page - b.page).map(link => link.relation_id);
+  const columns = Math.max(1, Math.floor(page.width / 185));
+  page.relation_slots = Object.fromEntries(ids.map((id, i) => {
+    const row = Math.floor(i / columns), count = Math.min(columns, ids.length - row * columns);
+    return [id, [(i % columns + .5) / count, (row + 1) * 32]];
+  }));
+  if (!ids.length) return;
+  const inset = 12 + 32 * Math.ceil(ids.length / columns);
+  for (const item of [...page.cards, ...page.sections]) item.box[1] += inset;
+  page.height += inset;
+}
+
+const LABEL_LANE_HEIGHT = 26;
+function actionLabelX(a, b) {
+  const ax = a[0] + a[2] / 2, bx = b[0] + b[2] / 2;
+  if (a[1] === b[1]) return (ax + bx) / 2;
+  return a[1] > b[1] ? ax : bx;
+}
+
+// Measure at the narrowest diagram width. As columns spread, these local
+// positions move with their Actions and the clearance between labels grows.
+function prepareActionLabelLanes(page) {
+  page.actionLabels = [];
+  const diagramCards = page.cards.filter(c => c.kind !== 'source' && c.kind !== 'evidence');
+  const boxes = new Map(diagramCards.map(c => [c.key, c.box]));
+  const rows = new Map();
+  for (const edge of page.edges.filter(e => e.kind === 'relation')) {
+    const a = boxes.get(edge.from_key), b = boxes.get(edge.to_key);
+    const row = Math.max(a[1], b[1]), x = actionLabelX(a, b);
+    const width = labelWidth(relationName(edge.record), true);
+    if (!rows.has(row)) rows.set(row, []);
+    rows.get(row).push({edge, width, left: x - width / 2});
+  }
+  if (!rows.size) return;
+  const actions = diagramCards.filter(c => c.kind === 'action');
+  const actors = new Set(diagramCards.filter(c => c.caption === 'Focal person' || c.caption === 'Actor'));
+  const actionMidline = () => (Math.min(...actions.map(c => c.box[1])) +
+    Math.max(...actions.map(c => c.box[1] + c.box[3]))) / 2;
+  const originalMidline = actionMidline();
+  // An inset above one row shifts every lower row together with its labels.
+  for (const [y, labels] of [...rows].sort((a, b) => b[0] - a[0])) {
+    const ends = [];
+    for (const entry of labels.sort((a, b) => a.left - b.left)) {
+      let lane = ends.findIndex(right => right + 6 <= entry.left);
+      if (lane < 0) lane = ends.length;
+      ends[lane] = entry.left + entry.width;
+      page.actionLabels.push({edge: entry.edge, width: entry.width, lane});
+    }
+    const above = Math.max(0,
+      ...diagramCards.filter(c => c.box[1] < y && !actors.has(c)).map(c =>
+        c.box[1] + c.box[3] + (c.chronology?.placement?.mark ? 24 : 0)),
+      ...page.sections.filter(s => s.box[1] < y).map(s => s.box[1] + 38));
+    const inset = above + ends.length * LABEL_LANE_HEIGHT + 6 - y;
+    if (inset <= 0) continue;
+    for (const c of page.cards) if (c.box[1] >= y && !actors.has(c)) c.box[1] += inset;
+    for (const s of page.sections) {
+      if (s.box[1] >= y) s.box[1] += inset;
+      else if (s.box[1] + s.box[3] > y) s.box[3] += inset;
+    }
+    page.height += inset;
+  }
+  const shift = actionMidline() - originalMidline;
+  for (const c of actors) c.box[1] += shift;
+}
+
+$('fit').onclick = () => changeZoom(1);
+$('minus').onclick = () => changeZoom((Math.ceil(zoomRatio * 10 - .000001) - 1) / 10);
+$('plus').onclick = () => changeZoom((Math.floor(zoomRatio * 10 + .000001) + 1) / 10);
+$('zoom').onclick = () => changeZoom(1 / fitScale());
+const wideOutline = matchMedia('(min-width: 800px) and (min-height: 600px)');
+$('outline').open = wideOutline.matches;
+wideOutline.addEventListener('change', e => { $('outline').open = e.matches || view.pages[current].jumps.length > 0; });
+new ResizeObserver(sizeDiagram).observe($('viewport'));
+$('diagram-scroll').addEventListener('scroll', () => {
+  if (selection) paintEvidenceSelection();
+  drawPhaseBridges();
+}, {passive: true});
+$('viewport').addEventListener('scroll', drawPhaseBridges, {passive: true});
+$('navigation').addEventListener('scroll', drawPhaseBridges, {passive: true});
+$('outline').addEventListener('toggle', drawPhaseBridges);
+$('previous').onclick = () => showPage(current - 1);
+$('next').onclick = () => showPage(current + 1);
+$('picker').onchange = e => showPage(Number(e.target.value));
+for (const [i, page] of view.pages.entries()) {
+  prepareLegacyRelationLayout(page);
+  prepareActionLabelLanes(page);
+  const option = el('option', phaseLabel(page) + (page.phase ? ' · ' + page.title : ''));
+  option.value = i;
+  $('picker').append(option);
+}
+showPage(Math.max(0, view.pages.findIndex(page => page.cards.some(card => card.kind === 'action'))));
+</script>
+</body>
+</html>

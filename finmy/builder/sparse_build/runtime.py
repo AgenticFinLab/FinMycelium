@@ -108,6 +108,7 @@ def code_identity():
         head, dirty = None, None
     sources = list(Path(__file__).parent.glob("*.py")) + [
         root / "finmy/builder/agent_build/structure.py", root / "finmy/builder/event_time.py",
+        root / "finmy/model_api.py", root / "finmy/model_config.py",
     ]
     hashes = {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
               for p in sources if p.is_file()}

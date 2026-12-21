@@ -1,0 +1,160 @@
+{
+  "archive": "EPG-search-E0004-E0005-E0008-E0010-E0026.zip",
+  "sha256": "69292a9077dd7278c58b5806bbd635de82d1b9e7eb6f010ff01490361be3de98",
+  "note": "Scope and sample text copied from supplied frozen inputs. No raw cache or live-provider results were supplied.",
+  "events": [
+    {
+      "event": {
+        "aliases": [
+          "Howard Marks",
+          "Howard S. Marks",
+          "Howard Stanley Marks",
+          "霍华德·马克斯"
+        ],
+        "event_id": "PERSON-0005-E0004",
+        "event_name": "Building TCW’s high-yield and convertible business",
+        "person_id": "PERSON-0005",
+        "person_name": "Howard Marks",
+        "scope": {
+          "exclude": "The launch and investment history of Special Credits belongs to PERSON-0005-E0005. The migration of mandates to a new employer belongs to PERSON-0005-E0009.",
+          "include": "Business development, staffing, client mandates, convertible product expansion and Marks’s responsibilities in the performing business.",
+          "period": "The TCW tenure from the 1985 move to the teams’ 1995 departure."
+        },
+        "storyline_id": "PERSON-0005-S0002",
+        "storyline_name": "Credit investing and distressed assets"
+      },
+      "input_entry": "person-epg/Howard Marks/Credit investing and distressed assets/Building TCW’s high-yield and convertible business/search/builder-input.json",
+      "input_sha256": "7fcc684a2f2456c306225afa08b3282594c0029ee2e22e330ead2f9f1de6ce59"
+    },
+    {
+      "event": {
+        "aliases": [
+          "Howard Marks",
+          "Howard S. Marks",
+          "Howard Stanley Marks",
+          "霍华德·马克斯"
+        ],
+        "event_id": "PERSON-0005-E0005",
+        "event_name": "Launching and developing TCW Special Credits",
+        "person_id": "PERSON-0005",
+        "person_name": "Howard Marks",
+        "scope": {
+          "exclude": "TCW’s performing high-yield and convertible mandates are PERSON-0005-E0004. New ownership of the management business and TCW’s retained fiduciary role belong to PERSON-0005-E0009.",
+          "include": "The Special Credits mandate, institutional backing, early fund activities and division of responsibilities, using Fund IIIb as a documented example.",
+          "period": "Team formation in 1987 through the management transition in April 1995. The known fund-management continuation is in PERSON-0005-E0009."
+        },
+        "storyline_id": "PERSON-0005-S0002",
+        "storyline_name": "Credit investing and distressed assets"
+      },
+      "input_entry": "person-epg/Howard Marks/Credit investing and distressed assets/Launching and developing TCW Special Credits/search/builder-input.json",
+      "input_sha256": "c904d1ece7f223b162aa6a623a14e211f6efc5cade761f528e280de6e6a82a31",
+      "samples": [
+        {
+          "content": "[source=eb259e63bb0210a512b36f0f version=ba254be8eb16d671a70b7aa1f05d329ca5c34dae2bc519eb6086490dfed3f82f status=partial]\nhttps://thedocs.worldbank.org/en/doc/088032725309299302-0560011995/original/WorldBankGroupArchivesfolder30484915.pdf\nPresident Wolfensohn - Briefing Book for President's Meetings and Events - Corporate Management - June Presidential Archives - Initial Vice Presidential Unit [VPU] Briefing for James D Wolfensohn [JDW] - June 30, 1995\nRetrieved at: 2026-12-09T08:15:21.213378+00:00\nFile Title Barcode No. President Wolfensohn - Briefing Book for President's Meetings and Events - Corporate Management June [JDW]\n\nPresidential - June 30,\n\nArchives \n1995 \n- Initial Vice Presidential Unit [VPU] Briefing for James D Wolfensohn 30484915 \n\nDocument Date Document Type May - August, 1995 Briefing notes, presentation, reports Correspondents / Participants EXC, IFC\n\nSubject I Title IFC Organization, Products, Portfolio, Privatization and IFC Experience, Portfolio Supervision Report",
+          "raw_data_id": "eb259e63bb0210a512b36f0f",
+          "sample_id": "eb259e63bb0210a512b36f0f-document"
+        }
+      ],
+      "planned_document": {
+        "archive_id": "30484412",
+        "page": 156
+      }
+    },
+    {
+      "event": {
+        "aliases": [
+          "Howard Marks",
+          "Howard S. Marks",
+          "Howard Stanley Marks",
+          "霍华德·马克斯"
+        ],
+        "event_id": "PERSON-0005-E0008",
+        "event_name": "Oaktree’s distressed-asset cooperation with China Cinda",
+        "person_id": "PERSON-0005",
+        "person_name": "Howard Marks",
+        "scope": {
+          "exclude": "New China entities, the Evergrande matter and Shanghai council work (PERSON-0005-E0030) are separate from this agreement.",
+          "include": "IPO investment, memorandum, joint vehicle and implementation cited by either partner.",
+          "period": "2013 to the November 2016 account. The endpoint is a documented window in a relationship whose later course remains open."
+        },
+        "storyline_id": "PERSON-0005-S0002",
+        "storyline_name": "Credit investing and distressed assets"
+      },
+      "input_entry": "person-epg/Howard Marks/Credit investing and distressed assets/Oaktree’s distressed-asset cooperation with China Cinda/search/builder-input.json",
+      "input_sha256": "a5e1b4ec9e29383f1543c7b603eca6c2eefefd1ceac2b767493422df03ab43d0"
+    },
+    {
+      "event": {
+        "aliases": [
+          "Howard Marks",
+          "Howard S. Marks",
+          "Howard Stanley Marks",
+          "霍华德·马克斯"
+        ],
+        "event_id": "PERSON-0005-E0010",
+        "event_name": "Oaktree’s private placement and New York Stock Exchange listing",
+        "person_id": "PERSON-0005",
+        "person_name": "Howard Marks",
+        "scope": {
+          "exclude": "Distressed-fund fundraising was a separate activity (PERSON-0005-E0007). Later removal of the ordinary units from public trading belongs to PERSON-0005-E0013.",
+          "include": "The private placement, public registration, offering mechanics, governance votes and specific evidence of Marks’s decision-making.",
+          "period": "May 2007 private placement to the April 2012 exchange listing, including preparations and changes to the ownership structure."
+        },
+        "storyline_id": "PERSON-0005-S0003",
+        "storyline_name": "Firm building and corporate governance"
+      },
+      "input_entry": "person-epg/Howard Marks/Firm building and corporate governance/Oaktree’s private placement and New York Stock Exchange listing/search/builder-input.json",
+      "input_sha256": "f28997f903dec4fe90db585ef67b85c0a8f1c8e0a85c839d37e6957a8ad8946c"
+    },
+    {
+      "event": {
+        "aliases": [
+          "Howard Marks",
+          "Howard S. Marks",
+          "Howard Stanley Marks",
+          "霍华德·马克斯"
+        ],
+        "event_id": "PERSON-0005-E0026",
+        "event_name": "Royal Drawing School endowment oversight and fee-related giving",
+        "person_id": "PERSON-0005",
+        "person_name": "Howard Marks",
+        "scope": {
+          "exclude": "Separate Marks’s personal commitment, the school’s investments and Oaktree’s contractual fees. The foundation is PERSON-0005-E0029.",
+          "include": "Investment oversight during the endowment campaign and afterward, the 2019 board-chair handover where relevant, terms and reporting of the fee-related commitment, and documented payments.",
+          "period": "By the year ended August 2014 through published committee service at the 2026 cutoff. The fee arrangement is documented in accounts for 2013–14 and 2019–20."
+        },
+        "storyline_id": "PERSON-0005-S0005",
+        "storyline_name": "Institutional service and philanthropy"
+      },
+      "input_entry": "person-epg/Howard Marks/Institutional service and philanthropy/Royal Drawing School endowment oversight and fee-related giving/search/builder-input.json",
+      "input_sha256": "d8dd026da87217d0d76eaea6485247b32ee4524483e0eeccd4186b40bb4a643e",
+      "samples": [
+        {
+          "content": "[source=90522e4832e3006827655909 version=2ee56ac62f26682b20cbd196fc8b3679e0d48ba64c10ad050ef44f76bc9ae386 status=partial]\nhttps://ukgovscan.com/grants/360giving/360G-monument-MON5707\nEndowment Fund — Royal Drawing School | UKGovscan\nRetrieved at: 2026-12-09T10:26:36.793718+00:00\nEnded Grant Awarded 28 Jan 2014 Published through 360Giving\n\n# Endowment Fund\n\nMonument Trust to Royal Drawing School\n\nAmount£4,000,000 As published by the funder.…\n28 Jan 2014…\nMonument Trust awarded £4,000,000 to Royal Drawing School on 28 January 2014, for Endowment Fund.\n\nThe funder’s description Towards the Endowment Fund of the Prince’s School.…\nMonument Trust…\nRoyal Drawing School · registered charity 1101538…\n15 January 2014 to 15 January 2014",
+          "raw_data_id": "90522e4832e3006827655909",
+          "sample_id": "90522e4832e3006827655909-document"
+        },
+        {
+          "content": "[source=0a2923dd168851bade8e3c5e version=2df4af435acda83c9dea8a76b8dab995cfa25a40b1053f8a49228756e6130185 status=partial]\nhttps://charityaccountsintel.com/charity/1101538\nTHE ROYAL DRAWING SCHOOL — accounts analysis · Charity Accounts Intel\nRetrieved at: 2026-12-09T10:26:38.505079+00:00\nThe accounts state that total net assets stood at £19,516,975, comprising a £15.3 million endowment fund and £1.3 million in unrestricted general funds. The charity reported a net expenditure for the year, noting that the additional spending was due to its 25th anniversary, re-branding, and digital investments. The trustees confirmed that the charity has adequate resources to continue in operational existence for the foreseeable future.…\n> “Trustees donated £25,000 in the year (2024: £25,000).” — page 36",
+          "raw_data_id": "0a2923dd168851bade8e3c5e",
+          "sample_id": "0a2923dd168851bade8e3c5e-document"
+        },
+        {
+          "content": "[source=b1846e87f3823690ad89b435 version=6d3de98087aca4f142dd4e3e247f7cfe7e5690338664cfd6f1d8659505deab5b status=partial]\nhttps://register-of-charities.charitycommission.gov.uk/en/charity-search/-/charity-details/4004958/full-print\nTHE ROYAL DRAWING SCHOOL - 1101538\nRetrieved at: 2026-12-09T10:26:39.429129+00:00\n No trustees receive any remuneration, payments or benefits from the charity. ",
+          "raw_data_id": "b1846e87f3823690ad89b435",
+          "sample_id": "b1846e87f3823690ad89b435-document"
+        },
+        {
+          "content": "[source=14cbd226daa5947eb93b74db version=890462e1579ce0f1da66680567912fa0b3f603c8605cf36e19331a7ec40ae899 status=partial]\nhttps://register-of-charities.charitycommission.gov.uk/en/charity-search?_uk_gov_ccew_onereg_charitydetails_web_portlet_CharityDetailsPortlet_objectiveId=A17031408&_uk_gov_ccew_onereg_charitydetails_web_portlet_CharityDetailsPortlet_priv_r_p_mvcRenderCommandName=%2Faccounts-and-annual-returns&_uk_gov_ccew_onereg_charitydetails_web_portlet_CharityDetailsPortlet_priv_r_p_organisationNumber=4004958&p_p_cacheability=cacheLevelPage&p_p_id=uk_gov_ccew_onereg_charitydetails_web_portlet_CharityDetailsPortlet&p_p_lifecycle=2&p_p_mode=view&p_p_resource_id=%2Faccounts-resource&p_p_state=maximized\n\nRetrieved at: 2026-12-09T10:31:23.805820+00:00\nThe Trustees, who are also the directors of the charitable company for the purposes of the Companies Act 2006, present their report with the financial statements of the charitable company for the year ended 31 August 2024. The Trustees have adopted the provisions of the Statement of Recommended Practice for Charities (SORP 2015) (Second Edition,…\nIn 2020, Trustees committed to a new five-year strategy and financial model to secure our long term financial security and sustainability, migrating us to a position which grows reserves and protects the Endowment Fund. Total investment returns allocated to income from the Endowment were reduced to 3% for the year.\n\nThe School has an Endowment Fund currently valued at £14.9 million which has grown from donations and investments since its inception in 2014 with an initial £7.5 million.…\nThe School has reserves of £19,065,624 at the year ended 31 August 2024 (2023: £17,741,275). This comprises restricted funds of £253,550 (2023: £253,866), endowment funds of £14,938,656(2023: £13,779,726), designated funds of £2,401,221 (2023: £2,436,888) and unrestricted general funds of £1,472,197 (2023: £1,270,795).\n\nTo mitigate financial risk for the charity, the Trustees' aim is to establish a level of unrestricted general reserves covering at least six months of operating expenditure. On this basis, the School has identified restricted and general funds of approximately £1,725,000.\n\nTrustees approved a new financial model in 2020 and subsequently we have been able to generate a level of surplus each year.…\nThe School has adopted a new strategy and financial model to ringfence the Endowment Fund and build additional unrestricted reserves. Funds from the School's successful endowment campaign are invested by the Trustees' Investment Committee, with the primary purpose of supporting the activities of the School by providing a good income for operational costs, whilst retaining the real term capital value of funds invested.\n\nFor the permanent endowment, received on 4 August 2014, the School has adopted The Charities (Total Return) Regulations 2013 as explained in Note 8 to the accounts. The Trustees have set the allocation of total returns at 3% of the gross capital Endowment Fund value for 2023-24.\n\nThe Endowment Fund is managed by an outsourced corporate CIO on a discretionary basis with continuing oversight from the Investment Committee, on which two members of the…\nBoard sit. The Investment Committee meets two times a year. The Investment Committee set absolute total return objectives.\n\nIt is expected that the Endowment Fund will attract further support in the coming years and increase in size. For the year, which was another difficult year for investments globally, the investment managers generated a net investment gain of £ 688,397 (6.3%) (2023 loss £865,250(7.9%)).…\nThe board of trustees meets at least four times each year, to set the overall strategic direction of the charity and to monitor the achievement of its objectives. A Finance & Audit Committee of key trustees and management personnel of the charity meet four times a year and are in charge of the School’s financial management, controls and operational issues. The management of the day to day operations of the charity is delegated to the Principal (who is not a Companies Act Director).\n\nAll trustees give of their time freely and no director received remuneration in the year. Details of directors' expenses and related party transactions are disclosed in note 15 to the: accounts. The employees included in the key management personnel are the Founding Artistic Director and Principal.…\nA committee of the trustees and key management personnel, the Finance & Audit Committee, undertakes detailed consideration of the School's key strategic and operational issues and advises the trustees in relation to their responsibilities for financial management, control and reporting, as well as in relation to the management of human resources. The members of the committee, which meets four times each year, are:",
+          "raw_data_id": "14cbd226daa5947eb93b74db",
+          "sample_id": "14cbd226daa5947eb93b74db-document"
+        },
+        {
+          "content": "[source=311e3d524b3875d1edb85de6 version=884e882ee5da4d6085db6c4db87c582d826c5b416e1eeb701f4196892c7d434a status=partial]\nhttps://www.oaktreecapital.com/about/leadership/bio/howard-marks\nHoward Marks\nRetrieved at: 2026-12-09T10:31:23.059397+00:00\nMr. Marks holds a B.S.Ec. degree cum laude from the Wharton School of the University of Pennsylvania with a major in finance and an M.B.A. in accounting and marketing from the Booth School of Business of the University of Chicago. He is a CFA® charterholder. Mr. Marks is a Trustee and Member of the Investment Committee at the Metropolitan Museum of Art, and a member of the Investment Committee of the Royal Drawing School in London. He is a member of the Shanghai International Financial Advisory Council. Howard is an Emeritus Trustee of the University of Pennsylvania, where from 2000 to 2010 he chaired the Investment Board.",
+          "raw_data_id": "311e3d524b3875d1edb85de6",
+          "sample_id": "311e3d524b3875d1edb85de6-document"
+        }
+      ]
+    }
+  ]
+}
