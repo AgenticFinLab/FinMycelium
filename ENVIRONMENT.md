@@ -2,6 +2,8 @@
 
 本手册供在自己电脑上参与 Person-EPG 构建的成员使用。负责人用 Codex 准备人物研究计划并确认范围。成员选择已确认的事件，完成检索、冻结材料、构建和送审。Codex 按版本给出审核建议，负责人逐事件决定收录或退修。
 
+**人物构建统一使用 FinMycelium 和 EPG-dataset 的 `main` 分支。** [首次安装](#首次启动) · [已有环境升级](#已有环境升级) · [启动工作台](#5-启动工作台) · [连接 GitHub](#连接-github)
+
 ## 选择环境
 
 | 任务 | 安装入口 |
@@ -25,10 +27,10 @@
 
 成员需要 FinMycelium 和 lmbase 的读取权限，以及 EPG-dataset 的送审分支写权限。若首次克隆时提示登录，运行 `gh auth login --hostname github.com --git-protocol https --web`，再用 `gh auth setup-git --hostname github.com` 配置 Git 凭据。工作台送审时会复用这个账号。[GitHub CLI 安装说明](https://cli.github.com/)
 
-从准备用来存放项目的父目录开始。已有检出可直接复用，确认三个仓库并列，FinMycelium 在 `person-epg-muhan`，EPG-dataset 在 `main`。已有 FinMycelium 检出可运行 `git fetch`、`git switch person-epg-muhan` 和 `git pull --ff-only` 更新。
+从准备存放项目的父目录开始，三个仓库并列存放。已有仓库可跳过对应的 `git clone` 命令。已有工作台的成员请先看[已有环境升级](#已有环境升级)。
 
 ```bash
-git clone --branch person-epg-muhan https://github.com/AgenticFinLab/FinMycelium.git
+git clone --branch main https://github.com/AgenticFinLab/FinMycelium.git
 git clone --branch main https://github.com/AgenticFinLab/EPG-dataset.git
 git clone https://github.com/AgenticFinLab/lmbase.git
 cd FinMycelium
@@ -100,7 +102,33 @@ python -m finmy.workbench --dataset-root ../EPG-dataset --port 8537
 
 在浏览器打开 `http://127.0.0.1:8537`，在「设置 → 接口与工作区」确认本机数据集路径，再到「数据集 → 人物事件」查看列表。工作台会记住数据集位置。开发演练时选择独立的开发数据集。上述 `PYTHONPATH` 只在本终端和子进程中生效，关闭终端即可退出。
 
-### 环境排查
+## 已有环境升级
+
+只查看新分工和收录结果时，在工作台点击「设置 → GitHub → 同步数据集 main」即可。这一步只更新本机 EPG-dataset。需要更新工作台代码时再执行以下步骤。
+
+**还有任务正在运行或需要从检查点续跑时，保留原代码、虚拟环境和任务目录。** 先用原版本完成或交接任务。需要并行使用新版时，在另一父目录按[首次安装](#首次启动)准备独立环境，核对工作台中的数据集路径。
+
+**检查本机状态。** 关闭工作台，在三个仓库的共同父目录运行以下命令。若有未提交的修改、本地独有的提交或正在处理的送审分支，先与主管核对。
+
+```bash
+git -C FinMycelium status -sb
+git -C EPG-dataset status -sb
+```
+
+**切换并更新主分支。** 以下命令适用于按本页克隆、远端名为 `origin` 的仓库。已在 `main` 的成员也可使用。遇到报错请保留本地工作，先核对分支与远端。
+
+```bash
+git -C FinMycelium fetch origin &&
+git -C FinMycelium switch main &&
+git -C FinMycelium pull --ff-only origin main &&
+git -C EPG-dataset fetch origin &&
+git -C EPG-dataset switch main &&
+git -C EPG-dataset pull --ff-only origin main
+```
+
+**更新依赖并重启。** 在同一终端运行 `cd FinMycelium` 和 `source .venv/bin/activate`。如果还没有项目专用的 `.venv`，先按第 2、3 步创建、激活环境并安装 PyTorch。接着按[第 4 步](#4-安装其余依赖并检查环境)更新依赖并自检，再按[第 5 步](#5-启动工作台)启动。原有本机 `.env` 可继续使用。
+
+## 环境排查
 
 | 现象 | 先检查什么 |
 | --- | --- |
