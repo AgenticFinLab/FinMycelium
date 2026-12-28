@@ -376,6 +376,15 @@ def _review_obligation(context, serialize, system_chars, cap):
     original=context.get('evidence_review')
     while True:
         ids=offered_review_ids(context)
+        if not ids:
+            # No verdict is due. Keep optional recall cues without the adjudication protocol.
+            if not (view['pending_total'] or view['neighbors'] or view['related_knowledge']):
+                context.pop('semantic_gain_review')
+                if original is not None:
+                    context['evidence_review'] = original
+                return context
+            view.pop('allowed_verdicts', None)
+            view['instruction'] = 'Neighbors are comparison cues, not new evidence. No semantic_reviews due.'
         if original is not None and ids:
             review=deepcopy(original)
             review['required_semantic_review_ids']=list(ids)

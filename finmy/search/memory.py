@@ -472,6 +472,9 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
     # active sources. Otherwise keep the indexed source navigable by ID.
     active_source_ids = set(active_ids[:SOURCE_DETAILS])
     active_fact_ids = {fact_memory_id(c['question']) for c in active_facts}
+    observation = getattr(state, '_memory_before', None)
+    if observation is not None:
+        observation['requested'] = sorted(active_fact_ids | (set() if compact_finish else active_source_ids))
     by_fact_id = {fact_memory_id(c['question']):c for c in checks}
     # First add cheap navigation links for as many entries as possible.
     for key, lookup, convert, identity in (
@@ -490,6 +493,8 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
             view['sources'][i] = candidate
             if size() > cap - 256:
                 view['sources'][i] = row
+            elif observation is not None:
+                observation['expanded'].add(row['source_id'])
     for i, row in enumerate(view['fact_checks']):
         if row['memory_id'] in active_fact_ids:
             c = by_fact_id[row['memory_id']]
@@ -499,6 +504,8 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
             view['fact_checks'][i] = candidate
             if size() > cap - 256:
                 view['fact_checks'][i] = row
+            elif observation is not None:
+                observation['expanded'].add(row['memory_id'])
     # A supported question alone may not tell the model what was learned. Use
     # spare capacity for verbatim short answers (or explicitly labeled previews),
     # but never trade away an entire index entry to carry a long answer.

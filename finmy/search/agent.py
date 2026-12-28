@@ -1,10 +1,11 @@
 """One search-side decision model; tools and budgets remain deterministic."""
 import json
 from copy import deepcopy
+from dataclasses import asdict
 import os
 import time
 from .errors import SearchConfigurationError, EmbeddingUnavailable, api_configuration_error
-from .state import LimitReached, write_json
+from .state import LimitReached, digest, search_fingerprint, write_json
 from .tools import search_constraints
 from .sources import SourceStore, canonical_url
 from .metadata import publication_metadata
@@ -20,7 +21,7 @@ from .progress import NO_PROGRESS_LIMIT, provider_observations, record_progress
 from .working_context import context_sizes, compact_context
 from .memory import project_memory, recall_memory
 from . import research_direction as directions
-from . import classification, decision_policy, research_gain, finalization, reflexion
+from . import classification, decision_policy, research_gain, finalization, reflexion, memory_trace
 from .adaptive_reading import short_completion_candidates
 from .model_transport import call_model, stream_action, streaming_timeout, ModelIdleTimeout
 
@@ -31,10 +32,8 @@ unknown/negative evidence and association/causation. Snippets are leads only.
 Deliver reasons/narrative in English; query/read in source language. Lexical reads do not
 translate. For important gaps with weak English results and Chinese leads, try Chinese or
 aliases. provider_queries maps selected providers to SAME-question variants; others get query.
-When baidu is selected, include provider_queries.baidu in the SAME search action:
-at most 72 units (each CJK character counts 2, others 1). Preserve entity names,
-dates, negation and essential conditions; remove filler or use established aliases.
-Do not rely on the full query fitting Baidu or spend a separate model call rewriting it.
+Use tool_constraints.search_template for the selected providers. Preserve names,
+dates, negation and essential conditions in every variant; adapt within the same action.
 cached_evidence and read_evidence contain located originals under one shared allowance.
 read_source can expand their locations; never infer unseen text.
 Missing Baidu/Bocha bodies are fetched from their URLs and cached during search.
@@ -42,10 +41,6 @@ Search-returned original content may be partial; snippets and summaries remain l
 Cached partial bodies are offered only after their one original-fetch attempt when
 acquisition is available. Failed expansion keeps the partial original; do not invent its tail.
 On acquisition failure use search_leads to trace originals.
-source_recovery.next_steps uses the same search/read_source actions and budgets.
-Keep the step's gap (and question when supplied); form a focused query from query_hint.
-Other step fields are navigation metadata, not action arguments. Inspect usable returned
-originals before finishing; recovery attempts do not establish factual support.
 Use provider_observations; no Chinese-only channel or required bilingual duplication.
 Apply equal evidence standards, trace originals, preserve quotes and label translations.
 Inspect results before exhausting searches; leave room for gaps/inaccessible originals.
@@ -65,11 +60,9 @@ other-party acts under their own actors. A collective "we" alone cannot prove pe
 
 Return ONE JSON action, then wait; no prose/XML/DSML or invented results.
 Follow evidence_review.response_schema. Handle required_passage_ids NOW, with the next
-action; do not wait for an error. Replace example IDs below with actual shown IDs:
-{"action":"search","question":"optional research question","query":"short keywords","provider_queries":{},"gap":"Importance and why saved material cannot answer it","fact_checks":[],"passage_exclusions":{"p-shown":"Newsletter boilerplate; no event evidence."}}
+action, including search and finish. Replace example IDs below with actual shown IDs:
 {"action":"read_source","question":"optional research question","source":"runtime ID or public URL","query":"passage keywords","fact_checks":[],"passage_exclusions":{"p-shown":"Repeated wording already retained, with no added condition."}}
 {"action":"read_source","source":"runtime ID","location":{"block":0,"offset":0}}
-{"action":"finish","source_ids":["inspected ID"],"source_exclusions":{},"gaps":[],"reason":"supported|low_gain|insufficient","fact_checks":[],"passage_exclusions":{}}
 Follow tool_constraints. Keep queries short. For reads, never mix query with location, even
 at offset zero. Copy read_location, not evidence block/start/end. After version changes use
 the new next_location or query. Put rationale in gap. Keep existing question wording when
@@ -116,9 +109,9 @@ conditions they imposed are different questions; one answer does not close the o
 A new question needs a task requirement, relevant evidence or a concrete lead.
 Narrow supported checks to what is established; keep unresolved parts separate.
 
-Each changed check has this shape:
-{"question":"one verifiable fact", "status":"supported|planned|missing|conflicting",
- "source_ids":["inspected ID"], "detail":"What this exact original establishes",
+Use one status per check: supported, planned, missing or conflicting.
+{"question":"one verifiable fact", "status":"supported",
+ "source_ids":["runtime ID"], "detail":"What this exact original establishes",
  "evidence":[{"source_id":"runtime ID","block":3,"start":0,"end":200}]}.
 Put fact_ids, claim_id, evidence_role and independence_key INSIDE each evidence item,
 not beside question/status. Fully selected passages need no passage_exclusions entry.
@@ -171,17 +164,17 @@ span. Exclude background with no task connection. A verified independent
 corroboration may add independence_key naming its original evidence origin; reposts share
 one origin. Do not infer independence merely from different URLs. These selection judgments
 do not replace quotations. Cover the requested facts before adding repeated descriptions.
-Person-event finish includes person_evidence:
-{"status":"supported|limited|unattempted","detail":"Personal evidence, attempts and unknowns",
-"questions":["exact wording of the personal fact checks supporting this assessment"]}.
-Its final detail is derived from those delivered checks; include conditions and remaining
-personal questions in this list. Use an empty list when personal research is unattempted.
-Assess separately from chronology. Personal detail and factual gaps are derived from the
-same delivered checks; finish.gaps is for acquisition/budget or other operational limits.
+Finish with reason supported, low_gain or insufficient. Example for person_event:
+{"action":"finish","reason":"low_gain","source_ids":["inspected ID"],"gaps":[],"person_evidence":{"status":"limited","detail":"What remains unknown","questions":["exact personal fact check wording"]},"passage_exclusions":{}}
+Every person_event finish, including finalize, requires person_evidence. Omit it for
+other tasks. Link exact personal fact_checks questions, including unresolved ones.
+Use supported only with nonempty links and original support, limited for partial or
+missing support, and unattempted with questions: [] if not investigated. The program
+derives the assessment from delivered checks. Use gaps for operational limits only.
 Compare the original task with the actual evidence throughout research and before finish.
 Consider important unexplored personal actions, conditions, responses and outcomes; all
 registered checks being supported does not establish complete task coverage. Explore useful
-leads directly, and record unresolved task requirements in fact_checks or gaps. No separate
+leads directly, and record unresolved factual requirements in fact_checks. No separate
 scope_review response is required. Finish checks shown passages and actual citation delivery.
 In finalize, save useful shown originals and finish within the imposed limit. Any undecided
 passage becomes a located gap; the program never silently treats it as irrelevant.
@@ -465,8 +458,9 @@ def context_for(state, *, finalize=False):
             'use an explicit original location for indirect personal statements or unfamiliar aliases.')
     if recovery_steps and not finalizing:
         context['source_recovery'] = dict(next_steps=recovery_steps,
-            instruction='Complete these bounded acquisition/reading attempts through ordinary actions. '
-                        'No independent search loop; retain unresolved factual gaps.')
+            instruction='Use ordinary search/read_source within existing budgets. Keep gap and any question; '
+                        'form a focused query from query_hint. Other fields are navigation, not arguments. '
+                        'Inspect usable originals before finish; attempts alone do not support facts.')
     if state.data.get('fact_checks'):
         # Saved citations remain in state; do not repeat their coordinates beside
         # the existing source marks on every decision call.
@@ -482,7 +476,7 @@ def context_for(state, *, finalize=False):
             document_clues=targets(state), instruction=(
                 'Prioritize the central event and the named person’s action or statement. Assess each required '
                 'question separately with located, selected original text. A passage may support both when its '
-                'wording establishes both. Record specific unresolved secondary questions as gaps. '
+                'wording establishes both. Keep unresolved secondary questions in fact_checks. '
                 'Verify archive number, reporting year and target page; similar titles do not prove document identity. '
                 'Document clues only guide navigation. Distinguish speakers, contributors and decision-makers. '
                 'Membership alone cannot establish personal decisions or payments. Flag disputed attribution. '
@@ -500,7 +494,7 @@ def context_for(state, *, finalize=False):
             if notes:
                 context['strategy_notes'] = notes
         if finalizing:
-            context['finalization_guidance'] = finalization.FINISH_GUIDANCE
+            context['finalization_guidance'] = finalization.finish_guidance(task)
     elif state.config.research_direction.get('enabled', False):
         context['research_directions'] = (decision_policy.view(state) if decision_policy.v2(state)
                                           else directions.view(state))
@@ -511,6 +505,10 @@ def context_for(state, *, finalize=False):
             'acquisition remains partial. Read is not selection: judge all shown originals.')
     # The persistent ledger remains complete; only its model-facing projection
     # is paged. Reserve the existing excerpt allowance before loading details.
+    if getattr(state, '_rank_trace', None) is not None:
+        # A rebuilt view supersedes the draft, including its retrieval results.
+        state._rank_trace = []
+        state._memory_before = memory_trace.snapshot(context)
     memory_args = dict(system_chars=len(SYSTEM_PROMPT),
         max_chars=state.config.max_model_context_chars,
         reserve_chars=max(3200, state.config.max_read_chars) + 2048)
@@ -879,6 +877,25 @@ def _execute_action(state, tools, action):
     return dict(sample_count=len(payload['samples']),gaps=action['gaps'],handoff=str(state.run_dir/'builder_input.json'))
 
 
+def action_fingerprint(action, feedback):
+    """Identify the executed operation independently of explanations and cache hits."""
+    kind = action['action']
+    if kind == 'search':
+        queries = {r['provider']: ' '.join(r['query'].split()) for r in feedback.get('providers', [])
+                   if 'provider' in r and isinstance(r.get('query'), str)}
+        args = queries or [action.get('query'), action.get('provider_queries')]
+    elif kind == 'read_source':
+        loc = action.get('location') or {}
+        args = [feedback.get('source_id', action.get('source')), feedback.get('version'),
+                loc.get('block', action.get('block', 0)), loc.get('offset', action.get('offset', 0)),
+                action.get('query') or None, action.get('reading_mode', 'auto')]
+    elif kind == 'recall':
+        args = [action.get(k) for k in ('type', 'ids', 'query', 'cursor')]
+    else:
+        args = action
+    return digest([kind, args])
+
+
 def run_agent(state, tools, model=None, *, max_steps=None):
     try:
         return _run_agent(state, tools, model, max_steps=max_steps)
@@ -891,6 +908,9 @@ def run_agent(state, tools, model=None, *, max_steps=None):
         state.save()
         _save_checkpoint(state)
         return state.data
+    finally:
+        state._trace_decision = None
+        state._rank_trace = state._memory_before = None
 
 
 def _run_agent(state, tools, model=None, *, max_steps=None):
@@ -925,7 +945,10 @@ def _run_agent(state, tools, model=None, *, max_steps=None):
     state.data.pop('stop_reason', None)
     state.data.pop('completed_at', None)
     state.data['status']='running'
+    state.trace(dict(action='trace_profile', schema=1, code_sha256=search_fingerprint(),
+                     prompt_sha256=digest(SYSTEM_PROMPT.encode()), config_sha256=digest(asdict(state.config))))
     while max_steps is None or steps<max_steps:
+        state._trace_decision = None
         if (state.root / 'pause_requested').exists():
             state.data.update(status='paused',stop_reason='user_pause')
             break
@@ -935,14 +958,18 @@ def _run_agent(state, tools, model=None, *, max_steps=None):
             break
         from .semantic_memory import enrich_context, offered_review_ids, offered_duplicate_targets
         if pending:
+            state._trace_decision = pending.get('decision_call', state.data['usage']['model'])
             context = pending['context']
         else:
+            # Include preparation and embedding retries without charging a model call.
+            state._trace_decision = state.data['usage']['model'] + 1
             # Once per run, after replaying any paid action, before projection.
             if synchronize and research_gain.enabled(state):
                 for sid, entry in state.data['sources'].items():
                     if entry.get('ocr_versions'):
                         synchronize(sid)
                 synchronize = None
+            state._rank_trace = []
             context=prepare_context(state,tools)
             # Retrieve comparison candidates over the actual forthcoming excerpts,
             # after all existing presentation and review-budget decisions.
@@ -973,7 +1000,8 @@ def _run_agent(state, tools, model=None, *, max_steps=None):
             else:
                 started=time.monotonic()
                 state.trace(dict(action='context_size', model_call=state.data['usage']['model'],
-                                 **context_sizes(context, model_context)))
+                                 **context_sizes(context, model_context, state=state)))
+                state._rank_trace = state._memory_before = None
                 raw=call_model(state, model, context)
                 # A failed request or discarded oversized context never establishes a read.
                 presented_chars = accept_presentation(state,context)
@@ -1007,7 +1035,7 @@ def _run_agent(state, tools, model=None, *, max_steps=None):
                              'directions remain open.' if context['finalization_reason']=='research_path_stall' else
                              'Research stopped after repeated operations added no new originals, candidates or '
                              'validated priority marks; remaining leads are not certified complete.')])
-                pending = dict(action=deepcopy(action), reflection=reflection,
+                pending = dict(action=deepcopy(action), reflection=reflection, decision_call=state._trace_decision,
                     presented_chars=presented_chars,
                     classification_offer=[classification.coordinates(r) for r in classification.batch(context)],
                     finish_reason=getattr(model, 'last_finish_reason', None),
@@ -1022,11 +1050,17 @@ def _run_agent(state, tools, model=None, *, max_steps=None):
             sources_before = len(state.data['sources'])
             marks_before = len(state.data.get('priority_passages', []))
             pending_before = sum(r['end']-r['start'] for r in pending_passages(state))
+            state._rank_trace = [] if isinstance(action, dict) and action.get('action') == 'recall' else None
             feedback=execute_action(state,tools,action,
                                     classification_offer=pending.get('classification_offer', ()),
                                     semantic_review_ids=offered_review_ids(context),
                                     semantic_review_targets=offered_duplicate_targets(context))
             action=feedback.pop('executed_action',action)
+            if feedback.get('kind') == 'memory_recall':
+                state.trace(dict(action='memory_recall', kind=feedback['type'], rankings=state._rank_trace,
+                                 returned=[r['memory_id'] for r in feedback['records']],
+                                 total=feedback['total'], has_more=bool(feedback['next_cursor'])))
+            state._rank_trace = None
             progress_feedback = dict(feedback,progress=dict(feedback.get('progress',{}),
                 new_chars=feedback.get('progress',{}).get('new_chars',0)+presented_chars))
             deferred = feedback.get('operation_deferred',False)
@@ -1041,6 +1075,7 @@ def _run_agent(state, tools, model=None, *, max_steps=None):
                 state.data.setdefault('actions',[]).append(action)
             state.data['feedback']=feedback
             state.trace(dict(action='action_deferred' if deferred else 'action_completed',model_call=state.data['usage']['model'],
+                             action_sha256=None if deferred else action_fingerprint(action, feedback),
                              operation=action['action'],sample_count=feedback.get('sample_count')))
         except EmbeddingUnavailable:
             diagnostic = state.data.get('semantic_memory_status')

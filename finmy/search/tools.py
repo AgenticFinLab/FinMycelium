@@ -23,16 +23,22 @@ def query_units(query):
 
 def search_constraints(config):
     """Expose the same limits used by payload validation to the decision model."""
+    template = dict(action='search', question='optional research question', query='short keywords',
+                    gap='Important gap and why saved material cannot answer it', passage_exclusions={})
+    limits = {}
+    if 'baidu' in config.providers:
+        template['provider_queries'] = {'baidu': 'short same-question variant'}
+        limits = dict(provider_query_max_units={'baidu': BAIDU_QUERY_UNITS},
+                      query_unit_rule='U+4E00..U+9FFF counts 2; each other character counts 1',
+                      provider_queries='Include provider_queries.baidu within its limit or Baidu may be skipped.')
     return dict(providers=config.providers, requests_per_new_query=len(config.providers),
                 follow_up_requires_gap=True,
                 source_reading=dict(query_or_location=True, max_chars=config.max_read_chars,
                                     query_uses_saved_body=True, consumes_search_requests=False,
                                     partial_body_original_fetch_once=True),
                 max_results_per_provider=config.max_results,
-                query_max_units=None, provider_query_max_units={'baidu': BAIDU_QUERY_UNITS},
-                query_unit_rule='U+4E00..U+9FFF counts 2; each other character counts 1',
-                provider_queries='For selected baidu, include a <=72-unit same-question variant in this action; optional for other providers',
-                strategy='All selected providers search the same question; optional provider_queries adapts its expression, not its scope.')
+                query_max_units=None, search_template=template, **limits,
+                strategy='Search the same question across providers. Variants for other providers are optional.')
 
 
 def request_payload(provider, query, config):

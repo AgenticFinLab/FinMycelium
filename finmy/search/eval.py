@@ -17,7 +17,7 @@ from .eval_judge import JUDGE_VERSION, KIMI_MODEL, JudgeSession
 from .eval_metrics import evaluate_metrics, merge_ranges, material_metrics
 from .pipeline import _run_search
 from .sources import SourceStore, canonical_url
-from .state import DEFAULT_CONFIG_PATH, SearchConfig, SearchState, digest, now, write_json
+from .state import DEFAULT_CONFIG_PATH, SearchConfig, SearchState, digest, now, search_fingerprint, write_json
 from .tools import ENDPOINTS, normalize
 
 
@@ -44,12 +44,6 @@ def read_jsonl(path):
 
 def default_config():
     return SearchConfig.from_profile(DEFAULT_CONFIG_PATH, allow_network=True)
-
-
-def search_fingerprint():
-    directory = Path(__file__).resolve().parent
-    return digest({p.relative_to(directory).as_posix():digest(p.read_bytes())
-                   for p in directory.rglob('*.py') if not p.name.startswith('eval')})
 
 
 def _selected_ranges(state, selection, payload):

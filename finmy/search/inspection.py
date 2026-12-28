@@ -25,6 +25,7 @@ def context_passages(context):
 def review_context(state, context, serialize, system_chars):
     """Expose the exact forthcoming review obligation without committing a read."""
     from .topic import POLICY
+    from .finalization import add_finish_contract
     if state.data.get('retrieval_plan', {}).get('policy') != POLICY or 'allowed_actions' not in context:
         return context
     while True:
@@ -40,6 +41,7 @@ def review_context(state, context, serialize, system_chars):
                 'fact_checks': {'type': 'array'}, 'priority_passages': {'type': 'array'},
                 'passage_exclusions': {'type': 'object', 'additionalProperties': {
                     'type': 'string', 'minLength': 1, 'maxLength': 300}}}))
+        add_finish_contract(state, context['evidence_review']['response_schema'])
         if (context.get('phase') == 'research' and
                 context.get('context_reset', {}).get('mode') == 'reflexion'):
             context['evidence_review']['response_schema']['properties']['strategy_reflection'] = {

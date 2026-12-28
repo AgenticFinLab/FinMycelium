@@ -118,6 +118,31 @@ def emergency_handoff(state, reason):
     return state.data
 
 
-FINISH_GUIDANCE = ('Finish with only reason, gaps (important remaining limitations), and necessary new evidence review. '
-    'Omit source_ids to inherit all previously kept source IDs; explicit source choices remain supported. '
-    'Existing fact checks and marks are retained; do not repeat them. No new research action in finalization.')
+def finish_guidance(task):
+    fields = 'action=finish, reason and gaps (operational limits only)'
+    if task.get('catalog', {}).get('kind') == 'person_event':
+        fields += ', plus person_evidence with status, detail and exact personal fact_checks questions'
+    return (f'Return {fields}. Complete required evidence reviews and update unresolved facts in fact_checks. '
+            'Omit source_ids to inherit previously kept sources. Send only changed checks and marks.')
+
+
+def add_finish_contract(state, schema):
+    """Constrain model proposals without invalidating legacy actions on resume."""
+    if not enabled(state) or state.data['task'].get('catalog', {}).get('kind') != 'person_event':
+        return
+    person = {
+        'type': 'object', 'required': ['status', 'detail', 'questions'], 'additionalProperties': False,
+        'properties': {
+            'status': {'enum': ['supported', 'limited', 'unattempted']},
+            'detail': {'type': 'string', 'minLength': 1},
+            'questions': {'type': 'array', 'items': {'type': 'string', 'minLength': 1}},
+        },
+        'if': {'properties': {'status': {'const': 'supported'}}},
+        'then': {'properties': {'questions': {'minItems': 1}}},
+    }
+    schema['if'] = {'properties': {'action': {'const': 'finish'}}}
+    schema['then'] = {'required': ['reason', 'gaps', 'person_evidence'], 'properties': {
+        'reason': {'enum': ['supported', 'low_gain', 'insufficient']},
+        'gaps': {'type': 'array', 'items': {'type': 'string'}},
+        'person_evidence': person,
+    }}

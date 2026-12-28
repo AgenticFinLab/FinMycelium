@@ -3,9 +3,13 @@ from copy import deepcopy
 import json
 
 
-def context_sizes(context, serialize):
-    sizes = dict(total_chars=len(serialize(context)), components={
+def context_sizes(context, serialize, *, state=None):
+    serialized = serialize(context)
+    sizes = dict(total_chars=len(serialized), components={
         k: len(json.dumps(v, ensure_ascii=False)) for k, v in context.items()})
+    if state is not None:
+        from .memory_trace import report
+        sizes['memory_trace'] = report(state, context, serialized)
     if 'context_compaction' in context:
         sizes['compaction'] = {k: v for k, v in context['context_compaction'].items() if k != 'note'}
     if 'memory_view' in context:

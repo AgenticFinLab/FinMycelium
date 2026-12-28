@@ -149,26 +149,41 @@ def reconcile(state, pending=()):
     credited = [tuple(x) for row in ledger(state).values() for a in row['attempts'] for x in a.get('credited', [])]
     outstanding = [(a['call'], rid, row, a) for rid,row in ledger(state).items()
                    for a in row['attempts'] if a.get('outcome') is None]
+    # Trace the accepted claim, even when the credited intersection is smaller.
+    gain_by_mark = {}
+    if outstanding and marks and research_gain.enabled(state):
+        from .semantic_memory import gain_records
+        try:
+            for gid, claim in gain_records(state).items():
+                gain_by_mark.setdefault(loc(claim), gid)
+        except (KeyError, TypeError, ValueError):
+            pass  # A legacy history without call numbers can still be reconciled.
     for _, rid, row, attempt in sorted(outstanding, key=lambda x:x[0]):
         ranges = [tuple(r) for r in attempt.get('ranges', [])]
         before = [tuple(r) for r in attempt.get('marks_before', [])]
         # Credit the new intersection, not an unrelated extension elsewhere in
         # a long mark. This also handles sentence-aligned marks and split ranges.
         fresh = []
+        gain_ids = []
         for m in marks:
             for r in ranges:
                 if intersects(m,r):
                     part = (*m[:3],max(m[3],r[3]),min(m[4],r[4]))
                     if _new_part(part,before+credited+fresh):
                         fresh.append(part)
+                        if m in gain_by_mark:
+                            gain_ids.append(gain_by_mark[m])
         if fresh:
             attempt['credited'] = [list(m) for m in fresh]
             credited.extend(fresh)
             _credit(row, attempt, True)
-            state.trace(dict(action='direction_review',direction_id=rid,origin_call=attempt['call'],outcome='gain'))
         elif not any(intersects(r,p) for r in ranges for p in waiting):
             _credit(row, attempt, False)
-            state.trace(dict(action='direction_review',direction_id=rid,origin_call=attempt['call'],outcome='no_gain'))
+        else:
+            continue
+        state.trace(dict(action='direction_review', direction_id=rid, origin_call=attempt['call'],
+                         resolved_call=state.data['usage']['model'], outcome=attempt['outcome'],
+                         gain_ids=list(dict.fromkeys(gain_ids))))
     if research_gain.enabled(state):
         for row in ledger(state).values():
             count = 0
@@ -262,7 +277,9 @@ def record_attempt(state, action, rid, row, result, *, marks_before, sources_bef
     if row['status'] == 'open':
         row['status'] = 'active'
     state.data['active_research_direction'] = rid
+    from .memory import fact_memory_id
     state.trace(dict(action='direction_attempt', direction_id=rid, operation=op, outcome=a['outcome'],
+                     origin_call=a['call'], question_id=fact_memory_id(action['question']) if action.get('question') else None,
                      consecutive_no_gain=row['consecutive_no_gain']))
 
 

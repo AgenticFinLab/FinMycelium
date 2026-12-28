@@ -38,6 +38,37 @@ def test_first_presentation_declares_decisions_and_advances_in_one_call(tmp_path
     assert tools.sources.document(sid) == doc
 
 
+@pytest.mark.parametrize('finalize', [False, True])
+def test_person_finish_contract_keeps_personal_links_in_both_phases(tmp_path, finalize):
+    state, tools = setup(tmp_path, research_direction=dict(
+        enabled=True, version='v2', substantive_gain=True, question_driven=True))
+    text = 'The speaker approved the proposal.'
+    sid, _ = saved(tools, 'notice', text, read=True)
+    ctx = context_for(state, finalize=finalize)
+    schema = ctx['evidence_review']['response_schema']
+    if finalize:
+        assert 'person_evidence' in ctx['finalization_guidance']
+    else:
+        jsonschema.validate(ctx['tool_constraints']['search_template'], schema)
+    action = dict(action='finish', reason='supported', gaps=[], passage_exclusions={})
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(action, schema)
+    jsonschema.validate(dict(action, reason='low_gain', person_evidence=dict(
+        status='unattempted', detail='Personal evidence not investigated.', questions=[])), schema)
+    person = dict(status='supported', detail=text, questions=[])
+    action['person_evidence'] = person
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(action, schema)
+    question = 'What did the speaker approve?'
+    person['questions'] = [question]
+    action['fact_checks'] = [dict(question=question, status='supported', detail=text,
+        source_ids=[sid], evidence=[dict(source_id=sid, block=0, start=0, end=len(text))])]
+    jsonschema.validate(action, schema)
+    execute_action(state, tools, action)
+    assert state.data['person_evidence'] == person
+    assert state.data['fact_checks'][0]['citation_status'] == 'delivered'
+
+
 def test_all_sources_keep_metadata_and_marks_without_question_filtering(tmp_path):
     state, tools = setup(tmp_path)
     for i in range(12):
