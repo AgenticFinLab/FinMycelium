@@ -73,9 +73,16 @@ def report(state, context, serialized):
                   omitted={k:[mid for mid in before[k] if mid not in ids] for k, ids in visible.items()},
                   detail_denied=[mid for mid in before['requested'] if mid not in before['expanded']],
                   work=_work(context))
-    if review:
+    if review or 'review_unavailable' in before:
+        from .research_gain import pending_reviews
         result['review'] = {k:[r['gain_id'] for r in review.get(k, [])] for k in ('neighbors','related_knowledge')}
         result['review']['pending'] = [r['id'] for r in review.get('pending', [])]
+        offered = set(result['review']['pending'])
+        unavailable = before.get('review_unavailable', set())
+        deferred = {r['id']: 'original_unavailable' if r['id'] in unavailable else 'context_limit'
+                    for r in pending_reviews(state) if r['id'] not in offered}
+        if deferred:
+            result['review']['deferred'] = deferred
     if context.get('context_reset'):
         result['reset'] = dict(mode=context['context_reset']['mode'], before=before['work'])
     return result

@@ -261,7 +261,29 @@ def test_missing_model_usage_stays_unknown_and_traces_are_not_copied(workspace):
     summary = read(search_record(root, tid) / 'summary.json')
     assert summary['token_usage']['total_tokens'] is None
     assert summary['token_usage']['reported_total_tokens'] == 12
+    assert 'token_ledger' not in summary
     assert 'PRIVATE_MODEL_RESPONSE' not in json.dumps(summary)
+
+
+def test_search_ledger_exports_reported_attempts_once(workspace):
+    _, root, store = workspace
+    c, tid, _ = search(store, root, mode='agent')
+    state = SearchState(c.root, tid)
+    state.data['usage']['model'] = 3  # Last attempt charged before its trace was written.
+    sections = {'system': 4, 'task': 6}
+    usage = {'prompt_tokens': 10, 'completion_tokens': 2, 'total_tokens': 12}
+    state.trace(dict(action='model_attempt', decision_call=1, model_call=1, status='idle_timeout',
+                     attempt_usage=None, token_ledger=dict(method='utf8_bytes', input_tokens=None,
+                                                           estimated_by_section=None)))
+    state.trace(dict(action='model_attempt', decision_call=1, model_call=2, status='success',
+                     attempt_usage=usage, token_ledger=dict(method='utf8_bytes', input_tokens=10,
+                                                            estimated_by_section=sections)))
+    state.trace(dict(action='model_response', decision_call=1, model_call=2, usage=usage))
+    state.save()
+    records.sync_search(c.root, tid)
+    ledger = read(search_record(root, tid) / 'summary.json')['token_ledger']
+    assert (ledger['attempted_calls'], ledger['reported_calls'], ledger['reported_input_tokens']) == (3, 1, 10)
+    assert ledger['estimated_by_section'] == sections
 
 
 def test_committed_edits_and_reviews_export_without_bodies(workspace, monkeypatch):

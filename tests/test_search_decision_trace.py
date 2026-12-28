@@ -28,6 +28,7 @@ def test_retry_pause_resume_and_cache_share_the_right_decision(tmp_path, monkeyp
     agent.run_agent(state, tools, model, max_steps=2)
     assert len(contexts) == 3 and len(requests) == 1
     assert all('decision_call' not in c and 'action_sha256' not in c for c in contexts)
+    assert all('token_ledger' not in c and 'token_profile' not in c for c in contexts)
     state.trace(dict(action='outside'))
     rows = [json.loads(line) for line in (state.run_dir/'trace.jsonl').read_text(encoding='utf-8').splitlines()]
     assert 'decision_call' not in rows[-1]
@@ -37,6 +38,12 @@ def test_retry_pause_resume_and_cache_share_the_right_decision(tmp_path, monkeyp
     assert profile['code_sha256'] == search_fingerprint()
     for event in ('context_size', 'model_response', 'search', 'action_completed'):
         assert [r['decision_call'] for r in rows if r['action'] == event] == [1, 3]
+    profiles = [r['token_profile'] for r in rows if r['action'] == 'context_size']
+    assert [sum(p['chars'].values()) for p in profiles] == [
+        len(agent.SYSTEM_PROMPT) + len(contexts[i]) for i in (0, 2)]
+    attempts = [r for r in rows if r['action'] == 'model_attempt']
+    assert [(r['decision_call'], r['model_call']) for r in attempts] == [(1,1), (1,2), (3,3)]
+    assert all(r['token_ledger']['input_tokens'] is None for r in attempts)
     done = [r for r in rows if r['action'] == 'action_completed']
     assert [r['model_call'] for r in done] == [2, 3]
     assert done[0]['action_sha256'] == done[1]['action_sha256']

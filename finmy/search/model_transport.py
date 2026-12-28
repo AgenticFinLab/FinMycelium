@@ -54,10 +54,11 @@ def stream_action(model, parameters, messages):
     return ''.join(parts)
 
 
-def call_model(state, model, context):
+def call_model(state, model, context, *, token_profile=None):
     """The caller has charged the first attempt; charge every retry before I/O."""
     from .classification import failed_attempt
     from .errors import SearchConfigurationError
+    from .token_ledger import allocate
     decision_call = state.data['usage']['model']
     for attempt in range(MAX_IDLE_RETRIES + 1):
         if attempt:
@@ -87,9 +88,10 @@ def call_model(state, model, context):
             failed_attempt(state, context)
             raise
         finally:
+            usage = getattr(model, 'last_usage', None)
             state.trace(dict(action='model_attempt', model_call=number, decision_call=decision_call,
                 attempt=attempt + 1, status=status, duration_seconds=round(time.monotonic()-started, 3),
-                attempt_usage=getattr(model, 'last_usage', None),
+                attempt_usage=usage, token_ledger=allocate(token_profile, usage) if token_profile else None,
                 finish_reason=getattr(model, 'last_finish_reason', None),
                 stream=getattr(model, 'last_stream_metrics', None)))
 

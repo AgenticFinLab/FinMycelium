@@ -3,10 +3,14 @@ from copy import deepcopy
 import json
 
 
-def context_sizes(context, serialize, *, state=None):
+def context_sizes(context, serialize, *, state=None, system=None):
     serialized = serialize(context)
     sizes = dict(total_chars=len(serialized), components={
         k: len(json.dumps(v, ensure_ascii=False)) for k, v in context.items()})
+    if system is not None:
+        from .token_ledger import profile
+        sizes['token_profile'] = profile(system, serialized,
+            compact='memory_view' in context or 'context_compaction' in context)
     if state is not None:
         from .memory_trace import report
         sizes['memory_trace'] = report(state, context, serialized)

@@ -261,13 +261,50 @@ class LmbaseModel:
         return raw
 
 
+def _model_task(task):
+    """Drop only catalog copies already present in this person-event request."""
+    catalog = task.get('catalog', {})
+    if catalog.get('kind') != 'person_event':
+        return task
+    view = catalog.copy()
+    # search_task joins full sections with blank lines. A recovery question
+    # may follow the plan, so the final section need not end the query.
+    plan = task['query_text'].partition(
+        '\n\nPlanning context below guides research and is not source evidence:\n\n')[2]
+    if plan:
+        plan = '\n\n' + plan + '\n\n'
+        for key in ('description', 'connection', 'further_research'):
+            value = catalog.get(key)
+            if isinstance(value, str) and value and f'\n\n{value}\n\n' in plan:
+                view.pop(key)
+        leads = catalog.get('source_leads')
+        if leads and '\n\nSource leads (to verify):\n\n' + json.dumps(leads, ensure_ascii=False) + '\n\n' in plan:
+            view.pop('source_leads')
+    if isinstance(catalog.get('seed_urls'), list) and catalog['seed_urls'] == task.get('seed_urls'):
+        view.pop('seed_urls')
+    return dict(task, catalog=view)
+
+
 def model_context(context):
     """Stable task/catalog prefix; mutable reading state follows without copied titles."""
     fixed = {k:context[k] for k in ('task','retrieval_plan','tool_constraints') if k in context}
     if 'memory_view' in context:
         # A tiered source index is already a compact catalog; do not duplicate it.
-        return json.dumps(dict(**fixed, **{k:v for k,v in context.items() if k not in fixed}),
-                          ensure_ascii=False, separators=(',', ':'))
+        # Keep recent operations, evidence review, feedback and decisions
+        # after the source and fact indices, including during finalization.
+        ordered = {**fixed, **context}
+        for key in ('source_leads', 'sources', 'fact_checks', 'memory_view',
+                    'search_attempts', 'prior_actions', 'provider_observations',
+                    'evidence_review', 'cached_evidence', 'saved_gap_evidence',
+                    'pending_evidence', 'pending_evidence_count', 'semantic_gain_review',
+                    'feedback', 'evidence_feedback', 'research_progress', 'reading_summary',
+                    'core_scope', 'next_research_steps', 'source_recovery', 'information_gain_guidance',
+                    'strategy_notes', 'context_reset', 'research_directions', 'research_workspace',
+                    'phase', 'finalization_reason', 'finalization_guidance', 'allowed_actions',
+                    'finalization_calls_reserved', 'remaining'):
+            if key in ordered:
+                ordered[key] = ordered.pop(key)
+        return json.dumps(ordered, ensure_ascii=False, separators=(',', ':'))
     fixed['source_catalog'] = [{k:s[k] for k in ('source_id','url','title')} for s in context.get('sources',[])]
     current = {k:v for k,v in context.items() if k not in fixed}
     if 'sources' in context:
@@ -513,6 +550,7 @@ def context_for(state, *, finalize=False):
         max_chars=state.config.max_model_context_chars,
         reserve_chars=max(3200, state.config.max_read_chars) + 2048)
     if state.config.memory_mode == 'tiered':
+        context['task'] = _model_task(task)
         context = project_memory(context, state, model_context, queued=queued, **memory_args)
     if 'memory_view' not in context:
         # Identical legacy behavior for the control arm and small states.
@@ -999,10 +1037,10 @@ def _run_agent(state, tools, model=None, *, max_steps=None):
                 response_recorded = True
             else:
                 started=time.monotonic()
-                state.trace(dict(action='context_size', model_call=state.data['usage']['model'],
-                                 **context_sizes(context, model_context, state=state)))
+                sizes = context_sizes(context, model_context, state=state, system=SYSTEM_PROMPT)
+                state.trace(dict(action='context_size', model_call=state.data['usage']['model'], **sizes))
                 state._rank_trace = state._memory_before = None
-                raw=call_model(state, model, context)
+                raw=call_model(state, model, context, token_profile=sizes['token_profile'])
                 # A failed request or discarded oversized context never establishes a read.
                 presented_chars = accept_presentation(state,context)
                 state.trace(dict(action='model_response',response=raw,usage=getattr(model,'last_usage',None),

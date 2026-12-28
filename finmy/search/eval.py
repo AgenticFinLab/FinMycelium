@@ -184,6 +184,8 @@ def search_usage(state):
                (row['action'] == 'action_error' and row.get('usage')
                 and not row.get('usage_recorded_in_response'))))]
     usage = usage_totals(calls)
+    from .token_ledger import summarize
+    usage.update(summarize(attempts, state.data['usage']['model']))
     # Historical traces still count toward costs; new runs have no such stages.
     reranks = [r for r in trace if r['action'] == 'rerank_response']
     if reranks: usage['reranking'] = usage_totals(reranks)

@@ -298,7 +298,8 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
     cap = min(max_chars - reserve, max(WORKING_TARGET - reserve, mandatory_size + 2_048))
     feedback = context.get('feedback') or {}
     recalled = feedback.get('kind') == 'memory_recall'
-    if before <= cap and not recalled and workspace is None and not resetting:
+    pending = state.data.get('substantive_progress', {}).get('semantic_pending')
+    if before <= cap and not recalled and workspace is None and not resetting and not pending:
         return context
 
     view = mandatory
@@ -410,9 +411,22 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
             'In finalize return finish only.'))
     if view.get('phase') != 'finalize' and 'recall' not in view.get('allowed_actions', []):
         view['allowed_actions'] = list(view.get('allowed_actions', [])) + ['recall']
+    if state.data.get('semantic_memory_status'):
+        view['memory_view']['semantic_memory'] = state.data['semantic_memory_status']
 
     def size():
         return system_chars + len(serialize(view))
+
+    if pending:
+        # Measure after required feedback, before optional details. Protect
+        # the full shared read allowance even when the feasible share is small.
+        from .semantic_memory import review_reserve
+        room = min(max_chars, WORKING_TARGET) - size() - 2_048 - reserve_chars
+        cost = review_reserve(state, context, serialize, room)
+        if cost:
+            reserve = reserve_chars + cost
+            view['memory_view']['reserved_chars'] = reserve
+            cap = WORKING_TARGET - reserve
 
     # The soft target must never displace the latest tool feedback or mandatory
     # scope. Allow a small catalog headroom above it, only within the hard limit
@@ -427,6 +441,35 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
             return True
         view[key].pop()
         return False
+
+    def index_source(s):
+        row = {k:s[k] for k in ('source_id','version','reviewed','status','body_available') if k in s}
+        label = s.get('title') or s.get('url') or s['source_id']
+        row['title_preview'] = str(label)[:96]
+        if not append_if('sources', row):
+            append_if('sources', {k: row[k] for k in ('source_id','version','reviewed','status') if k in row})
+
+    recent = context.get('prior_actions', [])[-3:]
+    if recent and view.get('phase') == 'research' and not resetting:
+        # Protect the next queued carrier. A long backlog must not exhaust
+        # the entire budget before the last operation has been admitted.
+        if sources and sources[0]['source_id'] in queue_ids:
+            index_source(sources[0])
+            sources = sources[1:]
+        # Keep the existing feedback separate: it may also be an error or a
+        # deferred decision, and must not be attributed to an older action.
+        view['prior_actions'] = []
+        latest = recent[-1]
+        if not append_if('prior_actions', deepcopy(latest)):
+            selector = {k:latest[k] for k in ('action','source','query','location','reading_mode',
+                                              'type','ids','cursor') if k in latest}
+            if not append_if('prior_actions', deepcopy(selector)):
+                # Never shorten an ID, cursor or query into a different selector.
+                if latest['action'] == 'recall':
+                    append_if('prior_actions', dict(action='recall', type=latest['type']))
+                elif state.data.get('actions'):
+                    append_if('prior_actions', dict(action=latest['action'],
+                        memory_id=f'H-{len(state.data["actions"]):06d}'))
 
     if workspace is not None:
         # Reuse existing working-set detail limits (not a new character budget).
@@ -454,12 +497,7 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
     # version stays in every reviewed carrier for the original-preview code.
     for i in range(max(len(sources), len(facts))):
         if i < len(sources):
-            s = sources[i]
-            row = {k:s[k] for k in ('source_id','version','reviewed','status','body_available') if k in s}
-            label = s.get('title') or s.get('url') or s['source_id']
-            row['title_preview'] = str(label)[:96]
-            if not append_if('sources', row):
-                append_if('sources', {k: row[k] for k in ('source_id','version','reviewed','status') if k in row})
+            index_source(sources[i])
         if i < len(facts):
             c = facts[i]
             row = dict(memory_id=fact_memory_id(c['question']), question=c['question'], status=c['status'])
@@ -519,14 +557,21 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
         row[field] = detail[:180]
         if size() > cap - 256:
             row.pop(field)
-    # Retain recent operations and useful provider diagnostics; exact older
-    # search/read attempts remain in the history registry and existing trace.
+    # Only spare space goes to the previous two actions. Keep a contiguous
+    # suffix, in chronological order, before adding historical searches.
+    if 'prior_actions' in view:
+        if view['prior_actions']:
+            for action in reversed(recent[:-1]):
+                if not append_if('prior_actions', deepcopy(action)):
+                    break
+            view['prior_actions'].reverse()
+        recent = []
     attempts = context.get('search_attempts', [])
     related = sorted(range(max(0, len(attempts)-3)), key=lambda i: (-_score(query, _json(attempts[i])), i))
     keep_attempts = sorted(set(range(max(0, len(attempts)-3), len(attempts))) |
                            {i for i in related[:3] if query and _score(query, _json(attempts[i]))})
     for key, rows in (('search_attempts', [attempts[i] for i in keep_attempts]),
-                      ('prior_actions', context.get('prior_actions', [])[-3:]),
+                      ('prior_actions', recent),
                       ('provider_observations', [{**{k:v for k,v in row.items() if k!='queries'},
                          'query_count':len(row.get('queries', [])), 'queries':[] if resetting else row.get('queries', [])[-2:]}
                          for row in context.get('provider_observations', [])])):
@@ -537,8 +582,6 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
             for row in rows:
                 append_if(key, deepcopy(row))
     report = view['memory_view']
-    if state.data.get('semantic_memory_status'):
-        report['semantic_memory'] = state.data['semantic_memory_status']
     report.update(source_visible=len(view['sources']), fact_visible=len(view['fact_checks']))
     for _ in range(8):
         n = size()
