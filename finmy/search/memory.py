@@ -259,6 +259,32 @@ def _active_query(state):
     return ' '.join(str(last.get(k, '')) for k in ('question','query','gap')), last
 
 
+def _decision_reason(workspace, actions, view):
+    """Recover one omitted planning reason, never a new claim or instruction."""
+    goal = workspace['goal']
+    question = goal.get('question')
+    if (question and not goal.get('question_deferred')
+            and goal.get('question_status') in ('planned', 'missing', 'conflicting')):
+        for action in reversed(actions):
+            if action.get('action') not in ('search', 'read_source'):
+                continue
+            if action.get('question') != question:
+                break
+            gap = action.get('gap')
+            if not isinstance(gap, str) or not gap.strip():
+                continue
+            if len(gap) <= 300 and not any(a.get('gap') == gap for k in ('prior_actions', 'search_attempts')
+                                           for a in view.get(k, [])):
+                return dict(decision=action['action'], question_id=fact_memory_id(question), reason=gap)
+            break
+    # The frontier already resolves renamed, reopened and supported questions.
+    visible = view['research_workspace']['frontier'].get('deferred_questions', [])
+    for row in workspace['frontier'].get('deferred_questions', [])[len(visible):]:
+        if row.get('reason'):
+            return dict(decision='defer', question_id=row['question_id'],
+                        question=row['question'], reason=row['reason'])
+
+
 def project_memory(context, state, serialize, *, system_chars, max_chars, reserve_chars, queued=()):
     """Project a bounded hot view, preserving exact authoritative state.
 
@@ -289,6 +315,8 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
         for key in ('open_questions','deferred_questions','paths','other_directions'):
             core['frontier'].pop(key,None)
         core['progress'].pop('supported_questions',None)
+        # Keep progress and its optional reason after the variable-length frontier.
+        core['progress'] = core.pop('progress')
         mandatory['research_workspace'] = core
     mandatory_size = system_chars + len(serialize(mandatory))
     feasible = max(0, (max_chars - mandatory_size - 2_048)//2)
@@ -581,6 +609,13 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
             view[key] = []
             for row in rows:
                 append_if(key, deepcopy(row))
+    if workspace is not None and not resetting and view.get('phase') == 'research' and question_driven(state):
+        reason = _decision_reason(workspace, state.data.get('actions', []), view)
+        if reason and _json(reason['reason']) not in serialize(view):
+            progress = view['research_workspace']['progress']
+            progress['decision_reason'] = reason
+            if size() > cap - 256:
+                progress.pop('decision_reason')
     report = view['memory_view']
     report.update(source_visible=len(view['sources']), fact_visible=len(view['fact_checks']))
     for _ in range(8):

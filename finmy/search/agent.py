@@ -293,13 +293,14 @@ def model_context(context):
         # Keep recent operations, evidence review, feedback and decisions
         # after the source and fact indices, including during finalization.
         ordered = {**fixed, **context}
-        for key in ('source_leads', 'sources', 'fact_checks', 'memory_view',
+        for key in ('information_gain_guidance', 'source_leads', 'sources', 'fact_checks', 'memory_view',
                     'search_attempts', 'prior_actions', 'provider_observations',
                     'evidence_review', 'cached_evidence', 'saved_gap_evidence',
                     'pending_evidence', 'pending_evidence_count', 'semantic_gain_review',
-                    'feedback', 'evidence_feedback', 'research_progress', 'reading_summary',
-                    'core_scope', 'next_research_steps', 'source_recovery', 'information_gain_guidance',
-                    'strategy_notes', 'context_reset', 'research_directions', 'research_workspace',
+                    'feedback', 'evidence_feedback', 'reading_summary',
+                    'core_scope', 'next_research_steps', 'source_recovery',
+                    'strategy_notes', 'context_reset', 'research_directions',
+                    'research_progress', 'research_workspace',
                     'phase', 'finalization_reason', 'finalization_guidance', 'allowed_actions',
                     'finalization_calls_reserved', 'remaining'):
             if key in ordered:

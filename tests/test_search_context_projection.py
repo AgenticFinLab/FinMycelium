@@ -66,15 +66,18 @@ def test_tiered_serialization_is_a_pure_reordering():
                    semantic_gain_review={}, evidence_review={}, prior_actions=[{'action': 'search'}],
                    research_workspace={'goal': 'Who signed?'}, tool_constraints={}, retrieval_plan={},
                    cached_evidence=[], memory_view={}, sources=[{'title': '公告'}], fact_checks=[],
-                   future_field={'preserve': True})
+                   future_field={'preserve': True}, reading_policy='reading', source_leads=[],
+                   core_scope={}, information_gain_guidance='fixed', strategy_notes=[], research_progress={})
     before = deepcopy(context)
     wire = model_context(context)
     assert len(wire) == len(json.dumps(before, ensure_ascii=False, separators=(',', ':')))
     sent = json.loads(wire)
     assert sent == context == before and list(context) == list(before)
-    assert list(sent) == ['task', 'retrieval_plan', 'tool_constraints', 'future_field', 'sources',
+    assert list(sent) == ['task', 'retrieval_plan', 'tool_constraints', 'future_field', 'reading_policy',
+                          'information_gain_guidance', 'source_leads', 'sources',
                           'fact_checks', 'memory_view', 'prior_actions', 'evidence_review', 'cached_evidence',
-                          'semantic_gain_review', 'feedback', 'evidence_feedback', 'research_workspace',
+                          'semantic_gain_review', 'feedback', 'evidence_feedback', 'core_scope',
+                          'strategy_notes', 'research_progress', 'research_workspace',
                           'phase', 'allowed_actions', 'remaining']
 
 

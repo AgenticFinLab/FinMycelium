@@ -3,6 +3,7 @@ from copy import deepcopy
 
 import pytest
 
+from finmy.search.memory import fact_memory_id
 from test_search_memory import make_context, make_state, project, serialize
 
 
@@ -91,3 +92,42 @@ def test_reset_and_compact_finish_keep_their_original_history_policy(phase):
     hot = project(state, context)
     assert 'prior_actions' not in hot and 'search_attempts' not in hot
     assert 'feedback' not in hot and hot['evidence_feedback'] == context['evidence_feedback']
+
+
+def test_only_recover_missing_reason_for_current_open_question():
+    state, context = history_fixture()
+    state.config.research_direction = dict(enabled=True, version='v2', question_driven=True)
+    goal = context['research_workspace']['goal']
+    goal.update(question_status='missing')
+    action = dict(action='read_source', question=goal['question'], gap='Check the original wording')
+    state.data['actions'] = [action] + [dict(action='read_source', question=goal['question'])] * 3
+    context['prior_actions'] = state.data['actions']
+    before = deepcopy((state.data, context))
+    hot = project(state, context)
+    assert list(hot['research_workspace'])[-1] == 'progress'
+    assert hot['research_workspace']['progress']['decision_reason'] == dict(
+        decision='read_source', question_id=fact_memory_id(goal['question']), reason=action['gap'])
+    assert serialize(hot).count(action['gap']) == 1
+    assert (state.data, context) == before
+    for change in (dict(phase='finalize'), dict(context_reset={'mode':'reflexion'}),
+                   dict(search_attempts=[action]), dict(feedback={'hint':action['gap']})):
+        assert 'decision_reason' not in project(state, dict(context, **change))['research_workspace']['progress']
+    goal['question_status'] = 'supported'
+    assert 'decision_reason' not in project(state, context)['research_workspace']['progress']
+
+
+def test_deferred_reason_uses_only_spare_space_after_projection():
+    state, context = history_fixture(3)
+    state.config.research_direction = dict(enabled=True, version='v2', question_driven=True)
+    rows = [dict(question_id=str(i), question=f'Q{i}', reason=f'Pause {i}') for i in range(7)]
+    context['research_workspace']['frontier']['deferred_questions'] = rows
+    hot = project(state, context)
+    assert hot['research_workspace']['progress']['decision_reason'] == dict(decision='defer', **rows[-1])
+    assert all(serialize(hot).count(r['reason']) == 1 for r in rows)
+    assert hot['memory_view']['base_after_chars'] == 14_000 + len(serialize(hot))
+    reset = project(state, dict(context, context_reset={'mode': 'reflexion'}))
+    assert 'decision_reason' not in reset['research_workspace']['progress']
+    rows[-1]['reason'] = 'x' * 300
+    tight = project(state, context, max_chars=20_000, reserve_chars=0)
+    assert 'decision_reason' not in tight['research_workspace']['progress']
+    assert tight['memory_view']['base_after_chars'] <= tight['memory_view']['base_limit_chars']
