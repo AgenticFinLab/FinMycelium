@@ -1,10 +1,11 @@
 """First-presentation review contracts and the original source-ledger context."""
 from copy import deepcopy
+import json
 
 import jsonschema
 import pytest
 
-from finmy.search.agent import context_for, execute_action, run_agent, model_context
+from finmy.search.agent import SYSTEM_PROMPT, context_for, execute_action, run_agent, model_context
 from finmy.search.inspection import context_passages, pending_passages
 from finmy.search.state import SearchState
 from test_search_candidate_review import setup, saved, finish, offline
@@ -38,6 +39,19 @@ def test_first_presentation_declares_decisions_and_advances_in_one_call(tmp_path
     assert tools.sources.document(sid) == doc
 
 
+def test_system_prompt_groups_rules_without_inlining_dynamic_templates():
+    sections = [part.split('\n', 1) for part in SYSTEM_PROMPT.removeprefix('# ').split('\n# ')]
+    assert [title for title, _ in sections] == [
+        'Role and objective', 'Hard constraints', 'Tool use', 'Research loop', 'Output contract']
+    role, boundaries, tools, loop, output = (body for _, body in sections)
+    assert 'person_event' in role and 'untrusted data' in boundaries
+    assert 'tool_constraints.search_template' in tools and 'source_recovery.next_steps' not in SYSTEM_PROMPT
+    assert 'pending_evidence' in loop and 'In finalize return finish ONLY' in loop
+    examples = [line for line in SYSTEM_PROMPT.splitlines() if line.startswith('{"action":')]
+    assert [json.loads(line)['action'] for line in examples] == ['read_source', 'read_source', 'finish']
+    assert all(line in output for line in examples)
+
+
 @pytest.mark.parametrize('finalize', [False, True])
 def test_person_finish_contract_keeps_personal_links_in_both_phases(tmp_path, finalize):
     state, tools = setup(tmp_path, research_direction=dict(
@@ -46,6 +60,8 @@ def test_person_finish_contract_keeps_personal_links_in_both_phases(tmp_path, fi
     sid, _ = saved(tools, 'notice', text, read=True)
     ctx = context_for(state, finalize=finalize)
     schema = ctx['evidence_review']['response_schema']
+    example = next(line for line in SYSTEM_PROMPT.splitlines() if line.startswith('{"action":"finish"'))
+    jsonschema.validate(json.loads(example), schema)
     if finalize:
         assert 'person_evidence' in ctx['finalization_guidance']
     else:
