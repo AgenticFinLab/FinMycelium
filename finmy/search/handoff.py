@@ -45,7 +45,7 @@ def assemble(state, selections, *, gaps=None, reason='', max_chars=None):
     for selection in selections:
         sid, version = selection['source_id'], selection['version']
         entry = state.data['sources'][sid]
-        doc = store.document(sid, version)
+        doc = store.document(sid, version, for_evidence=True)
         block, start, end = selection['block'], selection['start'], selection['end']
         if any(type(v) is not int for v in (block,start,end)) or not 0 <= block < len(doc['blocks']):
             raise ValueError('Invalid selection block')
@@ -146,7 +146,7 @@ def prepare_complete_sources(state, source_ids, *, gaps=None, reason='', version
         version = (versions or {}).get(sid) or entry.get('version')
         if not version or not any(r['version'] == version and r['end'] > r['start'] for r in entry.get('read_ranges', [])):
             raise ValueError('Inspect this source before keeping it: ' + sid)
-        document = store.document(sid, version)
+        document = store.document(sid, version, for_evidence=True)
         selected_versions[sid] = version
         from .evidence import validate_passage
         marks = []

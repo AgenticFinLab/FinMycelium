@@ -1,5 +1,5 @@
 """Decision-time admissibility and one model-proposed fallback. No extra LLM call."""
-from . import research_path
+from . import research_path, tool_contract
 from .protocol import normalize_read_cursor
 from .research_direction import source_id, question_driven
 from .structural_memory import links
@@ -164,39 +164,26 @@ def _validate(state,a):
     allowed=common | ({'query','provider_queries'} if kind=='search' else {'source','query','location','reading_mode','block','offset'})
     if set(a)-allowed:
         raise ValueError('Unknown research action fields: '+', '.join(sorted(set(a)-allowed)))
-    for k in ('question','gap','direction_label'):
-        if k in a and (not isinstance(a[k],str) or not a[k].strip()):
-            raise ValueError(k+' must be nonempty text')
+    if 'direction_label' in a and (not isinstance(a['direction_label'],str) or not a['direction_label'].strip()):
+        raise ValueError('direction_label must be nonempty text')
     if len(a.get('direction_label','')) > 240:
         raise ValueError('direction_label must be at most 240 characters')
     if 'direction_id' in a and (not isinstance(a['direction_id'],str) or a['direction_id'] not in state.data.get('research_directions',{})):
         raise ValueError('Unknown direction_id')
     if kind == 'read_source':
         a = normalize_read_cursor(state, a)
-    if 'query' in a and (not isinstance(a['query'],str) or not a['query'].strip()):
-        raise ValueError('query must be nonempty text')
+    rule = tool_contract.arguments(state.config, kind, follow_up=bool(state.data['usage']['search']))
+    tool_contract.validate(rule, a)
     if kind=='search':
-        if not a.get('query') or (state.data['usage']['search'] and not a.get('gap')):
-            raise ValueError('Search requires query and follow-up gap')
         if state.data['usage']['search'] >= state.config.max_search_requests:
             raise ValueError('Search request budget exhausted')
-        if 'provider_queries' in a and (not isinstance(a['provider_queries'],dict) or any(
-                k not in state.config.providers or not isinstance(v,str) or not v.strip() for k,v in a['provider_queries'].items())):
-            raise ValueError('Invalid provider_queries')
     else:
         from urllib.parse import urlsplit
-        if not isinstance(a.get('source'),str) or not a['source'].strip():
-            raise ValueError('Read requires a source ID or URL')
         sid=source_id(state,a)
         if sid not in state.data['sources'] and urlsplit(a['source']).scheme not in ('http','https'):
             raise ValueError('Unknown source ID')
         if sid not in state.data['read_sources'] and len(state.data['read_sources'])>=state.config.max_read_sources:
             raise ValueError('Source reading budget exhausted')
-        mode=a.get('reading_mode','auto')
-        if mode not in ('auto','focused','full','section') or (mode=='full' and a.get('query')) or (mode=='section' and not a.get('query')):
-            raise ValueError('Invalid reading mode/query combination')
-        if 'reading_mode' in a and not state.config.adaptive_reading.get('enabled',False):
-            raise ValueError('Adaptive reading is disabled')
     return a
 
 
@@ -212,6 +199,8 @@ def choose(state,action):
             if which=='fallback' and (not isinstance(candidate,dict) or set(candidate)&(REVIEW_FIELDS|{'fallback_action'})):
                 raise ValueError('Fallback cannot contain evidence decisions or another fallback')
             chosen=_validate(state,candidate)
+        except tool_contract.ArgumentError as exc:
+            rejected.append(dict(candidate=which,reason=str(exc),kind='invalid_arguments'));continue
         except ValueError as exc:
             rejected.append(dict(candidate=which,reason=str(exc)));continue
         blocked=research_path.guard(state,chosen)
@@ -234,6 +223,8 @@ def choose(state,action):
         feedback['hint'] = ('Return to the factual gap, not the document-specific query. Choose an independent '
             'evidentiary route or another worthwhile gap; defer an existing low-yield question if appropriate. '
             'A repeated path rejection is not a new lead. Do not invent a fallback or a new fact check.')
+    if rejected and rejected[0].get('kind') == 'invalid_arguments':
+        feedback['hint'] = 'Keep the same question. ' + rejected[0]['reason']
     if rejected and rejected[0].get('reason','').startswith('Choose query OR location'):
         feedback['hint'] = ('Keep the same question. Fix only the reading selector. For a keyword lookup '
                             'send query without location/block/offset. For a cursor send location without '

@@ -150,6 +150,7 @@ def _recovery_complete(state, case):
     if case['kind'] in {'unavailable_source', 'unread_seed'} and not names:
         originals = [state.data['sources'].get(s['source_id'], {}) for s in case['failed_sources']]
         return bool(originals) and all(entry.get('status') in {'success', 'partial'}
+            and SourceStore(state).target_match(entry['source_id']) == 'matched'
             and any(r['version'] == entry.get('version') and r['end'] > r['start']
                     for r in entry.get('read_ranges', [])) for entry in originals)
     return False
@@ -168,6 +169,8 @@ def _recovery_source_candidate(state, sid, query, *, allow_read=False):
         return None
     if not entry.get('version'):
         return dict(source_id=sid, version=None, ranges=[], status='pending')
+    if SourceStore(state).target_match(sid) == 'mismatch':
+        return None
     match = next((c for c in _recovery_cached(state, query, unread_only=not allow_read)
                   if c['source_id'] == sid), None)
     if match:
@@ -196,6 +199,8 @@ def _recovery_source_candidate(state, sid, query, *, allow_read=False):
 
 def _recovery_current_candidate(state, case, candidate):
     entry = state.data['sources'].get(candidate['source_id'], {})
+    if entry and SourceStore(state).target_match(candidate['source_id']) == 'mismatch':
+        return None
     if candidate.get('version') != entry.get('version'):
         return _recovery_source_candidate(state, candidate['source_id'], case['query_hint'], allow_read=True)
     if candidate.get('ocr_pending') or (case.get('question') and not _recovery_unread(state, candidate, skip_excluded=True)):
@@ -225,6 +230,8 @@ def prepare_source_recovery(state):
         check = next((c for a in reversed(previous) for c in checks
                       if a['question'] in {c['question'], *c.get('replaces', [])}), None)
         source = dict(source_id=sid, url=lead['url'], title=entry.get('title', ''))
+        if lead.get('target_match') == 'mismatch':
+            source['title'] = ''  # Never form a replacement query from a generic landing page.
         # Several unavailable URLs for the same missing fact share one allowance.
         existing = next((c for c in cases if check and check['question'] in _recovery_names(state, c)), None)
         if existing:
@@ -234,7 +241,7 @@ def prepare_source_recovery(state):
         query = check['question'] if check else (source['title'] or task.get('target_name')
                                                 or task['query_text'].partition('\n')[0])[:500]
         kind = 'unavailable_source' if lead['status'] == 'unavailable' else 'unread_seed'
-        candidate = _recovery_source_candidate(state, sid, query)
+        candidate = None if lead.get('target_match') == 'uncertain' else _recovery_source_candidate(state, sid, query)
         case = dict(case_id='source-recovery-' + digest(lead['url'])[:16], kind=kind,
                     status='pending', failed_sources=[source],
                     gap=('Find an accessible original for unavailable source: ' if kind == 'unavailable_source'
@@ -653,6 +660,14 @@ def lead_reviews(state, decisions=None):
         entry = state.data['sources'].get(sid, {})
         read = any(r['version']==entry.get('version') and r['end']>r['start'] for r in entry.get('read_ranges', []))
         reason = decisions.get(sid) or decisions.get(url) or decisions.get(canonical) or saved.get(canonical)
+        match = SourceStore(state).target_match(sid) if sid else None
+        if match == 'mismatch' or (match == 'uncertain' and read):
+            # Keep the requested original open, without sending the model to the same body again.
+            status = 'unavailable' if match == 'mismatch' else 'unresolved'
+            rows.append(dict(url=url, source_id=sid, target_match=match, status='skipped' if reason else status,
+                reason=reason or ('Wrong landing page; find another original.' if match == 'mismatch' else
+                                  'Document identity unconfirmed; check another link or version.')))
+            continue
         status = 'read' if read else 'skipped' if reason else 'unresolved'
         if status == 'unresolved':
             if entry.get('status') == 'fetch_failed' or (entry.get('version')
@@ -675,7 +690,7 @@ def require_source_leads(state):
     """A voluntary finish must resolve supplied leads through the normal read loop."""
     if state.data.get('finalization_trigger') or state.data['usage']['model'] >= state.config.max_model_calls:
         return None
-    pending = [r for r in lead_reviews(state) if r['status'] == 'unresolved'
+    pending = [r for r in lead_reviews(state) if r['status'] == 'unresolved' and r.get('target_match') != 'uncertain'
         and (r['source_id'] in state.data['read_sources']
              or len(state.data['read_sources']) < state.config.max_read_sources)]
     if not pending:

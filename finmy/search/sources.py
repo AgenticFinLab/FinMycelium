@@ -180,6 +180,37 @@ def fetch_failure(exc):
                      'A failed fetch does not establish irrelevance; snippets are not source bodies.')
 
 
+def document_match(url, document):
+    """Check the delivered page, independently of transport status and factual support."""
+    if document.get('status') not in {'success', 'partial'}:
+        return None
+    if document.get('kind') != 'html':
+        return 'matched'
+    final = document.get('fetch_metadata', {}).get('final_url') or url
+    origin, dest = urlsplit(url), urlsplit(final)
+    path = dest.path.rstrip('/').lower()
+    moved = (origin.hostname, origin.path.rstrip('/').lower()) != (dest.hostname, path)
+    wants_file = re.search(r'(?:\.pdf|/document|/download)/?$', origin.path, re.I)
+    # A CDN, a signed link or a different host alone says nothing about identity.
+    portal = re.search(r'/(?:search|results|login|sign-in|signin|auth)(?:/|$)', path)
+    title = (document.get('metadata', {}).get('title') or '').strip()
+    opening = ' '.join(b['text'][:128] for b in document['blocks'][:3]).strip()
+    label = re.compile(r'^(?:search(?: results)?|log in|sign in|login|access denied|搜索结果|登录)(?:$|\s*[-–—:|·])', re.I)
+    shell = re.search(r'^(?:search all\b|search results\b|sign in\b|log in\b|access denied\b|搜索结果|请登录)', opening, re.I)
+    if not moved and not wants_file:
+        # A deliberately requested index is valid. An in-place access wall can also return 200.
+        if portal:
+            return 'matched'
+        if re.match(r'^(?:sign in|log in|login|access denied|登录)\b', title, re.I) and shell:
+            return 'mismatch'
+        return 'matched'
+    if (portal and (label.search(title) or shell)) or (label.search(title) and shell):
+        return 'mismatch'
+    if portal or label.search(title) or shell or (moved and not path) or origin.path.lower().endswith('.pdf'):
+        return 'uncertain'
+    return 'matched'
+
+
 class SourceStore:
     def __init__(self, state, fetcher=None):
         self.state = state
@@ -259,6 +290,7 @@ class SourceStore:
     @staticmethod
     def _activate(entry, document):
         entry.update(version=document['version'], status=document['status'])
+        entry['target_match'] = document_match(entry['url'], document)
         metadata = document.get('metadata', {})
         entry['document_metadata'] = metadata
         if not entry.get('title') and metadata.get('title'):
@@ -290,7 +322,23 @@ class SourceStore:
                 self.register(url, discovery=parent)
         return sid
 
-    def document(self, sid, version=None):
+    def target_match(self, sid, version=None):
+        """Older checkpoints can rebuild this annotation without rewriting raw files."""
+        entry = self.state.data['sources'][sid]
+        version = version or entry.get('version')
+        if not version:
+            return None
+        if version == entry.get('version') and 'target_match' in entry:
+            return entry['target_match']
+        # Projection must not update a saved task just because its checkpoint predates this field.
+        if not hasattr(self.state, '_target_matches'):
+            self.state._target_matches = {}
+        cache = self.state._target_matches
+        if (sid, version) not in cache:
+            cache[sid, version] = document_match(entry['url'], self.document(sid, version))
+        return cache[sid, version]
+
+    def document(self, sid, version=None, *, for_evidence=False):
         import json
         entry = self.state.data['sources'][sid]
         version = version or entry.get('version')
@@ -304,6 +352,8 @@ class SourceStore:
         raw_version = document.get('raw_sha256') if document.get('parent_version') else version
         if digest((folder / 'raw').read_bytes()) != raw_version:
             raise ValueError('Original source integrity mismatch')
+        if for_evidence and document_match(entry['url'], document) == 'mismatch':
+            raise ValueError('Page does not match the requested document. Locate another original.')
         return document
 
     def _pdf_checkpoint(self, sid, version, options):
@@ -509,7 +559,8 @@ class SourceStore:
                     parsed = dict(blocks=[], status='parser_failed', error_type=type(exc).__name__)
             usable = (parsed['status'] == 'success' or
                       (kind == 'pdf' and parsed['status'] == 'partial' and parsed.get('ocr')))
-            if usable and extends_saved_body(old['blocks'], parsed['blocks']):
+            if (usable and document_match(entry['url'], dict(parsed, kind=kind, fetch_metadata=fetch_metadata)) == 'matched'
+                    and extends_saved_body(old['blocks'], parsed['blocks'])):
                 document = self.save_raw(sid, raw, kind, encoding, fetch_metadata=fetch_metadata, parsed=parsed)
                 attempt.update(status='expanded', version=document['version'],
                                saved_chars=sum(len(b['text']) for b in document['blocks']))
@@ -584,6 +635,11 @@ class SourceStore:
             self.recover_empty_pdf(sid)
         self.complete_partial(sid)
         doc = self.document(sid)
+        if self.target_match(sid) == 'mismatch':
+            return dict(source_id=sid, version=doc['version'], status=doc['status'], spans=[],
+                        target_match='mismatch', kind='target_mismatch', next_location=None,
+                        progress=dict(hint='A generic page was returned instead of the requested original. '
+                            'Use a different link or search for the document. Do not retry this saved page.'))
         ocr_feedback = {}
         if doc.get('ocr'):
             from .pdf_ocr import pending_pages

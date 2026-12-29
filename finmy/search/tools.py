@@ -23,11 +23,10 @@ def query_units(query):
 
 def search_constraints(config):
     """Expose the same limits used by payload validation to the decision model."""
-    template = dict(action='search', question='optional research question', query='short keywords',
-                    gap='Important gap and why saved material cannot answer it', passage_exclusions={})
+    from .tool_contract import search_example
+    template = search_example(config)
     limits = {}
     if 'baidu' in config.providers:
-        template['provider_queries'] = {'baidu': 'short same-question variant'}
         limits = dict(provider_query_max_units={'baidu': BAIDU_QUERY_UNITS},
                       query_unit_rule='U+4E00..U+9FFF counts 2; each other character counts 1',
                       provider_queries='Include provider_queries.baidu within its limit or Baidu may be skipped.')
@@ -312,9 +311,13 @@ class SearchTools:
         self.state.trace(dict(action='read_started',source=source,location=location or {},query=query))
         options = {'reading_mode': reading_mode} if adaptive else {}
         result = self.sources.read(source, **(location or {}), query=query, **options)
+        if result.get('status') in {'success', 'partial'}:
+            result['target_match'] = self.sources.target_match(source)
+            if result['target_match'] == 'uncertain':
+                result['target_hint'] = 'Verify the title and origin or find another copy. The target is still unconfirmed.'
         if result.get('status') == 'partial':
             result['body_origin'] = self.sources.document(source, result['version']).get('fetch_metadata', {})
-        if result.get('status') not in {'success', 'partial'}:
+        if result.get('status') not in {'success', 'partial'} or result.get('target_match') == 'mismatch':
             # Keep leads visible on acquisition failure, outside evidence spans.
             result['search_leads'] = [
                 {k:d[k] for k in ('provider', 'snippet', 'summary') if d.get(k)}

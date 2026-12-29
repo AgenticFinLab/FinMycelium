@@ -26,8 +26,12 @@ def review_context(state, context, serialize, system_chars):
     """Expose the exact forthcoming review obligation without committing a read."""
     from .topic import POLICY
     from .finalization import add_finish_contract
+    from .tool_contract import add_contract
     if state.data.get('retrieval_plan', {}).get('policy') != POLICY or 'allowed_actions' not in context:
         return context
+    # Choose once before allocating original excerpts. Keep that choice during the final fit pass.
+    previous = context.get('evidence_review', {}).get('response_schema', {}).get('allOf')
+    compact = ('properties' not in previous[0]['then']) if previous else None
     while True:
         ids = list(dict.fromkeys(passage_id(r['source_id'], r['version'], r)
                                 for r in context_passages(context)))
@@ -46,6 +50,11 @@ def review_context(state, context, serialize, system_chars):
                 context.get('context_reset', {}).get('mode') == 'reflexion'):
             context['evidence_review']['response_schema']['properties']['strategy_reflection'] = {
                 'type': 'string', 'maxLength': 500}
+        # Field descriptions must yield to the original reading allowance.
+        if compact is None:
+            space = state.config.max_model_context_chars - system_chars - len(serialize(context))
+            compact = space < getattr(state.config, 'max_read_chars', 0) + 2048
+        add_contract(state, context, compact=compact)
         if system_chars + len(serialize(context)) <= state.config.max_model_context_chars:
             return context
         # Charge the obligation itself to the same context ceiling. Remove only
@@ -133,7 +142,7 @@ def unpresented_passages(state):
     recent = state.data.get('feedback') or {}
     for sid, entry in state.data['sources'].items():
         version = entry.get('version')
-        if not version or not entry.get('read_ranges'):
+        if not version or not entry.get('read_ranges') or store.target_match(sid) == 'mismatch':
             continue
         doc = store.document(sid, version)
         covered = presented_ranges(state, sid, version) + [
@@ -161,7 +170,7 @@ def pending_passages(state):
     store, result, covered, documents = SourceStore(state), [], {}, {}
     for row in state.data.get('passage_reviews', {}).values():
         sid, version = row['source_id'], row['version']
-        if state.data['sources'].get(sid, {}).get('version') != version:
+        if state.data['sources'].get(sid, {}).get('version') != version or store.target_match(sid) == 'mismatch':
             continue  # Old decisions cannot apply to a replacement original.
         key = (sid, version)
         if key not in covered:

@@ -76,7 +76,7 @@ def short_completion_candidates(state, max_chars, *, exclude_sources=()):
         entry = state.data['sources'].get(sid, {})
         version = entry.get('version')
         if (sid in exclude_sources or sid not in state.data['read_sources'] or not version
-                or entry.get('status') not in ('success','partial') or
+                or entry.get('status') not in ('success','partial') or store.target_match(sid) == 'mismatch' or
                 not any(m['source_id']==sid and m['version']==version for m in marks)):
             continue
         doc = store.document(sid,version)

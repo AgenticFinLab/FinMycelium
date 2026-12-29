@@ -123,17 +123,12 @@ def recall_memory(state, action):
     the caller can recover the entire record, including all source coordinates.
     Cursor fingerprints reject changed result sets instead of silently skipping.
     """
-    kind = action.get('type')
-    if kind not in ('source', 'fact', 'evidence', 'history', 'direction', 'path', 'gain'):
-        raise ValueError('recall type must be fact, source, evidence, history, direction, path or gain')
+    from .tool_contract import arguments, validate
+    validate(arguments(state.config, 'recall'), dict(action, action='recall'))
+    kind = action['type']
     records = _records(state.data, kind)
     ids, query = action.get('ids'), action.get('query')
-    if ids is not None and query is not None:
-        raise ValueError('recall accepts ids OR query, not both')
     if ids is not None:
-        if (not isinstance(ids, list) or not 1 <= len(ids) <= 8
-                or any(not isinstance(i, str) or not i for i in ids)):
-            raise ValueError('recall ids must contain 1..8 nonempty memory IDs')
         aliases = {fact_memory_id(old): mid for mid, row in records.items()
                    for old in row.get('replaces', [])} if kind == 'fact' else {}
         resolved = []
@@ -144,10 +139,6 @@ def recall_memory(state, action):
             resolved.append(canonical)
         keys = list(dict.fromkeys(resolved))
     elif query is not None:
-        if not isinstance(query, str) or not query.strip():
-            raise ValueError('recall query must be nonempty text')
-        if len(query) > 2_000:
-            raise ValueError('recall query must not exceed 2000 characters')
         from . import structural_memory
         if structural_memory.enabled(state):
             keys = structural_memory.rank(state,kind,records,query,linked=False)
@@ -222,7 +213,7 @@ def recall_memory(state, action):
 
 
 def _light_source(source):
-    fields = ('source_id', 'title', 'status', 'reviewed', 'body_available', 'acquisition_state', 'fetch_error',
+    fields = ('source_id', 'title', 'status', 'target_match', 'reviewed', 'body_available', 'acquisition_state', 'fetch_error',
               'version', 'saved_chars', 'read_chars', 'shown_chars', 'unread_saved_chars',
               'tool_returned_unpresented_chars', 'published_at', 'publication_status')
     row = {k: source[k] for k in fields if k in source}
@@ -471,11 +462,11 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
         return False
 
     def index_source(s):
-        row = {k:s[k] for k in ('source_id','version','reviewed','status','body_available') if k in s}
+        row = {k:s[k] for k in ('source_id','version','reviewed','status','body_available','target_match') if k in s}
         label = s.get('title') or s.get('url') or s['source_id']
         row['title_preview'] = str(label)[:96]
         if not append_if('sources', row):
-            append_if('sources', {k: row[k] for k in ('source_id','version','reviewed','status') if k in row})
+            append_if('sources', {k: row[k] for k in ('source_id','version','reviewed','status','target_match') if k in row})
 
     recent = context.get('prior_actions', [])[-3:]
     if recent and view.get('phase') == 'research' and not resetting:

@@ -7,6 +7,7 @@ import time
 from .errors import SearchConfigurationError, EmbeddingUnavailable, api_configuration_error
 from .state import LimitReached, digest, search_fingerprint, write_json
 from .tools import search_constraints
+from . import tool_contract
 from .sources import SourceStore, canonical_url
 from .metadata import publication_metadata
 from .html import navigation_hints
@@ -74,6 +75,8 @@ or long matches.
 Read seeds, then gaps. Unread differs from access_failed/parse_failed; uncached URLs
 remain readable. Trace observed links, titles and quotes; do not invent originals.
 Respect retry timing. Failed partial expansion preserves cached text.
+target_match concerns document identity only. For mismatch find another original;
+for uncertain verify the document before treating the named source as inspected.
 
 # Research loop
 Use fact_checks to record established facts and unresolved questions as research proceeds.
@@ -155,9 +158,9 @@ action, including search and finish. Replace placeholders with actual IDs and po
 Give a reason in passage_exclusions for each unselected remainder. Use {} only if none
 remain. Pending passages still block ordinary actions until reviewed.
 Keyword read with an excluded remainder:
-{"action":"read_source","question":"optional research question","source":"runtime ID or public URL","query":"passage keywords","fact_checks":[],"passage_exclusions":{"p-shown":"Repeated wording already retained, with no added condition."}}
+<keyword-read>
 Cursor read when no remainder needs exclusion:
-{"action":"read_source","source":"runtime ID","location":{"block":0,"offset":0},"passage_exclusions":{}}
+<cursor-read>
 
 Use one status per check: supported, planned, missing or conflicting.
 {"question":"one verifiable fact", "status":"supported",
@@ -212,6 +215,8 @@ Keep independent support and conflicts. Do not cap sources or pre-trim;
 the program validates marks and allocates original text within budget.
 Finish in about 1,000 output tokens; no repeated quotes or marks.
 '''
+_keyword, _cursor = tool_contract.read_examples()
+SYSTEM_PROMPT = SYSTEM_PROMPT.replace('<keyword-read>', _keyword).replace('<cursor-read>', _cursor)
 
 
 class LmbaseModel:
@@ -401,8 +406,11 @@ def context_for(state, *, finalize=False):
     sources, documents = [], {}
     store = SourceStore(state)
     for sid, entry in state.data['sources'].items():
+        match = store.target_match(sid)
         reviewed = any(r['version'] == entry.get('version') and r['end'] > r['start']
                        for r in entry.get('read_ranges', []))
+        if match == 'mismatch':
+            reviewed = False
         source = dict(source_id=sid, url=entry['url'], title=entry['title'],
                       status=entry['status'], reviewed=reviewed,
                       read_progress=entry.get('read_progress'),
@@ -416,6 +424,10 @@ def context_for(state, *, finalize=False):
         source['acquisition_state'] = ('obtained' if source['body_available'] else
             'access_failed' if entry['status'] == 'fetch_failed' else
             'parse_failed' if entry.get('version') else 'not_attempted')
+        if match in {'mismatch', 'uncertain'}:
+            source.update(target_match=match, reviewed=False)
+            if match == 'mismatch':
+                source['body_available'] = False
         if entry.get('document_metadata'):
             source['navigation'] = navigation_hints(entry['document_metadata'], limit=3 if finalizing else 6)
         if entry.get('acquisition_attempts'):
@@ -776,22 +788,24 @@ def execute_action(state, tools, action, *, semantic_review_ids=(), semantic_rev
 
 def _execute_action(state, tools, action):
     kind=action.get('action')
-    allowed={'search':{'action','query','gap','provider_queries','question'}, 'read_source':{'action','source','location','query','gap','question'},
-             'finish':{'action','source_ids','source_exclusions','selections','gaps','reason','reason_detail','finalization_reason','source_lead_decisions','fact_checks','scope_review'}}
-    if state.config.research_direction.get('enabled', False):
-        for op in ('search','read_source'):
-            allowed[op].update({'direction_id','direction_label'})
-    if state.config.adaptive_reading.get('enabled', False):
-        allowed['read_source'].add('reading_mode')
+    allowed=['search','read_source','finish']
     if state.config.memory_mode == 'tiered':
-        allowed['recall'] = {'action','type','ids','query','cursor'}
+        allowed.append('recall')
     if not isinstance(kind,str) or kind not in allowed:
         raise ValueError('Unknown action; choose ' + ', '.join(allowed))
     if state.data.get('finalization_trigger') and kind != 'finish':
         raise ValueError('Reserved finalization call: return finish with evidence and gaps; no new search/read')
     if kind == 'read_source':
         action = normalize_read_cursor(state, action)
-    fields=allowed[kind]|{'priority_passages','fact_checks','passage_exclusions'}|({'person_evidence'} if kind=='finish' else set())
+    fields={'action','priority_passages','fact_checks','passage_exclusions'}
+    if kind == 'finish':
+        fields.update({'source_ids','source_exclusions','selections','gaps','reason','reason_detail',
+                       'finalization_reason','source_lead_decisions','scope_review','person_evidence'})
+    else:
+        rule = tool_contract.arguments(state.config, kind, follow_up=bool(state.data['usage']['search']))
+        fields.update(rule['properties'])
+        if kind != 'recall' and state.config.research_direction.get('enabled', False):
+            fields.update({'direction_id','direction_label'})
     unknown=set(action)-fields
     if unknown:
         cursor_hint = (' For a position read, put block/offset inside location, '
@@ -799,16 +813,12 @@ def _execute_action(state, tools, action):
                        if kind=='read_source' and unknown & {'block','offset'} else '')
         raise ValueError(f'Unknown fields for {kind}: {", ".join(sorted(map(str,unknown)))}. '
                          f'Allowed fields: {", ".join(sorted(fields))}' + cursor_hint)
-    missing={'search':{'query'},'read_source':{'source'}}.get(kind,set())-set(action)
-    if missing:
-        raise ValueError(f'Missing fields for {kind}: {", ".join(sorted(missing))}')
-    # These fields explain a decision; they are never tool arguments or evidence.
-    explanatory={'read_source':('gap',),'finish':('reason_detail','finalization_reason')}.get(kind,())
-    for field in explanatory:
-        if field in action and (not isinstance(action[field],str) or not action[field].strip()):
-            raise ValueError(f'{kind} {field} must be nonempty text')
-    if 'question' in action and (not isinstance(action['question'],str) or not action['question'].strip()):
-        raise ValueError('question must name the research question being attempted')
+    if kind == 'finish':
+        for field in ('reason_detail','finalization_reason'):
+            if field in action and (not isinstance(action[field],str) or not action[field].strip()):
+                raise ValueError(f'{kind} {field} must be nonempty text')
+    elif kind != 'recall' and not decision_policy.enabled(state):
+        tool_contract.validate(rule, action)
     if kind != 'finish':
         feedback = require_decisions(state,action)
         if feedback:
@@ -825,21 +835,10 @@ def _execute_action(state, tools, action):
             state.data.setdefault('fact_checks',[]).append(dict(question=question,status='missing',source_ids=[],
                 detail='This question is being investigated; original support is not yet established.'))
     if kind=='search':
-        gap=action.get('gap')
-        if (state.data['usage']['search'] > 0 or 'gap' in action) and (not isinstance(gap,str) or not gap.strip()):
-            raise ValueError('Follow-up search requires gap: an important missing process fact and why current material cannot answer it')
         return directions.execute_research(state,action,lambda: tools.search(
             action['query'], provider_queries=action.get('provider_queries')))
     if kind=='read_source':
-        if not isinstance(action['source'],str):
-            raise ValueError('Source must be an ID or URL')
         mode = action.get('reading_mode','auto')
-        if mode not in ('auto','full','section','focused'):
-            raise ValueError('reading_mode must be auto, full, section or focused')
-        if mode == 'full' and action.get('query') is not None:
-            raise ValueError('Full reading uses a cursor, not a query')
-        if mode == 'section' and not action.get('query'):
-            raise ValueError('Section reading needs a query')
         options = {'reading_mode':mode} if state.config.adaptive_reading.get('enabled',False) else {}
         return directions.execute_research(state,action,lambda: tools.read_source(
             action['source'],action.get('location'),query=action.get('query'),

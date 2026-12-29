@@ -220,7 +220,7 @@ def cached_candidates(state, action, selected=None, *, unread_only=False, max_ch
     known_texts = [normalized(text) for text in known]
     for sid, entry in state.data['sources'].items():
         version = entry.get('version')
-        if not version or entry['status'] not in {'success', 'partial'}:
+        if not version or entry['status'] not in {'success', 'partial'} or store.target_match(sid) == 'mismatch':
             continue
         doc = store.document(sid, version)
         current = [r for r in entry.get('read_ranges', []) if r['version'] == version]
