@@ -6,7 +6,7 @@ import jsonschema
 import pytest
 
 from finmy.search.agent import SYSTEM_PROMPT, context_for, execute_action, run_agent, model_context
-from finmy.search.inspection import context_passages, pending_passages
+from finmy.search.inspection import accept_presentation, context_passages, pending_passages, require_decisions
 from finmy.search.state import SearchState
 from test_search_candidate_review import setup, saved, finish, offline
 
@@ -50,6 +50,27 @@ def test_system_prompt_groups_rules_without_inlining_dynamic_templates():
     examples = [line for line in SYSTEM_PROMPT.splitlines() if line.startswith('{"action":')]
     assert [json.loads(line)['action'] for line in examples] == ['read_source', 'read_source', 'finish']
     assert all(line in output for line in examples)
+
+
+@pytest.mark.parametrize('needs_review', [False, True])
+def test_prompt_actions_match_research_review_state(tmp_path, needs_review):
+    state, tools = setup(tmp_path, research_direction=dict(
+        enabled=True, version='v2', substantive_gain=True, question_driven=True))
+    if needs_review:
+        sid, _ = saved(tools, 'notice', 'The speaker approved the proposal.')
+        tools.read_source(sid, location={'block': 0})
+    ctx = context_for(state)
+    review = ctx['evidence_review']
+    assert bool(review['required_passage_ids']) == needs_review
+    actions = [json.loads(line) for line in SYSTEM_PROMPT.splitlines() if line.startswith('{"action":')]
+    for action in actions:
+        jsonschema.validate(action, review['response_schema'])
+    if needs_review:
+        # A valid empty exclusion map cannot settle an unreviewed passage.
+        cursor = next(a for a in actions if 'location' in a)
+        assert cursor['passage_exclusions'] == {}
+        accept_presentation(state, ctx)
+        assert require_decisions(state, cursor)['operation_deferred']
 
 
 @pytest.mark.parametrize('finalize', [False, True])

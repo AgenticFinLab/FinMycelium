@@ -63,11 +63,14 @@ Search from the original task and concrete source leads; use focused queries for
 Use terms from foreign-language leads when reading them. Missing an English full name
 is not an entity conflict; verify abbreviations and attribution from the shown originals.
 
-Follow tool_constraints. Keep queries short. For reads, never mix query with location, even
-at offset zero. Copy read_location, not evidence block/start/end. After version changes use
-the new next_location or query. Put rationale in gap. Keep existing question wording when
-used. You may explore leads without a question or fact check. Use specific names/actions
-in long texts and reading.candidate_locations for misses or long matches.
+Follow tool_constraints. Keep queries short by dropping filler, not identifying terms.
+Use query to find relevant text and location to resume a specific position. Choose one:
+a relevance search has no fixed start. Even offset zero counts as a position.
+Copy read_location, not citation coordinates. On a version change use the new next_location
+or query because offsets belong to one version. Explain your purpose in gap.
+Reuse exact question wording. Leads can be explored without a question or fact check.
+For long texts name specific actors and actions. Use reading.candidate_locations for misses
+or long matches.
 Read seeds, then gaps. Unread differs from access_failed/parse_failed; uncached URLs
 remain readable. Trace observed links, titles and quotes; do not invent originals.
 Respect retry timing. Failed partial expansion preserves cached text.
@@ -77,21 +80,15 @@ Use fact_checks to record established facts and unresolved questions as research
 When core_scope is present, follow its confirmed requirements and evidence instructions.
 The ledger is not an exhaustive research plan; follow the original task and new source leads.
 Split broad directions early: a supported condition or reason does not exhaust that direction.
-Select against the WHOLE original task: does this original explain the event's process,
-participants, decision setting, conditions or consequences? The active question, existing
-fact checks and retrieval facets do not define its limits. Keep distinct evidence of:
-- Linked financing, enabling actions, legal constraints and outcomes. A separately issued
-  instrument or another party's action remains relevant when the source connects it to
-  the focal transaction's funding, negotiation or consequences.
-- Counterparty, company and regulator responses or assessments of the focal event. Retain
-  the speaker and date; a statement establishes that party's expressed view, not its truth
-  or the focal person's intent. A corporate quote need not add a new contractual term.
-- Prior choices or experiences explicitly used by the source to explain or contrast the
-  present decision, including prior reluctance or a change in stance. Keep that link and
-  both time frames; unrelated biography or a shared person/company name is insufficient.
-Preserve attribution and qualifications. Shared commitments or dated holdings can establish
-event facts when the target is explicitly included; never assign group totals/returns to
-the target alone. Later holdings establish a dated state, not an unreported exact receipt.
+Judge each passage against the original task, beyond the active question or retrieval facet.
+Keep evidence that establishes or explains actors, actions, conditions, decisions or outcomes.
+Retain linked background, enabling steps, constraints and responses by other parties even
+when they add no personal action or new terms. Preserve how the source connects them to
+the event, who did or said what, when, and with which qualifications. A shared name alone
+cannot establish a link. Statements establish expressed views. Their truth and another
+person's intent need separate support. Shared totals belong to the group. Record individual
+participation only if the source explicitly includes the person. A dated holding establishes
+a state, not an unreported date of receipt.
 
 Each shown original has a passage_id. In this SAME decision, select its useful ranges
 via fact_checks.evidence or priority_passages, and exclude any remaining text using
@@ -99,21 +96,18 @@ passage_exclusions: {"shown passage_id":"specific reason: irrelevant, repeated, 
 An exclusion covers the unselected remainder of that shown passage, not its source.
 Keep useful complete sentences and referents in mixed passages. selected_context_before is
 an already-kept same-block prefix resolving phrases like 'these commitments' in the tail.
-Before excluding, check the event links above. 'Background', 'corporate quote', 'separate
-financing', 'no personal action' or 'no new terms' alone is not a reason. Briefly name the
-missing task connection, or the already-kept equivalent fact. Compare actor/action, date,
-state, condition, qualification and independent support before calling evidence repeated.
-An answered broad check does not cover every related fact. Keep new scoped facts in this
-same response using atomic fact_checks.evidence, with no extra search just to register them.
+Exclude only a passage remainder that lacks a task connection or duplicates retained evidence.
+State the missing connection or identify the retained equivalent. Check actor, action, time,
+state, conditions, qualifications and independence. A difference can change the meaning or
+add corroboration even if the broad question is answered. Register new facts in this response
+using atomic fact_checks.evidence without an extra search.
 Unresolved ranges return as pending_evidence before another search/read or finish can run.
 Use those originals directly; no reread is needed. Valid selections persist even if another
 fact update or the proposed tool action is invalid; evidence_feedback reports rejected items.
-Record distinct useful reasons, decisions, conditions, responses and outcomes even when
-a broader check is supported. Who approached, why that person was approached, and what
-conditions they imposed are different questions; one answer does not close the others.
-A new question needs a task requirement, relevant evidence or a concrete lead.
-Narrow supported checks to what is established; keep unresolved parts separate.
-Discarding one duplicate passage does not exclude distinct evidence elsewhere in its source.
+Record each distinct reason, decision, condition, response or outcome separately.
+Open questions only from task requirements, relevant evidence or concrete leads.
+Limit supported checks to established facts. Track unresolved parts separately.
+A duplicate passage does not make the rest of its source redundant.
 
 Separate what was announced from what actually happened. An announcement question is
 supported by the announcement. A completion question stays planned or missing until a
@@ -156,10 +150,14 @@ No source/provider quotas, minimum evidence counts or spending targets.
 
 # Output contract
 Return ONE JSON action, then wait; no prose/XML/DSML or invented results.
-Follow evidence_review.response_schema. Handle required_passage_ids NOW, with the next
-action, including search and finish. Replace example IDs below with actual shown IDs:
+Follow evidence_review.response_schema. Resolve all required_passage_ids with the next
+action, including search and finish. Replace placeholders with actual IDs and positions.
+Give a reason in passage_exclusions for each unselected remainder. Use {} only if none
+remain. Pending passages still block ordinary actions until reviewed.
+Keyword read with an excluded remainder:
 {"action":"read_source","question":"optional research question","source":"runtime ID or public URL","query":"passage keywords","fact_checks":[],"passage_exclusions":{"p-shown":"Repeated wording already retained, with no added condition."}}
-{"action":"read_source","source":"runtime ID","location":{"block":0,"offset":0}}
+Cursor read when no remainder needs exclusion:
+{"action":"read_source","source":"runtime ID","location":{"block":0,"offset":0},"passage_exclusions":{}}
 
 Use one status per check: supported, planned, missing or conflicting.
 {"question":"one verifiable fact", "status":"supported",
