@@ -39,6 +39,49 @@ The six-call window, per-case search/read counts, pending judgments and unresolv
 gaps survive restart. Newly discovered questions can join the same active window;
 they do not restart it. Exhaustion retains the missing evidence and its reason.
 
+### 补救窗口如何消耗
+
+模型申请结束或程序发现[研究停滞](search-substantive-gain.md#两种进展如何影响收尾)时，先检查是否还有可执行的补救步骤。补救沿用原有研究循环，继续使用同一份证据账本和剩余额度。
+
+```mermaid
+flowchart TD
+    A["准备下一轮"] --> B{"已到收尾预留或上下文超限？"}
+    B -->|是| F["检查收尾条件"]
+    B -->|否| C{"申请结束或触发软停滞？"}
+    C -->|否| R["常规研究与证据判断"]
+    C -->|是| D{"还有可执行的补救或复核？"}
+    D -->|有| R
+    R --> A
+    D -->|无| F
+    F --> G{"还能完成收尾请求？"}
+    G -->|能| H["核对选材、交付与缺口"]
+    G -->|不能| E["按中断原因检查应急交接条件"]
+    H -->|可修正且有额度| F
+    H -->|已完成核查| P["保存材料与未解决项"]
+    E -->|符合条件| P
+    E -->|不符合条件| X["保留断点与停止原因"]
+    classDef ink fill:#203B89,stroke:#13285D,color:#FFFFFF
+    classDef sun fill:#FFDA65,stroke:#B37A13,color:#17254B
+    classDef sky fill:#E8EFFF,stroke:#5574B4,color:#152D64
+    class A,R,F,P ink
+    class B,C,D,G sun
+    class E,H,X sky
+```
+
+图中展示正常研究与收尾的主路径。用户暂停、权限和配置错误另按[中断与恢复规则](../person-epg/search/4-execution-and-workbench.md#出错后从哪里继续)处理。程序按模型调用总额度预留一至两次收尾机会，默认预留两次。补救不能借用这部分额度。
+
+**窗口按模型调用消耗，尝试按关联动作登记。** 从 `source_recovery.started_call` 起，累计模型调用数增加六次后不再提供这批补救步骤。窗口内新增问题或恢复任务都不会重新计时。每项缺口最多登记一次替代搜索和三次阅读。
+
+排查时先对比模型实际收到的 `source_recovery.next_steps` 与执行结果，再查对应条目的 `search_attempts`、`read_attempts`。程序通过缺口原文或关联问题识别动作。模型改查其他问题、动作被暂缓，都可能消耗窗口却没有相应的补救记录。因此，窗口耗尽不能证明所有线索都已查过。
+
+### 结束研究后如何判断交付
+
+1. **看停止原因。** 主动结束、实质停滞、路径受阻和额度耗尽分别记录。低收益只说明继续查找的价值下降，不能证明某项行动没有发生。
+2. **看交付方式。** 实质增益策略开启时，模型额度耗尽、收尾视图仍超限或收尾输出被截断等情况可触发应急交接。程序只组装已展示、已保留且通过原件校验的区间。核对 `handoff_mode`、`research_complete` 和遗漏记录。原件完整性校验失败时应先修复归档。
+3. **看构建资格。** 核对实际进入样本的原文和 `scope_coverage`。检索状态为 `finished` 也不能代替本次交付的覆盖检查与人工确认。
+
+[补救记录](../../finmy/search/review.py) · [应急交接](../../finmy/search/finalization.py) · [补救与恢复测试](../../tests/test_search_source_recovery.py)
+
 ## Freeze and compatibility
 
 Core citations are allocated before other citations and gain-marked passages.

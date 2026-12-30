@@ -43,6 +43,12 @@ python -m finmy.search.raw_log "output/search/<task_id>/runs/initial" --decision
 
 回放不调用模型，也不重新执行工具。它恢复的是 [记忆字段](../../../finmy/search/raw_log.py)，不能用导出的 JSON 覆盖 `run.json`。完整性校验通过也不代表证据充分或 Build 已通过。
 
+### 为什么回放看不到某个问题的暂缓理由
+
+`memory_commit` 只记录 [FIELDS](../../../finmy/search/raw_log.py) 选中的字段。回放可还原 `fact_checks` 和 `research_path_rejections`，但不含 `question_deferrals`。问题仍显示 `missing` 时，不能据此推断当轮还计划继续查它。
+
+核对当前暂缓理由，查原任务 `run.json` 的 `question_deferrals`。追查历史变动，先在 `trace.jsonl` 找 `question_deferrals` 的采纳记录和后续 `question_reopened`，再按决策编号核对模型回复里的 `defer_questions` 及是否发生回滚。模型提出暂缓、程序接受和之后重新打开是三个不同的动作。
+
 ## 6.3 归档与故障处理
 
 归档时保留整个任务目录的相对结构。运行目录在 `runs/<run_id>/`，原件在任务级 `sources/`。日志可能含完整提示词、回复和原文，按原始研究材料控制访问权限。

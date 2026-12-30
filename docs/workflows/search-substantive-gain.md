@@ -31,3 +31,26 @@ python -m finmy.search.recover --run-dir /path/to/task/runs/initial
 ```
 
 No model/network call is required. Recovery is restricted to budget/context/finalization failures; it does not override a normal completed handoff. Check `selection.json` for omissions and review flags. Run `python -m pytest -q tests/test_search_substantive_gain.py` and the existing search integration tests before a fresh evaluation. Compare against V2 with the same 80-call ceiling; measure factual/context coverage, actual substantive gain streaks, and stopping reason, not merely fewer calls.
+
+## 两种进展如何影响收尾
+
+**新材料能推动阅读，却未必改变已有判断。** 因此要把同一 `decision_call` 下的两条记录放在一起看。它们都含有 `consecutive_no_gain`，但清零条件不同。
+
+| 轨迹事件 | 什么算进展 | 对下一轮的影响 |
+| --- | --- | --- |
+| `research_progress` | 新字符、新来源、新标记、已复核区间或原文版本变化 | 说明执行仍在推进。未启用实质增益策略时，这条记录用于判断阅读停滞 |
+| `substantive_progress` | 有已展示且保留的原文支持，新增或加强了既有认识，并通过增益核验 | 默认 v2 策略用它决定何时重新定向、何时考虑收尾 |
+
+默认配置下，连续三次判定无实质增益后，下一次常规决策会从原任务和未解问题重新选择方向。同一段停滞只触发一次。反思随普通动作提交，不额外调用模型，也不清零计数。若已进入收尾，收尾优先。
+
+以下条件分别计数，任一达到都可能改变流程，不能把它们按轮次串成固定步骤。
+
+| 条件 | 处理 |
+| --- | --- |
+| 连续六次已结算的无实质增益判断 | 触发实质停滞。等待语义复核的轮次可暂缓增加这一计数 |
+| 上次有效增益后已有八轮实际提供分类或语义复核机会，仍无增益 | 同样触发实质停滞，避免待审队列无限延长研究 |
+| 研究策略连续拒绝五次 | 触发路径停滞。放行并执行研究动作后清零，其他工具错误不计入此项 |
+
+停滞触发后仍要检查[有限补救窗口](search-scope-recovery.md#补救窗口如何消耗)。因停滞进入收尾时，模型声称已有充分支持也不能消除缺口。程序将该轮的 `supported` 结束理由改为 `low_gain`，并记录触发原因。
+
+[执行进展](../../finmy/search/progress.py) · [实质增益](../../finmy/search/research_gain.py) · [反思触发](../../finmy/search/reflexion.py) · [路径拒绝](../../finmy/search/decision_policy.py)
