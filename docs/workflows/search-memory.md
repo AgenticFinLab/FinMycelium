@@ -1,6 +1,6 @@
 # Search working memory
 
-The research agent reads a working view of the persisted `SearchState` and versioned source texts. A question can span several decisions and sources. The working view keeps the active question and recent originals available, with local recall for earlier records. Evidence decisions and the final handoff use the persisted positions. See the [person Event search design](../person-epg/search/0-overview.md).
+The research agent reads a working view of the persisted `SearchState` and versioned source texts. A question can span several decisions and sources. The working view keeps the active question and recent originals available, with recall limited to earlier records in the same task. Evidence decisions and the final handoff use the persisted positions. See the [person Event search design](../person-epg/search/0-overview.md).
 
 ## Layers
 
@@ -12,13 +12,13 @@ On each decision the projection uses the current authoritative state, including 
 
 ## Recall
 
-When `memory_view` is shown, the research phase permits a local read-only JSON action:
+When `memory_view` is shown, the research phase permits a read-only JSON action on this task's records:
 
 ```json
 {"action":"recall","type":"fact","ids":["Q-..."]}
 ```
 
-`type` accepts `fact`, `source`, `evidence`, `history`, `direction`, `path` and `gain`. Use `ids` (1–8), `query` (local lexical match), or neither to browse. For another page repeat the selector and pass `next_cursor` as `cursor`. Records exceeding one page are recoverable as exact serialized JSON fragments. Cursor fingerprints reject changed records instead of returning ambiguous offsets. Source and evidence memory returns saved metadata and coordinates, not a new document read. Continue to use `read_source` for original passages. The model must use exact saved questions and the existing schema for `fact_checks` updates; memory IDs are not `fact_ids` or citation IDs.
+`type` accepts `fact`, `source`, `evidence`, `history`, `direction`, `path` and `gain`. Choose `ids` (1–8) for direct lookup or `query` for ranked retrieval. Omit both to browse. With structural memory enabled, query recall combines exact matches and BM25 with optional dense retrieval. Hosted embeddings can make a separate API request. Only automatic retrieval uses direct links to the active direction. See [how to check ranking and injection](../person-epg/search/4-execution-and-workbench.md#44-按决策核对轨迹). For another page repeat the selector and pass `next_cursor` as `cursor`. Records exceeding one page are recoverable as exact serialized JSON fragments. Cursor fingerprints reject changed records instead of returning ambiguous offsets. Source and evidence memory returns saved metadata and coordinates, not a new document read. Continue to use `read_source` for original passages. The model must use exact saved questions and the existing schema for `fact_checks` updates; memory IDs are not `fact_ids` or citation IDs.
 
 Recall is governed by the existing pending-evidence gate and is prohibited during reserved finalization. A recall action uses one existing model decision and no search/read-source budget. It does not assert new evidence gain; repeated recalls can trigger the existing no-progress stop. The last actual search/read query remains the retrieval focus, not a memory lookup query. The system automatically restores relevant fact/source details and related operation hints without an additional model call.
 

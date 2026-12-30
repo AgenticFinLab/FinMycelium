@@ -8,10 +8,10 @@
 
 | 文档 | 要解决的问题 |
 | --- | --- |
-| [1 · 任务与来源](1-task-and-sources.md) | 从已确认的 Event 取得哪些输入，如何区分候选 URL、来源和原文版本 |
-| [2 · 研究、阅读与判断](2-research-and-reading.md) | Agent 如何追查问题、阅读正文、比较新增信息和决定结束 |
+| [1 · 任务与来源](1-task-and-sources.md) | 从已确认的 Event 取得哪些输入，如何区分来源版本并[核对目标原件](1-task-and-sources.md#13-抓取成功后怎样确认原件) |
+| [2 · 研究、阅读与判断](2-research-and-reading.md) | Agent 如何追查问题、阅读正文、判断进展，[每次决策能看到什么](2-research-and-reading.md#24-每次决策能看到什么) |
 | [3 · 原文选择与交接](3-evidence-and-handoff.md) | 如何固定证据核心，补入上下文，处理超预算并验证实际交付 |
-| [4 · 配置、工作台与恢复](4-execution-and-workbench.md) | 新任务使用哪些默认值，如何辨认有缺口的材料、复现交接并交给 Builder |
+| [4 · 配置、工作台与恢复](4-execution-and-workbench.md) | 如何配置与恢复任务、复现交接、[按决策核对轨迹和输入用量](4-execution-and-workbench.md#44-按决策核对轨迹) |
 | [5 · 贯通示例](5-example.md) | 一份访谈、一份公告与一个待核实问题怎样进入同一次交接 |
 
 ## 0.2 六步与产物

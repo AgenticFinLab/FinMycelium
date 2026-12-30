@@ -38,6 +38,89 @@ Ark Embedding 遇到连接或读取超时等网络异常时，首次请求后最
 
 排查某项事实缺失时，可依次查看候选来源、正文获取状态、展示过的原文位置、核心选取与额度舍弃、最终 `sample_ranges`，最后再查 Builder 使用了哪些引文。这样可以区分需要补资料、调整阅读、检查组装或核对人物归属的情况。
 
+## 4.4 按决策核对轨迹
+
+从任务目录打开 `runs/initial/trace.jsonl`。先看最近一条适用于该轮的 `trace_profile`，核对代码、系统提示和配置的 SHA256。再按 `decision_call` 聚合同一次决策。模型重试沿用决策编号，每次实际请求有独立的 `model_call`。
+
+```mermaid
+flowchart LR
+  D["决策编号<br/>decision_call"]
+  D --> R["多路召回与融合排名"]
+  R --> V["裁剪与实际注入位置"]
+  D --> A["工具动作指纹"]
+  A --> G["发起轮与复核轮<br/>关联新增证据"]
+  D --> T["请求编号<br/>model_call"]
+  T --> L["输入 Token 账本<br/>按模块分摊"]
+  classDef rootNode fill:#172F67,stroke:#172F67,color:#FFF1C5
+  classDef memory fill:#315BAC,stroke:#315BAC,color:#F5F7FF
+  classDef action fill:#9BD1DD,stroke:#679DBD,color:#112B4D
+  classDef usage fill:#F3BD30,stroke:#E2A922,color:#1A2D54
+  class D rootNode
+  class R,V memory
+  class A,G action
+  class T,L usage
+  linkStyle default stroke:#7888A4,stroke-width:1.4px
+```
+
+| 要查的问题 | 在轨迹中怎样核对 |
+| --- | --- |
+| 召回后是否真正展示 | 查 `context_size.memory_trace`。比较 `rankings` 的各路和融合前十名与 `injected` 的实际条目。用 `level` 区分索引和详情。`start` 从序列化后的用户消息第 0 个字符起算，长度为 `chars` |
+| 缺的是条目还是详情 | 查 `omitted` 中未展示的来源和事实，再查 `detail_denied` 中未展开的条目。待复核项另看 `review.deferred`，区分 `original_unavailable` 和 `context_limit` |
+| 哪次动作带来了增量 | 查 `action_completed.action_sha256` 辨认动作。用 `direction_id` 和 `origin_call` 关联 `direction_attempt` 与 `direction_review`。看 `resolved_call`、`outcome` 和 `gain_ids`，复核可能晚于发起。暂缓的动作没有执行指纹 |
+| 输入用量花在哪里 | 查 `model_attempt.token_ledger`，按 `model_call` 去重。总量取服务商上报的输入，含缓存命中。各模块默认按 UTF-8 字节权重估算。可将 `FINMY_SEARCH_TOKENIZER_JSON` 指向匹配的本地分词器文件，加载失败时回退到字节权重 |
+
+记忆轨迹和账本只写入日志，不加入模型输入。显式召回的结果虽然出现在反馈区，账本仍归入 `memory`。分项用于比较上下文组成，计费以服务商记录为准。[记忆轨迹](../../../finmy/search/memory_trace.py) · [输入账本](../../../finmy/search/token_ledger.py)
+
+### 离线核对输入用量
+
+在已有检索任务目录用 Bash 运行。脚本只读轨迹，逐次比较各分项合计与上报总量。输出依次为决策编号、请求编号、输入总量和核对结果。正常为 `OK`。旧轨迹缺少账本或服务商未上报用量时显示 `N/A`，不能按零计算。
+
+```bash
+python - runs/initial/trace.jsonl <<'PY'
+import json
+import sys
+
+attempts = {}
+with open(sys.argv[1], encoding="utf-8") as trace:
+    for line in trace:
+        row = json.loads(line)
+        if row.get("action") == "model_attempt" and "model_call" in row:
+            attempts[row["model_call"]] = row
+if not attempts:
+    print("N/A")
+for call, row in attempts.items():
+    ledger = row.get("token_ledger") or {}
+    total = ledger.get("input_tokens")
+    parts = ledger.get("estimated_by_section")
+    status = "N/A"
+    if total is not None and parts is not None:
+        status = "OK" if sum(parts.values()) == total else "MISMATCH"
+    print(row.get("decision_call", "-"), call, total if total is not None else "-", status)
+PY
+```
+
+### 离线回归
+
+按[环境说明](../../../ENVIRONMENT.md)配置 Python 3.12、检索依赖和同级 `lmbase`。在仓库根目录激活虚拟环境并安装 `pytest` 后，用 Bash 运行以下测试，无需真实搜索或模型密钥。
+
+```bash
+export PYTHONPATH="$PWD/../lmbase"
+python -m pytest -q \
+  tests/test_search_{context_projection,recent_floor,semantic_floor,state_context}.py \
+  tests/test_search_{tool_contract,target_match,semantic_memory,memory_trace}.py \
+  tests/test_search_{decision_trace,trace_gain,rank_trace,token_ledger}.py
+```
+
+确认测试通过。重点核对错页不会新增已读区间、受限窗口会优先保留最近动作和可完整放入的待审原文、重试不重复计算同一次请求的用量。
+
+全量回归另需[通用流水线环境](../../workflows/sparse-rag-build.md)、`pypdf`、Playwright 和本机 Chromium。将 `FINMY_TEST_CHROMIUM` 设为浏览器可执行文件的绝对路径。Linux 最小环境还应检查浏览器依赖和字体。继续在仓库根目录运行以下命令。
+
+```bash
+python -m pytest -q -rs
+```
+
+检查输出中的失败和跳过项。未设置 `FINMY_TEST_CHROMIUM` 时，人物图的视口测试会被跳过。
+
 ## 复读、渠道和交接
 
 - 新任务沿用工作区覆盖项。旧表单若保存了整套内部默认值，升级时只恢复表单无法设置的默认策略，显式局部关闭仍有效。历史任务沿用自身快照。

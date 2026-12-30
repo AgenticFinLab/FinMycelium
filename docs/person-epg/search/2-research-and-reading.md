@@ -28,3 +28,53 @@
 默认分层 v2 策略连续三次没有被采纳的实质增量时，在下一次常规决策中让模型回看原任务和未解问题。模型可随下一步动作附至多 500 字符的策略反思。同一段停滞最多触发一次，原文、事实判断和累计用量继续保留。进入收尾时，收尾优先。[触发条件与三种配置](../../workflows/search-memory.md#stagnation-triggered-context-reset-and-lightweight-reflexion)
 
 模型可主动结束，系统也可因调用余额、上下文、连续低收益或重复路径而进入收尾。人物事件的普通收尾会把明确标为 `conflicting` 的问题并入已有的一次缺口复核。复核优先比较本人表述和他人转述，核对谁做决定、金额归谁、行动先后。已有未展示材料时仍为相关原文留出空间。强制收尾遵守原上限。保留无法消解的分歧，缺少记录不能证明行动没有发生。[工作台状态与交接](4-execution-and-workbench.md)
+
+## 2.4 每次决策能看到什么
+
+下图按发送顺序对照调整前后的常规研究轮。星黄标出前移的增益规则和后移的研究进度。深蓝表示系统指令与任务约束，群青表示来源与记忆，浅蓝表示线索、操作与证据复核，淡黄表示反馈与其他研究状态。各段等宽，实际用量见[输入账本](4-execution-and-workbench.md#44-按决策核对轨迹)。
+
+```mermaid
+---
+config:
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+---
+block-beta
+  columns 16
+  m["调整前"] m1["系统<br/>指令"] m2["任务<br/>约束"] m3["线索<br/>状态"] m4["执行<br/>进度"] m5["阶段<br/>预算"] m6["研究<br/>范围"] m7["增益<br/>规则"] m8["近期<br/>反思"] m9["研究<br/>进度"] m10["上轮<br/>反馈"] m11["来源<br/>记录"] m12["历史<br/>事实"] m13["记忆<br/>索引"] m14["近期<br/>操作"] m15["证据<br/>复核"]
+  n["调整后"] n1["系统<br/>指令"] n2["任务<br/>约束"] n3["增益<br/>规则"] n4["线索<br/>状态"] n5["来源<br/>记录"] n6["历史<br/>事实"] n7["记忆<br/>索引"] n8["近期<br/>操作"] n9["证据<br/>复核"] n10["上轮<br/>反馈"] n11["研究<br/>范围"] n12["近期<br/>反思"] n13["执行<br/>进度"] n14["研究<br/>进度"] n15["阶段<br/>预算"]
+  classDef base fill:#D7DEEB,stroke:#A2B1C8,color:#203354
+  classDef rule fill:#172F67,stroke:#172F67,color:#FFF1C5
+  classDef memory fill:#315BAC,stroke:#315BAC,color:#F5F7FF
+  classDef tool fill:#9BD1DD,stroke:#679DBD,color:#112B4D
+  classDef focus fill:#F7E3A4,stroke:#DBBC64,color:#352A11
+  classDef anchor fill:#F3BD30,stroke:#E2A922,color:#1A2D54
+  class m,n,m5,n15 base
+  class m1,m2,n1,n2 rule
+  class m11,m12,m13,n5,n6,n7 memory
+  class m3,m14,m15,n4,n8,n9 tool
+  class m4,m6,m8,m10,n10,n11,n12,n13 focus
+  class m7,m9,n3,n14 anchor
+```
+
+仅在存在 `memory_view` 时按下排组织工作上下文。增益规则紧随任务约束，进度和剩余额度靠近下一次决策。显式 `recall` 的结果跟随上轮反馈。人物任务中与研究要求完全重复的目录内容可省略，原始任务快照仍然保留。
+
+当来源很多、窗口放不下时，可从三处核查缺失的内容。
+
+1. **原文复核**　查看 `memory_trace.review`。空间允许时，为一条完整的待复核原文留位。旧原文不可用或放不下时，不能据此判为重复。
+2. **近期操作**　常规研究轮先为下一份排队原文保留来源索引，再尝试放入最近一次动作。空间紧张时可只保留定位信息，最多回看最近三次。上轮反馈单独保留。
+3. **研究进度**　在问题驱动的常规研究轮，查看 `research_workspace.progress.decision_reason`。预算允许时，最多补回一条未显示的同一问题缺口或暂缓理由。它解释之前的选择，不能用作原文证据。
+
+### 校验下一步动作
+
+以本轮 `allowed_actions` 为准。搜索、阅读和召回共用参数定义。压缩版可以省略部分字段说明，执行前仍检查完整规则。参数校验失败时，修正参数后再试。该轮模型调用已计数，工具请求尚未发出。
+
+| 动作 | 提交前核对 |
+| --- | --- |
+| `search` | 填写 `query`。已有搜索请求后，补搜须用 `gap` 说明现有材料为何不足 |
+| `read_source` | 必填 `source`，不可同时传 `query` 和 `location`。开启自适应阅读时，`section` 必须给关键词，`full` 必须省略关键词 |
+| `recall` | 必填 `type`。可按 1–8 个 `ids` 取回，或用 `query` 查询。两者都省略时分页浏览 |
+| `finish` | 人物任务启用 v2 实质增量判断时，填写 `reason`、`gaps` 和 `person_evidence`。后者包含 `status`、`detail`、`questions`，标为 `supported` 时至少列出一个对应的人物核查问题 |
+
+[上下文顺序](../../../finmy/search/agent.py) · [分层记忆](../../../finmy/search/memory.py) · [动作参数](../../../finmy/search/tool_contract.py) · [收尾协议](../../../finmy/search/finalization.py)
