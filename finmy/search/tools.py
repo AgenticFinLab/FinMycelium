@@ -4,6 +4,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, replace
 from urllib.parse import urlsplit
+from . import raw_log
 from .sources import SourceStore
 from .errors import SearchConfigurationError, api_configuration_error
 from .state import LimitReached, digest, write_json
@@ -97,6 +98,15 @@ def http_transport(provider, payload, config):
     response = requests.post(url, json=payload, headers=headers, timeout=config.search_timeout)
     response.raise_for_status()
     return response.json()
+
+
+def _provider_snapshot(payload, response):
+    # Error envelopes can echo credentials. Retain the code, never their free text.
+    if isinstance(response, dict):
+        code = response.get('error_code', response.get('code'))
+        if response.get('error') or code not in (None, 0, 200):
+            return dict(request=payload, error_code=code if type(code) is int else None)
+    return dict(request=payload, response=response)
 
 
 def normalize(provider, response):
@@ -211,11 +221,19 @@ class SearchTools:
                 continue
             started = time.monotonic()
             self.state.trace(dict(action='provider_started',provider=provider,query=queries[provider]))
+            search_call = self.state.data['usage']['search']
+            received = False
             try:
                 response = self.transport(provider, payload, config)
+                received = True
+                snapshot = _provider_snapshot(payload, response)
+                event = raw_log.record(self.state, 'provider_response', snapshot,
+                                       provider=provider, search_call=search_call)
                 items = normalize(provider, response)[:config.results_for(provider)]
-                write_json(self.state.run_dir / 'responses' / (str(self.state.data['usage']['search']) + '.json'),
-                           dict(provider=provider, request=payload, response=response))
+                if 'response' not in snapshot:
+                    raise ValueError('Provider reported failure')
+                write_json(self.state.run_dir / 'responses' / (str(search_call) + '.json'),
+                           dict(provider=provider, blob=event['blob']))
                 ids = []
                 for item in items:
                     sid = self.sources.register(item['url'],title=item['title'],
@@ -230,7 +248,12 @@ class SearchTools:
                 self.state.data['cache'][key] = ids
                 found.extend(ids)
                 outcomes.append(dict(provider=provider,query=queries[provider],status='success' if ids else 'no_results'))
+            except raw_log.RawLogError:
+                raise
             except Exception as exc:
+                if not received:
+                    raw_log.record(self.state, 'provider_failure', dict(request=payload, error_type=type(exc).__name__),
+                                   provider=provider, search_call=search_call)
                 outcomes.append(dict(provider=provider,query=queries[provider],status='failed',error_type=type(exc).__name__))
                 configuration_error = (exc if isinstance(exc, SearchConfigurationError)
                                        else api_configuration_error(exc, provider + ' search API'))

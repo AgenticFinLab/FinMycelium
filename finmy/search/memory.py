@@ -344,22 +344,10 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
     if not resetting and current_sid not in source_map:
         current_sid = next((sid for sid, row in source_map.items() if row.get('url') == current_sid), None)
     queue_ids = list(dict.fromkeys(r['source_id'] for r in queued))
-    related_facts = sorted(checks, key=lambda c: (-_score(query, c['question']),
-                                                   c['status']=='supported', c['question']))
-    active_facts = [c for c in related_facts if query and _score(query, c['question']) > 0][:FACT_DETAILS]
     if compact_finish:
         # Only unresolved questions need detailed inspection at finish; the
         # complete supported ledger remains authoritative on disk.
         checks = [c for c in checks if c['status'] != 'supported']
-        related_facts = [c for c in related_facts if c['status'] != 'supported']
-    if view.get('phase') == 'finalize':
-        active_facts = [c for c in related_facts if c['status'] != 'supported'][:FACT_DETAILS]
-    # Keep the current/pending carriers navigable; also recall relevant saved
-    # candidate metadata even if no fact check has cited those sources yet.
-    related_sources = sorted(source_map, key=lambda sid: (-_score(query,
-        _searchable('source', state.data['sources'].get(sid, {}))), sid))
-    related_sources = [sid for sid in related_sources if query and _score(query,
-        _searchable('source', state.data['sources'].get(sid, {}))) > 0][:SOURCE_DETAILS]
     from . import structural_memory
     if structural_memory.enabled(state) and view.get('phase') != 'finalize' and not resetting:
         records = _records(state.data,'fact')
@@ -367,6 +355,17 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
         active_facts = [records[mid] for mid in matches[:FACT_DETAILS]]
         records = _records(state.data,'source')
         related_sources = structural_memory.rank(state,'source',records,query)[:SOURCE_DETAILS]
+    else:
+        related_facts = sorted(checks, key=lambda c: (-_score(query, c['question']),
+                                                       c['status']=='supported', c['question']))
+        if view.get('phase') == 'finalize':
+            active_facts = [c for c in related_facts if c['status'] != 'supported'][:FACT_DETAILS]
+        else:
+            active_facts = [c for c in related_facts if query and _score(query, c['question']) > 0][:FACT_DETAILS]
+        related_sources = sorted(source_map, key=lambda sid: (-_score(query,
+            _searchable('source', state.data['sources'].get(sid, {}))), sid))
+        related_sources = [sid for sid in related_sources if query and _score(query,
+            _searchable('source', state.data['sources'].get(sid, {}))) > 0][:SOURCE_DETAILS]
     from .research_direction import question_driven
     if workspace is not None and question_driven(state) and not compact_finish:
         frontier = workspace['frontier']

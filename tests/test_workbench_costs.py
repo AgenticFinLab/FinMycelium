@@ -3,6 +3,7 @@ from decimal import Decimal as D
 
 import pytest
 
+from finmy.search import raw_log
 from finmy.workbench import pricing
 from finmy.workbench.cost_panel import cost_label
 from finmy.workbench.task_cost import build_cost, search_cost
@@ -17,6 +18,12 @@ USAGE = dict(prompt_tokens=1000, completion_tokens=100, prompt_tokens_details={'
 def save(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value))
+
+
+def exa_receipt(run, total):
+    response = dict(costDollars={'total': total}, text='PRIVATE TEXT')
+    blob = raw_log._store(run, dict(request={'query': 'q'}, response=response))
+    save(run/'responses/1.json', dict(provider='exa', blob=blob))
 
 
 def trace(path, events):
@@ -57,8 +64,7 @@ def test_search_mixed_receipts_retry_cache_and_resumed_config(tmp_path):
         events.extend([dict(action='provider_started', provider=provider),
                        dict(action='provider_result', provider=provider, status=status)])
     trace(run, events)
-    save(run/'responses/1.json', dict(provider='exa', response={'costDollars': {'total': 0.007},
-                                                               'text': 'PRIVATE TEXT'}))
+    exa_receipt(run, 0.007)
     cfg = dict(status='finished', usage=dict(model=3, search=3), config={'lm_name': KIMI},
                config_history=[dict(time='2026-12-04T04:00:00Z', config={'lm_name': FLASH})])
     cost = search_cost(run, cfg)
@@ -71,7 +77,7 @@ def test_search_mixed_receipts_retry_cache_and_resumed_config(tmp_path):
     assert [model_line[k] for k in ('input_tokens', 'cached_tokens', 'output_tokens')] == [1000, 200, 100]
     assert cost == search_cost(run, cfg)
     # A late receipt updates the result; an explicit reported zero is a priced call.
-    save(run/'responses/1.json', {'provider': 'exa', 'response': {'costDollars': {'total': 0}}})
+    exa_receipt(run, 0)
     assert bounds(search_cost(run, cfg), 'reported', 'USD') == (D(0), D(0))
 
 
@@ -123,7 +129,7 @@ def test_direct_deepseek_and_exa_combine_in_usd(tmp_path):
                      dict(action='model_response', model_call=1, usage=USAGE, time=day),
                      dict(action='provider_started', provider='exa'),
                      dict(action='provider_result', provider='exa', status='success')])
-    save(tmp_path/'responses/1.json', dict(provider='exa', response={'costDollars': {'total': 0.007}}))
+    exa_receipt(tmp_path, 0.007)
     cost = search_cost(tmp_path, dict(status='finished', config={'lm_name': model}, usage={'model': 1, 'search': 1}))
     assert bounds(cost, 'combined', 'USD') == (D('0.0073612'),) * 2
     holiday = pricing.timestamp('2026-10-06T01:30:00Z')

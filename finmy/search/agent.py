@@ -7,7 +7,7 @@ import time
 from .errors import SearchConfigurationError, EmbeddingUnavailable, api_configuration_error
 from .state import LimitReached, digest, search_fingerprint, write_json
 from .tools import search_constraints
-from . import tool_contract
+from . import raw_log, tool_contract
 from .sources import SourceStore, canonical_url
 from .metadata import publication_metadata
 from .html import navigation_hints
@@ -219,6 +219,11 @@ _keyword, _cursor = tool_contract.read_examples()
 SYSTEM_PROMPT = SYSTEM_PROMPT.replace('<keyword-read>', _keyword).replace('<cursor-read>', _cursor)
 
 
+def model_messages(context):
+    return [{'role': 'system', 'content': SYSTEM_PROMPT},
+            {'role': 'user', 'content': model_context(context)}]
+
+
 class LmbaseModel:
     """Lazy existing lmbase connection, no SDK retries hidden from task accounting."""
     def __init__(self, config):
@@ -230,6 +235,7 @@ class LmbaseModel:
         self.last_stream_metrics = None
 
     def __call__(self, context):
+        self.last_partial_content = None
         self.last_usage = None
         self.last_request_options = None
         self.last_finish_reason = None
@@ -261,9 +267,7 @@ class LmbaseModel:
             raise SearchConfigurationError('Configure search model output token limit explicitly before retrying.')
         self.last_request_options = request_record(params)
         try:
-            raw = stream_action(self, params,
-                [{'role':'system','content':SYSTEM_PROMPT},
-                 {'role':'user','content':model_context(context)}])
+            raw = stream_action(self, params, model_messages(context))
         except Exception as exc:
             configuration_error = api_configuration_error(exc, 'Search model API')
             if configuration_error:
@@ -777,7 +781,7 @@ def execute_action(state, tools, action, *, semantic_review_ids=(), semantic_rev
         if decision_policy.enabled(state) and not feedback.get('operation_deferred'):
             state.data['research_policy_rejections'] = 0
         # The run loop must account for the action actually executed, including
-        # fallback research. Original proposal remains in model_response trace.
+        # fallback research. The model_response trace links to the original proposal.
         return dict(feedback, executed_action=action)
     feedback = _execute_action(state,tools,action)
     record_source_recovery(state,action,feedback)
@@ -941,6 +945,7 @@ def action_fingerprint(action, feedback):
 
 
 def run_agent(state, tools, model=None, *, max_steps=None):
+    raw_log.resume(state)
     try:
         return _run_agent(state, tools, model, max_steps=max_steps)
     except EmbeddingUnavailable as exc:
@@ -989,8 +994,10 @@ def _run_agent(state, tools, model=None, *, max_steps=None):
     state.data.pop('stop_reason', None)
     state.data.pop('completed_at', None)
     state.data['status']='running'
-    state.trace(dict(action='trace_profile', schema=1, code_sha256=search_fingerprint(),
-                     prompt_sha256=digest(SYSTEM_PROMPT.encode()), config_sha256=digest(asdict(state.config))))
+    profile = dict(schema=1, code_sha256=search_fingerprint(),
+                   prompt_sha256=digest(SYSTEM_PROMPT.encode()), config_sha256=digest(asdict(state.config)))
+    raw_log.record(state, 'profile', profile)
+    state.trace(dict(action='trace_profile', **profile))
     while max_steps is None or steps<max_steps:
         state._trace_decision = None
         if (state.root / 'pause_requested').exists():
@@ -1046,10 +1053,11 @@ def _run_agent(state, tools, model=None, *, max_steps=None):
                 sizes = context_sizes(context, model_context, state=state, system=SYSTEM_PROMPT)
                 state.trace(dict(action='context_size', model_call=state.data['usage']['model'], **sizes))
                 state._rank_trace = state._memory_before = None
-                raw=call_model(state, model, context, token_profile=sizes['token_profile'])
+                raw, response_blob = call_model(state, model, context, messages=model_messages(context),
+                                                token_profile=sizes['token_profile'])
                 # A failed request or discarded oversized context never establishes a read.
                 presented_chars = accept_presentation(state,context)
-                state.trace(dict(action='model_response',response=raw,usage=getattr(model,'last_usage',None),
+                state.trace(dict(action='model_response',response_blob=response_blob,usage=getattr(model,'last_usage',None),
                                  finish_reason=getattr(model,'last_finish_reason',None),
                                  request_options=getattr(model,'last_request_options',None),
                                  model_call=state.data['usage']['model'],duration_seconds=round(time.monotonic()-started,3)))
@@ -1100,6 +1108,8 @@ def _run_agent(state, tools, model=None, *, max_steps=None):
                                     semantic_review_ids=offered_review_ids(context),
                                     semantic_review_targets=offered_duplicate_targets(context))
             action=feedback.pop('executed_action',action)
+            raw_log.record(state, 'action_deferred' if feedback.get('operation_deferred') else 'tool_result',
+                           dict(action=action, feedback=feedback))
             if feedback.get('kind') == 'memory_recall':
                 state.trace(dict(action='memory_recall', kind=feedback['type'], rankings=state._rank_trace,
                                  returned=[r['memory_id'] for r in feedback['records']],
@@ -1121,11 +1131,14 @@ def _run_agent(state, tools, model=None, *, max_steps=None):
             state.trace(dict(action='action_deferred' if deferred else 'action_completed',model_call=state.data['usage']['model'],
                              action_sha256=None if deferred else action_fingerprint(action, feedback),
                              operation=action['action'],sample_count=feedback.get('sample_count')))
+        except raw_log.RawLogError:
+            raise
         except EmbeddingUnavailable:
             diagnostic = state.data.get('semantic_memory_status')
             state.data = action_snapshot
             if diagnostic is not None:
                 state.data['semantic_memory_status'] = diagnostic
+            raw_log.record(state, 'action_rolled_back', {'reason': 'embedding_unavailable'})
             raise
         except ModelIdleTimeout as exc:
             state.data.update(status='paused', stop_reason=(
@@ -1159,7 +1172,7 @@ def _run_agent(state, tools, model=None, *, max_steps=None):
                 (pending.get('finish_reason') if pending else getattr(model, 'last_finish_reason', None)) == 'length' and
                 not (state.root/'pause_requested').exists()):
             finalization.emergency_handoff(state,'finalization_truncated')
-        state.save()
+        raw_log.commit(state)
         if state.data['status'] in {'finished','insufficient','failed','paused'}:
             break
     else:
@@ -1168,7 +1181,11 @@ def _run_agent(state, tools, model=None, *, max_steps=None):
             (state.data['status'] == 'limit' or state.data.get('stop_reason') == 'model_context_limit') and
             not (state.root/'pause_requested').exists()):
         finalization.emergency_handoff(state,state.data.get('stop_reason') or 'model_limit')
-    state.save()
+        # Closing pending reviews can change memory without another model decision.
+        state._trace_decision = None
+        raw_log.commit(state)
+    else:
+        state.save()
     _save_checkpoint(state)
     return state.data
 

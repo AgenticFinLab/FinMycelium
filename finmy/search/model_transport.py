@@ -4,6 +4,8 @@ import time
 import httpx
 from openai import APITimeoutError
 
+from . import raw_log
+
 IDLE_SECONDS = 30
 MAX_IDLE_RETRIES = 2
 
@@ -46,6 +48,8 @@ def stream_action(model, parameters, messages):
     except (APITimeoutError, httpx.TimeoutException) as exc:
         raise ModelIdleTimeout(f'No response data for {IDLE_SECONDS} seconds') from exc
     finally:
+        if model.last_finish_reason != 'stop':
+            model.last_partial_content = ''.join(parts)
         if stream is not None:
             stream.close()
     if model.last_finish_reason != 'stop':
@@ -54,7 +58,7 @@ def stream_action(model, parameters, messages):
     return ''.join(parts)
 
 
-def call_model(state, model, context, *, token_profile=None):
+def call_model(state, model, context, *, messages, token_profile=None):
     """The caller has charged the first attempt; charge every retry before I/O."""
     from .classification import failed_attempt
     from .errors import SearchConfigurationError
@@ -66,6 +70,7 @@ def call_model(state, model, context, *, token_profile=None):
                 raise ModelIdleTimeout('Retry paused by user')
             state.consume('model')
         number = state.data['usage']['model']
+        request = raw_log.record(state, 'model_request', messages, attempt=attempt + 1)
         state.trace(dict(action='model_started', model_call=number, decision_call=decision_call,
                          attempt=attempt + 1, phase=context['phase'],
                          finalization_reason=context['finalization_reason']))
@@ -74,7 +79,6 @@ def call_model(state, model, context, *, token_profile=None):
         try:
             result = model(context)
             status = 'success'
-            return result
         except ModelIdleTimeout:
             status = 'idle_timeout'
             failed_attempt(state, context)
@@ -88,12 +92,19 @@ def call_model(state, model, context, *, token_profile=None):
             failed_attempt(state, context)
             raise
         finally:
+            elapsed = round(time.monotonic()-started, 3)
             usage = getattr(model, 'last_usage', None)
+            # Record before presentation, parsing or validation. Never persist reasoning deltas.
+            content = result if status == 'success' else getattr(model, 'last_partial_content', None)
+            reply = raw_log.record(state, 'model_response', content, request=request['id'],
+                                   status=status, attempt=attempt + 1)
             state.trace(dict(action='model_attempt', model_call=number, decision_call=decision_call,
-                attempt=attempt + 1, status=status, duration_seconds=round(time.monotonic()-started, 3),
+                attempt=attempt + 1, status=status, duration_seconds=elapsed,
                 attempt_usage=usage, token_ledger=allocate(token_profile, usage) if token_profile else None,
                 finish_reason=getattr(model, 'last_finish_reason', None),
                 stream=getattr(model, 'last_stream_metrics', None)))
+        if status == 'success':
+            return result, reply['blob']
 
 
 def streaming_timeout():

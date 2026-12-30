@@ -8,7 +8,7 @@ import re
 import threading
 import uuid
 
-from .state import SearchConfig, SearchState, now, write_json
+from .state import SearchConfig, SearchState, digest, now, write_json
 from .errors import SearchConfigurationError
 
 
@@ -117,12 +117,16 @@ class SearchController:
                 verify_parent(self.root, task_id, self.inspect(task_id), expected_parent)
                 if not previous_revision:
                     raise ValueError('尚无可重组的原始交接')
-            old=json.loads((state.run_dir/'selection.json').read_text())
-            complete_path=state.run_dir/'complete_material.json'
-            if expand_context and (old.get('mode') != 'sources' or not complete_path.exists()):
+            old = json.loads((state.run_dir/'selection.json').read_bytes())
+            complete_path = state.run_dir/'complete_material.json'
+            complete = json.loads(complete_path.read_bytes()) if complete_path.exists() else None
+            hashes = state.data['handoff_sha256']
+            if (digest(old) != hashes['selection'] or
+                    (digest(complete) if complete is not None else None) != hashes.get('complete_material')):
+                raise ValueError('交接内容与保存版本不一致，无法重新组装')
+            if expand_context and (old.get('mode') != 'sources' or complete is None):
                 raise ValueError('Reassembling with source context requires a frozen v2 source manifest')
-            if old.get('mode') == 'sources' and complete_path.exists():
-                complete = json.loads(complete_path.read_text())
+            if old.get('mode') == 'sources' and complete is not None:
                 if expand_context:
                     from .handoff_context import revised_manifest
                     complete = revised_manifest(state, complete)
@@ -144,7 +148,7 @@ class SearchController:
             state.save()
             state.trace(dict(action='handoff_reassembled',previous_revision=previous_revision,
                              handoff_revision=state.data.get('handoff_revision'),max_chars=max_chars,
-                             budget_policy=json.loads((state.run_dir/'selection.json').read_text()).get('budget_policy')))
+                             budget_policy=selected.get('budget_policy')))
             self._save_summary(task_id)
             return payload
 

@@ -162,6 +162,9 @@ def test_unshown_is_a_diagnostic_and_deferred_stays_deliverable(tmp_path, emerge
         from finmy.search.agent import execute_action
         execute_action(st, tools, finish([sid], source_exclusions={other: 'Other program.'}))
     record = json.loads((st.run_dir / 'selection.json').read_text())
+    frozen = st.run_dir / 'handoffs' / st.data['handoff_revision']
+    for name in ('selection.json', 'builder_input.json'):
+        assert (st.run_dir / name).samefile(frozen / name)
     assert record['presentation']['unpresented_ranges'] == unseen
     counts = presentation_counts(record)
     assert counts['deferred'] == {'count': 1, 'characters': ref['end']}

@@ -71,6 +71,31 @@ flowchart LR
 
 记忆轨迹和账本只写入日志，不加入模型输入。显式召回的结果虽然出现在反馈区，账本仍归入 `memory`。分项用于比较上下文组成，计费以服务商记录为准。[记忆轨迹](../../../finmy/search/memory_trace.py) · [输入账本](../../../finmy/search/token_ledger.py)
 
+### 离线重建某轮记忆
+
+Agent Search 会在 `run.json` 旁追加 `raw_events.jsonl`。每条记录以 `previous` 连接上一条，`blob` 指向 `raw_blobs/<SHA256>.json.gz`。内容相同的重试共用一份压缩文件。归档时一起保存任务目录的 `sources/`，包括各版本的 `raw` 和 `parsed.json`。其中可能有完整提示词、任务信息和原文，只在受控目录保留。
+
+| 记录 | 含义 |
+| --- | --- |
+| `model_request`、`model_response` | 保存实际系统和用户消息以及解析前的回复。按 `request` 找到请求。失败时保留已收到的正文，不采集推理流或认证请求头。工作台通过 `trace.jsonl` 的 `response_blob` 读取回复 |
+| `provider_response`、`provider_failure` | 搜索服务返回的 JSON 在标准化前保存。显式错误只记错误码或错误类型。`responses/<编号>.json` 只保存 `provider` 和 `blob`，评测与费用核对共用原始回执 |
+| `tool_result`、`action_deferred`、`action_rolled_back` | 区分实际执行、暂缓与回滚。复用待执行决策时不重复请求模型 |
+| `memory_commit` | 首次保存当前记忆，后续记录生效的变更。复核与原件坐标均按当轮结果保留。无新决策的应急收尾使用空的 `decision_call` |
+
+在仓库根目录运行。将 `RUN` 替换为实际运行目录，`--decision` 使用日志中已有的决策编号，省略时取最近一次提交。
+
+```bash
+RUN='output/search/<task_id>/runs/initial'
+python -m finmy.search.raw_log "$RUN" --decision 1 --output memory-1.json
+python -m finmy.search.raw_log "$RUN"
+```
+
+命令校验事件链、压缩内容、逐次记忆摘要和版本化原件，无需读取 `run.json`、向量缓存或调用外部服务。只在指定新文件时输出完整记忆。结果可从 `fact_checks`、`priority_passages` 和 `passage_reviews` 追到原文与当轮复核，不能代替执行断点。请新建任务使用此格式，旧轨迹请用生成它们的代码读取。
+
+### 交付文件与版本
+
+`handoffs/<版本号>/` 保存选材记录、Builder 输入和适用时的完整材料清单。运行目录下的同名文件通过硬链接指向当前版本，要求文件系统支持硬链接。重新组装会创建新版本并替换链接。请勿原地修改文件，这会同时改动两个路径的内容。确认、收录和恢复时会用 `run.json` 中的 `handoff_sha256` 核验内容。
+
 ### 离线核对输入用量
 
 在已有检索任务目录用 Bash 运行。脚本只读轨迹，逐次比较各分项合计与上报总量。输出依次为决策编号、请求编号、输入总量和核对结果。正常为 `OK`。旧轨迹缺少账本或服务商未上报用量时显示 `N/A`，不能按零计算。

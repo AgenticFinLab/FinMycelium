@@ -1,5 +1,8 @@
 """Copy located original passages into the unchanged Builder input contract."""
-from .state import write_json
+import json
+import uuid
+
+from .state import digest, now, write_json
 from .sources import SourceStore
 from .metadata import source_metadata
 
@@ -35,7 +38,7 @@ def presentation_diagnostics(state):
     return dict(presentation=snapshot)
 
 
-def assemble(state, selections, *, gaps=None, reason='', max_chars=None):
+def prepare_spans(state, selections, *, gaps=None, reason='', max_chars=None):
     limit = state.config.max_builder_material_chars if max_chars is None else max_chars
     if type(limit) is not int or limit <= 0:
         raise ValueError('Material character limit must be positive')
@@ -80,15 +83,38 @@ def assemble(state, selections, *, gaps=None, reason='', max_chars=None):
     record.update(presentation_diagnostics(state))
     from .scope import annotate
     annotate(state, record, payload)
-    # Keep previous handoffs for review, including reassembly at a different budget.
-    import uuid
+    return payload, record
+
+
+def publish_handoff(state, payload, record, complete=None):
+    """Write once per revision. Replace each latest link without editing older revisions."""
     revision = state.run_dir / 'handoffs' / uuid.uuid4().hex
-    write_json(revision / 'selection.json',record)
-    write_json(revision / 'builder_input.json',payload)
-    write_json(state.run_dir / 'selection.json',record)
-    write_json(state.run_dir / 'builder_input.json',payload)
-    from .state import now
-    state.data.update(handoff_revision=revision.name, handoff_updated_at=now())
+    files = dict(selection=record, builder_input=payload)
+    if complete is not None:
+        files['complete_material'] = complete
+    for key, value in files.items():
+        write_json(revision / (key + '.json'), value)
+    for key in files:
+        latest = state.run_dir / (key + '.json')
+        link = revision / (key + '.link')
+        link.hardlink_to(revision / latest.name)
+        link.replace(latest)
+    if complete is None:
+        (state.run_dir / 'complete_material.json').unlink(missing_ok=True)
+    state.data.update(handoff_revision=revision.name, handoff_updated_at=now(),
+                      handoff_sha256={key: digest(value) for key, value in files.items()})
+
+
+def matches_handoff(folder, data, key):
+    # In-place edits affect both hard links. Check the independent digest in run.json.
+    path = folder / (key + '.json')
+    return (path.is_file() and data['handoff_sha256'].get(key) == digest(data[key])
+            and json.loads(path.read_bytes()) == data[key])
+
+
+def assemble(state, selections, *, gaps=None, reason='', max_chars=None):
+    payload, record = prepare_spans(state, selections, gaps=gaps, reason=reason, max_chars=max_chars)
+    publish_handoff(state, payload, record)
     state.save()
     return payload
 
@@ -163,7 +189,6 @@ def prepare_complete_sources(state, source_ids, *, gaps=None, reason='', version
             omitted.append(dict(source_id=sid, version=version, omission_reason='no_usable_body'))
             continue
         body = '\n\n'.join(text for _, text in blocks)
-        from .state import digest
         fingerprint = digest(' '.join(body.split()))
         if fingerprint in fingerprints:
             duplicates.append(dict(source_id=sid, version=version, duplicate_of=fingerprints[fingerprint]))
@@ -190,7 +215,6 @@ def prepare_complete_sources(state, source_ids, *, gaps=None, reason='', version
                   gaps=list(gaps or []), reason=reason, material_chars=sum(d['full_chars'] for d in documents),
                   unselected_sources=sorted(set(state.data['sources'])-set(source_ids)), review_required=True,
                   scope='All retained saved bodies after cleanup; not a claim of complete source acquisition or fact verification')
-    from .state import digest
     record.update(presentation_diagnostics(state))
     record['scope_queries'] = research_scope_queries(task)
     queries = list(record['scope_queries'])
@@ -198,7 +222,6 @@ def prepare_complete_sources(state, source_ids, *, gaps=None, reason='', version
     reading_queries = []
     trace = state.run_dir / 'trace.jsonl'
     if trace.exists():
-        import json
         for line in trace.read_text(encoding='utf-8').splitlines():
             event = json.loads(line)
             if event.get('action') == 'provider_started' and event.get('query'):
@@ -247,7 +270,6 @@ def prepare_complete_sources(state, source_ids, *, gaps=None, reason='', version
 
 def materialize_complete(state, record):
     """Reconstruct a fixed complete view from original versions, without recleaning."""
-    from .state import digest
     if digest({k:v for k,v in record.items() if k!='complete_id'}) != record['complete_id']:
         raise ValueError('Complete material manifest integrity mismatch')
     store, samples = SourceStore(state), []
@@ -352,17 +374,8 @@ def assemble_sources(state, source_ids, *, complete_manifest=None, **options):
 def save_handoff(state, complete_manifest, payload, record):
     """Persist the exact selection already checked by the finish controller."""
     from pathlib import Path
-    from .state import digest
     record['assembly_code_sha256'] = digest({p.name:digest(p.read_bytes()) for p in Path(__file__).parent.glob('*.py')})
-    import uuid
-    revision = state.run_dir / 'handoffs' / uuid.uuid4().hex
-    for folder in (revision,state.run_dir):
-        # The full view is immutable metadata referencing existing originals, not a copied evidence tree.
-        write_json(folder / 'complete_material.json',complete_manifest)
-        write_json(folder / 'selection.json',record)
-        write_json(folder / 'builder_input.json',payload)
-    from .state import now
-    state.data.update(handoff_revision=revision.name, handoff_updated_at=now())
+    publish_handoff(state, payload, record, complete_manifest)
     for key in ('fact_checks','person_evidence'):
         if key == 'fact_checks' and state.data.get('scope_contract'):
             continue  # Delivery omissions belong to this handoff, not the research ledger.

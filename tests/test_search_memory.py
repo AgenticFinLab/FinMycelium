@@ -89,6 +89,20 @@ def test_small_state_preserves_existing_projection():
     assert project(state, c) == c
 
 
+def test_hybrid_projection_only_scores_the_lexical_fact_index():
+    from unittest.mock import patch
+    from finmy.search import memory, structural_memory
+
+    state = make_state(10, 8)
+    state.config.research_direction = dict(version='v2', enabled=True)
+    ranked_fact = fact_memory_id(state.data['fact_checks'][7]['question'])
+    with patch.object(structural_memory, 'rank', side_effect=[[ranked_fact], ['s-0009']]), \
+            patch.object(memory, '_score', wraps=memory._score) as score:
+        hot = project(state)
+    assert [s['source_id'] for s in hot['sources'][:2]] == ['s-0007', 's-0009']
+    assert [call.args[1] for call in score.call_args_list] == [c['question'] for c in state.data['fact_checks']]
+
+
 def test_oversized_indices_are_explicit_and_queue_is_first():
     state = make_state(300,300)
     queued = [dict(source_id='s-0299')]

@@ -16,6 +16,7 @@ from .control import task_lock
 from .eval_judge import JUDGE_VERSION, KIMI_MODEL, JudgeSession
 from .eval_metrics import evaluate_metrics, merge_ranges, material_metrics
 from .pipeline import _run_search
+from .raw_log import load_blob
 from .sources import SourceStore, canonical_url
 from .state import DEFAULT_CONFIG_PATH, SearchConfig, SearchState, digest, now, search_fingerprint, write_json
 from .tools import ENDPOINTS, normalize
@@ -141,8 +142,9 @@ def provider_rankings(state):
     directory = state.run_dir/'responses'
     paths = sorted(directory.glob('*.json'), key=lambda p:int(p.stem))
     for path in paths:
-        record = read_json(path)
-        provider, request = record['provider'], record['request']
+        receipt = read_json(path)
+        record = load_blob(state.run_dir, receipt['blob'])
+        provider, request = receipt['provider'], record['request']
         items = normalize(provider, record['response'])[:state.config.results_for(provider)]
         ids = [digest(canonical_url(item['url']))[:24] for item in items]
         query = request['messages'][0]['content'] if provider == 'baidu' else request['query']

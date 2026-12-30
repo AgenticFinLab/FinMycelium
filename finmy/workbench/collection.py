@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 
 from finmy.dataset import catalog_event_directory, component
+from finmy.search.handoff import matches_handoff
 from finmy.search.sources import SourceStore
 from finmy.search.state import SearchState, digest
 from finmy.search.metadata import publication_metadata
@@ -33,7 +34,7 @@ def search_snapshot(controller, task_id, data=None):
     revision = component(data.get('handoff_revision', ''))
     folder = state.run_dir/'handoffs'/revision
     for key in ('builder_input', 'selection'):
-        if not data.get(key) or json.loads((folder/(key+'.json')).read_text()) != data[key]:
+        if not data.get(key) or not matches_handoff(folder, data, key):
             raise ValueError('交接内容与固定版本不一致，请重新检查')
     payload, selection = data['builder_input'], data['selection']
     sources = []
