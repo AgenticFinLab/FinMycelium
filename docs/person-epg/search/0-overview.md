@@ -1,21 +1,24 @@
 # 0 · 人物 Event 检索器
 
-人物 Event 检索器接收一条已确认范围的 `person → storyline → event`，交付一份可供 Builder 逐来源阅读的原文包。检索同时追踪事件进程和焦点人物的行动。一个机构发布了公告，可能足以确认事件日期。要把决定归给某个人，还须找到能支持这项归属的原文。这个要求同样适用于投资、家庭、公共事务和公益等 storyline。
+**一条事件的时间线可以很完整，人物在其中做过什么却仍然说不清。** 机构公开一项决定的日期、作出决定的人、当时可选的方案，往往散落在不同材料里。Search 要把每个判断带回出处，也要让后续读者看见哪些问题还缺依据。
 
-从人物研究计划进入本次检索，或将材料交给构建与审核，可按[数据集工作流](../workflow/0-overview.md)操作。
+检索从一条已确认范围的 `person → storyline → event` 开始。交给 Builder 的是按来源排列的原文包，能从包内的字符位置追溯到当时保存的版本。
+
+![Search 系统架构。范围进入决策上下文，程序核对模型提案并调度工具，结束时组装交接，人工确认后冻结输入。](../../../images/search-architecture.svg)
+
+朱红色标出模型负责的判断。检索程序把判断和动作分开处理，工具回执进入后续的工作视图。下方的任务存储贯穿整个过程，供研究中途恢复和交接后核查。核验时再把入选段落与最初的研究范围逐项对照。
+
+[数据集工作流](../workflow/0-overview.md) · [研究计划 Skill](../../../skills/plan-person-research/SKILL.md) · [人物 Event 的结构](../structures/0-overview.md) · [构建器工程设计](../builder/0-overview.md)
 
 ## 0.1 文档分工
 
-| 文档 | 要解决的问题 |
-| --- | --- |
-| [1 · 任务与来源](1-task-and-sources.md) | 从已确认的 Event 取得哪些输入，如何区分来源版本并[核对目标原件](1-task-and-sources.md#13-抓取成功后怎样确认原件) |
-| [2 · 研究、阅读与判断](2-research-and-reading.md) | Agent 如何追查问题、阅读正文、判断进展，[每次决策能看到什么](2-research-and-reading.md#24-每次决策能看到什么) |
-| [3 · 原文选择与交接](3-evidence-and-handoff.md) | 如何固定证据核心，补入上下文，处理超预算并验证实际交付 |
-| [4 · 配置、工作台与恢复](4-execution-and-workbench.md) | 如何配置与恢复任务、复现交接、[按决策核对轨迹和输入用量](4-execution-and-workbench.md#44-按决策核对轨迹) |
-| [5 · 贯通示例](5-example.md) | 一份访谈、一份公告与一个待核实问题怎样进入同一次交接 |
-| [6 · 原始事件日志与记忆回放](6-raw-event-log.md) | 如何核对原始回执、重建某轮记忆、排查归档与交付问题 |
+初次阅读，先看[任务与来源](1-task-and-sources.md)如何固定原件，再看[研究、阅读与判断](2-research-and-reading.md)如何控制下一步，最后看[原文选择与交接](3-evidence-and-handoff.md)怎样把证据放进有限的篇幅。[贯通示例](5-example.md)用同一份缓存对照三种交接结果。
+
+运行或排错，直接查[配置、工作台与恢复](4-execution-and-workbench.md)、[逐轮轨迹与费用](4-execution-and-workbench.md#44-按决策核对轨迹)或[原始事件日志与记忆回放](6-raw-event-log.md)。
 
 ## 0.2 六步与产物
+
+六步中，第二到第五步会反复发生。排查缺失的证据时，从最后一行往前查，找到它第一次消失的位置。
 
 | 步骤 | 动作 | 可检查的结果 |
 | --- | --- | --- |
@@ -24,44 +27,46 @@
 | 3 | 打开来源或阅读已有正文，按需继续本篇或追到原始出处 | 固定版本的正文块、已返回和已展示的原文范围 |
 | 4 | 将问题、支持位置、排除决定及仍然冲突的说法登记在本次任务中 | 可定位的标记、问题状态、来源归属 |
 | 5 | 判断下一次搜索或阅读可能补足什么，或者带着已知缺口结束 | 后续尝试、停止原因与待核对事项 |
-| 6 | 固定入选来源版本，先选核心再分配上下文 | `complete_material.json`、`selection.json`、`builder_input.json` 与交接版本 |
-
-```mermaid
-flowchart LR
-    T["已确认的一条 Event"] --> Q["提出问题与发现来源"]
-    Q --> R["获取并阅读原文"]
-    R --> E["登记证据、归属与缺口"]
-    E -->|值得追查| Q
-    E -->|结束研究| H["冻结来源并组装交接"]
-    H --> V["人工检查材料和缺口"]
-    V --> B["人物 Event Builder"]
-```
-
-上层研究计划规定选哪条 Event。检索负责交付原文和已知缺口。Builder 从冻结输入生成行动、背景、关系和具体引文，图的收录另经内容审核。[研究计划 Skill](../../../skills/plan-person-research/SKILL.md) · [人物 Event 的结构](../structures/0-overview.md) · [构建器工程设计](../builder/0-overview.md)
 
 ## 0.3 研究判断与证据校验如何分工
 
 **模型决定下一步值得查什么，程序检查这一步能否执行，以及依据能否交付。** 人物归属需要结合语境判断。原文是否展示过、引用坐标是否属于同一版本、最终材料是否包含这段文字，都可以直接核验。
 
 ```mermaid
-flowchart LR
-    S["任务范围与研究记录"] --> C["组装本轮上下文"]
-    C --> M["模型判断证据与下一步"]
-    M --> G{"程序校验"}
-    G -->|暂缓或纠正| F["反馈与待复核项"]
-    G -->|允许执行| T["搜索、阅读或召回"]
-    T --> S
-    F --> C
-    G -->|申请收尾| V["组装并核对实际交付"]
-    V -->|仍可补查| S
-    V -->|保留依据与缺口| H["人工核对与范围检查"]
-    H -->|通过后冻结| B["构建输入"]
-    classDef ink fill:#203B89,stroke:#13285D,color:#FFFFFF
-    classDef sun fill:#FFDA65,stroke:#B37A13,color:#17254B
-    classDef sky fill:#E8EFFF,stroke:#5574B4,color:#152D64
-    class M,T,B ink
-    class G,H sun
-    class S,C,F,V sky
+---
+config:
+  theme: base
+  themeVariables:
+    actorBkg: "#262D30"
+    actorTextColor: "#FFFFFF"
+    actorBorder: "#262D30"
+    actorLineColor: "#AF9E8F"
+    loopTextColor: "#33251D"
+    labelTextColor: "#FFFFFF"
+    signalColor: "#B63823"
+    signalTextColor: "#33251D"
+  sequence:
+    mirrorActors: false
+    actorMargin: 56
+    messageMargin: 25
+    width: 115
+    height: 42
+---
+sequenceDiagram
+    participant M as 研究模型
+    participant P as 检索程序
+    participant T as 工具
+    P->>M: 本轮问题与可见原文
+    M-->>P: 证据判断和下一步提案
+    P->>P: 先登记通过检查的判断
+    alt 需要补判
+      P-->>M: 下一轮反馈待审区间
+    else 动作获准
+      P->>T: 执行选定动作
+      T-->>P: 回执与原文位置
+    else 申请结束
+      P->>P: 检查缺口与实际交付
+    end
 ```
 
 一次模型回复可以同时包含对已展示原文的判断和下一步动作。程序先处理证据，再决定是否放行工具。因此，**动作被暂缓的轮次也可能产生有效研究进展**。排查时分别查[增益记录](../../workflows/search-substantive-gain.md#两种进展如何影响收尾)和[执行轨迹](4-execution-and-workbench.md#44-按决策核对轨迹)。
@@ -72,12 +77,9 @@ flowchart LR
 
 人物 Event 的默认 Search 走火山方舟的 Chat Completions 接口。每轮发送两条消息。`system` 放研究规则，`user` 放本轮任务、研究记录、原文和允许的动作。模型从这些材料中提出下一步，程序负责执行，并把结果写回任务状态。
 
-| 环节 | 实际传递的内容 | 到哪里核对 |
-| --- | --- | --- |
-| 请求 | 工具说明在 `tool_constraints`，允许的动作在 `allowed_actions`，本轮输出要求在 `evidence_review.response_schema` | [消息组装](../../../finmy/search/agent.py)与[复核要求](../../../finmy/search/inspection.py) |
-| 回复 | 默认模型用 `json_object` 模式生成一个动作对象。JSON 格式正确，参数、额度和原文判断仍可能不合格 | [单对象解析](../../../finmy/search/protocol.py)与[参数校验](../../../finmy/search/tool_contract.py) |
-| 执行 | 程序按[主备动作规则](2-research-and-reading.md#主动作与备选动作怎样取舍)选择动作。`finish` 走交接检查，`recall` 查本任务记录 | [动作选择](../../../finmy/search/decision_policy.py)与[工具实现](../../../finmy/search/tools.py) |
-| 下一轮 | 从更新后的状态重新选取反馈、待审原文、进展和剩余额度 | [本轮工作视图](2-research-and-reading.md#24-每次决策能看到什么) |
+模型从 `tool_constraints` 读取工具约束，从 `allowed_actions` 得知当前可以选什么，再按 `evidence_review.response_schema` 提交一个 JSON 对象。默认采用 `json_object` 模式。解析成功后，程序仍要检查参数、额度和依据，按[主备动作规则](2-research-and-reading.md#主动作与备选动作怎样取舍)最多放行一个动作。下一轮根据最新状态重新组装两条消息。
+
+[消息组装](../../../finmy/search/agent.py) · [复核要求](../../../finmy/search/inspection.py) · [单对象解析](../../../finmy/search/protocol.py) · [参数校验](../../../finmy/search/tool_contract.py) · [动作选择](../../../finmy/search/decision_policy.py) · [工具实现](../../../finmy/search/tools.py)
 
 这里采用应用层的 JSON 动作协议。默认请求没有注册原生 `tools`，执行器也不等待 `finish_reason=tool_calls`。原始日志里的 `tool_result` 是本地事件，下一轮仍发送两条消息。排查一次动作时，用 `decision_call` 找决策，再用 `model_call` 找实际请求。
 

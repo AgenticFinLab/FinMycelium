@@ -4,25 +4,13 @@
 
 **查当时收到了什么，读事件。查当时采信了什么，回放提交。继续执行，使用原任务断点。** 一次工具调用可以留下回执，随后又被回滚。仅凭回执无法判断证据是否进入当轮记忆。
 
-```mermaid
-flowchart LR
-    A["模型与工具"] --> B["原始事件链"]
-    B -->|blob| C["压缩载荷"]
-    A --> D["决策结束"]
-    D --> E["运行断点"]
-    E -->|追加 memory_commit| B
-    B --> F["离线回放"]
-    C --> F
-    G["版本化原件"] -->|核对坐标| F
-    E -->|选材与组装| H["版本化交付"]
-    H --> I["Build"]
-    classDef blue fill:#203B89,stroke:#13285D,color:#FFFFFF
-    classDef gold fill:#FFDA65,stroke:#B37A13,color:#17254B
-    classDef light fill:#E8EFFF,stroke:#5574B4,color:#152D64
-    class B,C,G blue
-    class E,F,H gold
-    class A,D,I light
-```
+![原始事件时间轴与记忆快照。提交前的回执可查，回放只在追加提交后更新。](../../../images/search-event-replay.svg)
+
+上排按写入顺序读事件，下排比较两次提交之间的记忆。正常路径中，[提交程序](../../../finmy/search/raw_log.py)先把待追加的提交写进 `run.json` 的 `raw_commit`，保存断点后才向事件链追加 `memory_commit`。底部单列的是另一条路径，动作回滚后若没有新提交，回放仍停在上次快照。
+
+断点已经写好、提交事件却还没追加时，先由正常续跑流程补齐提交，再做离线核查。
+
+原始回执较大，事件行只用 `blob` 指向 `raw_blobs/<SHA256>.json.gz`。同一内容多次出现，只需保存一份压缩载荷。复制日志时要保留这些相对路径。
 
 ## 6.1 沿一轮决策查证据
 

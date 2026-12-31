@@ -1,5 +1,7 @@
 # 4 · 配置、工作台与恢复
 
+首次启动，按[工作台交接](#42-工作台交接)操作。任务中断，先查[恢复位置](#出错后从哪里继续)。研究已结束但材料不全，从[逐轮轨迹](#44-按决策核对轨迹)追查原文有没有展示。核算费用，先选定[统计样本](#模型请求与用量样本)，再[核对账本](#离线核对输入用量)。
+
 ## 4.1 新建人物 Event 的默认配置
 
 | 参数 | 默认值 | 计量口径 |
@@ -19,16 +21,16 @@
 
 仓库配置、人物目录任务的 Python 入口、评估入口及新工作台均可使用同一套参数。工作区明确保存的偏好和单次覆盖优先，已保存的任务按自身快照恢复。`SearchConfig` 实例可以携带一套完整的显式配置。新工作台在保存和预览时只写本地。启动真实检索前须在任务中允许外部调用。默认 Ark 向量与搜索模型使用 `ARK_API_KEY`。[仓库配置](../../../configs/search.yml) · [搜索入口](../../../finmy/search/pipeline.py) · [工作台偏好](../../../finmy/workbench/search_defaults.py)
 
-## 4.2 工作台交接
-
 新任务将超时策略记录为 `separate_v1`。工作台中的「来源抓取超时」对应 `timeout`，「搜索渠道超时」对应 `search_timeout`，Ark 向量使用 `research_direction.embedding.timeout`。仓库预设分别是 15、15、10 秒。HTTP 客户端超时不保证整次操作在指定秒数内结束。PDF/OCR 的页面预算、OCR 读取预算、模型流超时和重试等待分别计算。旧任务缺少此标记时继续按原抓取超时请求渠道与向量，保留旧快照。主管可用 [`plan`](../workflow/supervisor-execution.md) 查看本工作区的实际新任务参数。
 
-1. 在「数据集 → 人物事件」选择人物和 Event，核对时期、纳入和排除范围，保存检索任务。启动后，可在任务中心查看实际调用、阅读、来源与缺口。
-2. 打开「资料与交接」核对来源、交付正文和未决问题。有有效正文但仍缺关键依据可显示「检索已结束 · 有缺口待核对」。空包显示「检索已结束 · 无可交接正文」。程序的停止原因与材料是否适于构建分别显示。
-3. 确认材料即可把此次交接收录到 Event 的 `search/`。其中 `builder-input.json` 是确认的构建输入，`sources.csv` 记录实际入选来源，`manifest.json` 记录版本与摘要，`search-summary.md` 供人阅读。也可在检查完交接后直接保存人物构建任务。
-4. 创建构建任务时，核对范围摘要、交接版本和样本来源，把 `person_event` 和 `source_registry` 写入 `user_query.extras`，保留交付的 `samples` 正文。执行目录的 `input.json` 固定本次 Builder 输入。每张图绑定自己的输入与来源。图的内容审核和正式收录独立进行。
+## 4.2 工作台交接
 
-默认人物 Builder 使用 Ark Kimi K3.1 Pro。逐来源抽取用 low，一次全文补读和后续归并、组织、关系与背景审查用 high，默认按 Phase 审查，构建期联网补搜默认关闭。[输入冻结](../../../finmy/person_epg/input.py) · [工作台收录](../../../finmy/workbench/collection.py) · [构建流程](../builder/3-construction-flow.md)
+1. **划定范围。** 在「数据集 → 人物事件」选择人物和 Event，核对时期、纳入和排除范围，保存检索任务。启动后，可在任务中心查看实际调用、阅读、来源与缺口。
+2. **检查缺口。** 打开「资料与交接」核对来源、交付正文和未决问题。已有正文但缺关键依据时，页面可能显示「检索已结束 · 有缺口待核对」。空包显示「检索已结束 · 无可交接正文」。程序的停止原因与材料是否适于构建分别显示。
+3. **确认版本。** 确认材料即可把此次交接收录到 Event 的 `search/`。其中 `builder-input.json` 是确认的构建输入，`sources.csv` 记录实际入选来源，`manifest.json` 记录版本与摘要，`search-summary.md` 供人阅读。也可在检查完交接后直接保存人物构建任务。
+4. **冻结输入。** 创建构建任务时，核对范围摘要、交接版本和样本来源，把 `person_event` 和 `source_registry` 写入 `user_query.extras`，保留交付的 `samples` 正文。执行目录的 `input.json` 固定本次 Builder 输入。每张图绑定自己的输入与来源。图的内容审核和正式收录独立进行。
+
+确认前，先区分“有正文可交接”和“充分支持核心问题”。交接版本只固定当时选中的材料。[输入冻结](../../../finmy/person_epg/input.py) · [工作台收录](../../../finmy/workbench/collection.py) · [构建流程](../builder/3-construction-flow.md)
 
 ## 4.3 恢复与核查
 
@@ -58,6 +60,8 @@ Ark Embedding 遇到连接或读取超时等网络异常时，首次请求后最
 
 从任务目录打开 `runs/initial/trace.jsonl`。先看最近一条适用于该轮的 `trace_profile`，核对代码、系统提示和配置的 SHA256。再按 `decision_call` 聚合同一次决策。模型重试沿用决策编号，每次实际请求有独立的 `model_call`。
 
+同一轮可能留下多次请求，一次阅读的收益也可能在几轮之后才得到确认。按下面三条线索分别查，避免用日志行号配对。
+
 ```mermaid
 flowchart LR
   D["决策编号<br/>decision_call"]
@@ -67,10 +71,10 @@ flowchart LR
   A --> G["发起轮与复核轮<br/>关联新增证据"]
   D --> T["请求编号<br/>model_call"]
   T --> L["输入 Token 账本<br/>按模块分摊"]
-  classDef rootNode fill:#172F67,stroke:#172F67,color:#FFF1C5
-  classDef memory fill:#315BAC,stroke:#315BAC,color:#F5F7FF
-  classDef action fill:#9BD1DD,stroke:#679DBD,color:#112B4D
-  classDef usage fill:#F3BD30,stroke:#E2A922,color:#1A2D54
+  classDef rootNode fill:#263942,stroke:#263942,color:#FFF1C5
+  classDef memory fill:#16665E,stroke:#16665E,color:#F5F7FF
+  classDef action fill:#C8E3DD,stroke:#88A49A,color:#112B4D
+  classDef usage fill:#F6BE8D,stroke:#C57648,color:#1A2D54
   class D rootNode
   class R,V memory
   class A,G action
@@ -89,7 +93,7 @@ flowchart LR
 
 ### 模型请求与用量样本
 
-以下统计只覆盖人物 Event 的 Search 决策模型 `ark/deepseek-v4-1-flash-261017`。先选样本再比较，两组有 3 个相同任务，不能相加。
+以下统计只覆盖人物 Event 的 Search 决策模型 `ark/deepseek-v4-1-flash-261017`。工作台归档回答跨事件的总量问题，逐轮轨迹用于解释命中位置和成本。两组有 3 个相同任务，不能相加。
 
 | 记录来源 | 统计范围 | 输入 token | 其中缓存命中 | 命中占比 |
 | --- | --- | ---: | ---: | ---: |
@@ -113,16 +117,16 @@ flowchart LR
 
 **有多少请求命中过，与多少输入被复用，是两个问题。** 631 次有用量的请求中，621 次至少命中过一个 token，占 98.42%。按输入量加权，命中占比为 **38.20%**。计算时用 `model_attempt.attempt_usage` 中的 `prompt_tokens_details.cached_tokens` 总和除以 `prompt_tokens` 总和。输入总量已含命中部分，同一次请求的 `model_response.usage` 不再重复计入。
 
-下图按[序列化顺序](../../../finmy/search/agent.py)对齐常规研究和强制收尾。群青表示这次核对中相同的开头，星黄标出首次变化，浅蓝表示后续内容。各段等宽，颜色仅表示文本比较结果。
+下图把常规研究与强制收尾的[消息分段](../../../finmy/search/agent.py)对齐。深绿标出相同前缀，橙色标出最早出现差异的位置。色块仅表示顺序和文本比较结果。
 
 ```mermaid
 block-beta
     columns 7
     a["研究"] b["系统指令"] c["任务"] d["检索计划"] e["工具约束"] f["研究状态"] g["可选动作"]
     h["收尾"] i["系统指令"] j["任务"] k["检索计划"] l["空约束"] m["收尾状态"] n["只许结束"]
-    classDef ink fill:#203B89,stroke:#13285D,color:#FFFFFF
-    classDef sun fill:#FFDA65,stroke:#B37A13,color:#17254B
-    classDef sky fill:#E8EFFF,stroke:#5574B4,color:#152D64
+    classDef ink fill:#135953,stroke:#104943,color:#FFFFFF
+    classDef sun fill:#F6BE8D,stroke:#C57648,color:#17254B
+    classDef sky fill:#E6EFED,stroke:#93ADA8,color:#1E423F
     class b,c,d,i,j,k ink
     class e,l sun
     class a,h,f,g,m,n sky
@@ -135,6 +139,10 @@ block-beta
 ### 工具说明占多大空间
 
 [阅读回执统计](1-task-and-sources.md#阅读返回成功后还有多少新正文)对应的 4 次运行都有分区账本。116 次请求共输入 2,086,062 个 token，其中 `tools` 分区估算为 112,016 个，占 **5.37%**。该区包含工具约束、允许动作、阅读策略与输出结构。系统指令中涉及工具的文字计入 `system`，工具返回的正文另计。排查长文挤占窗口时，应继续查 `evidence` 和 `sources`。
+
+![四次运行的累计输入堆叠条形图。任务、系统、来源三项共占约 62.5%，工具说明占 5.37%。](../../../images/search-token-ledger.svg)
+
+每行汇总一次运行的全部请求，左侧标识取任务编号 SHA-256 的前六位。图例百分比按四次运行的输入总量加权。任务、系统和来源合计 **1,303,905 token**，占 **62.51%**。核对单次请求的成本时，还要把不同运行的请求次数分开看。[证据预算图](3-evidence-and-handoff.md#额度有余为什么仍有来源落选)沿用其中的 `0646cd`，那张图统计交接字符数。
 
 这批账本按 UTF-8 字节权重分摊。各区可以用来定位输入的大头，服务商只上报整个请求的命中量，无法据此认定工具说明命中了多少。
 
@@ -151,7 +159,7 @@ block-beta
 
 ### 离线重建某轮记忆
 
-Agent Search 会在 `run.json` 旁追加 `raw_events.jsonl`。每条记录以 `previous` 连接上一条，`blob` 指向 `raw_blobs/<SHA256>.json.gz`。内容相同的重试共用一份压缩文件。归档时一起保存任务目录的 `sources/`，包括各版本的 `raw` 和 `parsed.json`。其中可能有完整提示词、任务信息和原文，只在受控目录保留。
+轨迹能告诉你某一轮执行了什么。要核实程序最终保留了哪些判断，再按相同的 `decision_call` 查询 `raw_events.jsonl`。
 
 | 记录 | 含义 |
 | --- | --- |
@@ -160,15 +168,7 @@ Agent Search 会在 `run.json` 旁追加 `raw_events.jsonl`。每条记录以 `p
 | `tool_result`、`action_deferred`、`action_rolled_back` | 区分实际执行、暂缓与回滚。复用待执行决策时不重复请求模型 |
 | `memory_commit` | 首次保存当前记忆，后续记录生效的变更。复核与原件坐标均按当轮结果保留。无新决策的应急收尾使用空的 `decision_call` |
 
-在仓库根目录运行。将 `RUN` 替换为实际运行目录，`--decision` 使用日志中已有的决策编号，省略时取最近一次提交。
-
-```bash
-RUN='output/search/<task_id>/runs/initial'
-python -m finmy.search.raw_log "$RUN" --decision 1 --output memory-1.json
-python -m finmy.search.raw_log "$RUN"
-```
-
-命令校验事件链、压缩内容、逐次记忆摘要和版本化原件，无需读取 `run.json`、向量缓存或调用外部服务。只在指定新文件时输出完整记忆。结果可从 `fact_checks`、`priority_passages` 和 `passage_reviews` 追到原文与当轮复核，不能代替执行断点。请新建任务使用此格式，旧轨迹请用生成它们的代码读取。
+按[离线验证步骤](6-raw-event-log.md#62-离线验证)检查日志、载荷和原件，导出指定提交的记忆。离线回放无需调用模型，也无需读取 `run.json` 或向量缓存。若要继续执行，请回到[原任务断点](#43-恢复与核查)。
 
 ### 交付文件与版本
 
@@ -225,6 +225,8 @@ python -m pytest -q -rs
 检查输出中的失败和跳过项。未设置 `FINMY_TEST_CHROMIUM` 时，人物图的视口测试会被跳过。
 
 ## 复读、渠道和交接
+
+工作台排查时，先确定要核对的是本次操作、渠道请求，还是已确认的交接快照。
 
 - 新任务沿用工作区覆盖项。旧表单若保存了整套内部默认值，升级时只恢复表单无法设置的默认策略，显式局部关闭仍有效。历史任务沿用自身快照。
 - 位置阅读只传 `location`，关键词阅读只传 `query`。研究问题保存在 `question`。同时传入有效关键词和坐标时，程序会要求修正，保留原问题。已有重读限制仍按来源版本和已标记区间判断，新增标记或新的原文不会被一概跳过。

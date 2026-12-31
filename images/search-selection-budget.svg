@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="527" viewBox="0 0 1000 527" role="img" aria-labelledby="title desc">
+<title id="title">原文如何入选，交接额度花在哪里</title>
+<desc id="desc">同一次运行按来源 ID 核对从 47 份登记到 8 份交付的变化。90,000 字符中，核心占 11,160 字符，扩展 5,724 字符，剩余 73,116。</desc>
+<defs></defs>
+<g font-family="Segoe UI, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<rect x="0" y="0" width="1000" height="527" rx="10" fill="#FBF8F2" stroke="none" stroke-width="1"/>
+<rect x="32" y="27" width="6" height="29" rx="0" fill="#8F4029" stroke="none" stroke-width="1"/>
+<text x="51" y="51" text-anchor="start" font-size="26" fill="#202E36" font-weight="700">原文如何入选，交接额度花在哪里</text>
+<text x="967" y="49" text-anchor="end" font-size="16" fill="#8F4029" font-weight="700">SEARCH    /    05</text>
+<text x="35" y="103" text-anchor="start" font-size="21" fill="#202E36" font-weight="700">来源去向</text>
+<text x="456" y="103" text-anchor="end" font-size="16" fill="#475965" font-weight="500">按来源 ID 去重</text>
+<path d="M492 85V438" stroke="#C8D0D1" stroke-width="1.3" stroke-linejoin="round" fill="none"/>
+<rect x="52.2" y="144" width="225.6" height="46" rx="3" fill="#D4E1D7" stroke="none" stroke-width="1"/>
+<text x="165" y="175" text-anchor="middle" font-size="22" fill="#202E36" font-weight="700">47</text>
+<text x="296" y="174" text-anchor="start" font-size="17" fill="#202E36" font-weight="600">已登记</text>
+<path d="M52.2 190h225.6L253.8 218h-177.6Z" stroke="none" stroke-width="0" stroke-linejoin="round" fill="#E7E9DF"/>
+<rect x="76.2" y="218" width="177.6" height="46" rx="3" fill="#ACC9B7" stroke="none" stroke-width="1"/>
+<text x="165" y="249" text-anchor="middle" font-size="22" fill="#202E36" font-weight="700">37</text>
+<text x="296" y="248" text-anchor="start" font-size="17" fill="#202E36" font-weight="600">取得全文或局部正文</text>
+<path d="M76.2 264h177.6L205.8 292h-81.6Z" stroke="none" stroke-width="0" stroke-linejoin="round" fill="#E7E9DF"/>
+<rect x="124.2" y="292" width="81.6" height="46" rx="3" fill="#52866E" stroke="none" stroke-width="1"/>
+<text x="165" y="323" text-anchor="middle" font-size="22" fill="#FFFFFF" font-weight="700">17</text>
+<text x="296" y="322" text-anchor="start" font-size="17" fill="#202E36" font-weight="600">完整材料清单内有正文</text>
+<path d="M124.2 338h81.6L184.2 366h-38.4Z" stroke="none" stroke-width="0" stroke-linejoin="round" fill="#E7E9DF"/>
+<rect x="145.8" y="366" width="38.4" height="46" rx="3" fill="#20594A" stroke="none" stroke-width="1"/>
+<text x="165" y="397" text-anchor="middle" font-size="22" fill="#FFFFFF" font-weight="700">8</text>
+<text x="296" y="396" text-anchor="start" font-size="17" fill="#202E36" font-weight="600">实际交付</text>
+<text x="531" y="103" text-anchor="start" font-size="21" fill="#202E36" font-weight="700">字符预算</text>
+<text x="958" y="103" text-anchor="end" font-size="17" fill="#475965" font-weight="500">上限 90,000</text>
+<rect x="531" y="145" width="52.82" height="46" rx="0" fill="#8F4029" stroke="none" stroke-width="1"/>
+<rect x="583.82" y="145" width="27.09" height="46" rx="0" fill="#DB9A44" stroke="none" stroke-width="1"/>
+<rect x="610.92" y="145" width="346.08" height="46" rx="0" fill="#E6E0D4" stroke="none" stroke-width="1"/>
+<text x="783" y="175" text-anchor="middle" font-size="18" fill="#202E36" font-weight="650">未使用  81.24%</text>
+<path d="M531 199v7h79.92v-7" stroke="#8F4029" stroke-width="1.8" stroke-linejoin="round" fill="none"/>
+<text x="531" y="235" text-anchor="start" font-size="20" fill="#8F4029" font-weight="700">实际交付  16,884 字符</text>
+<rect x="531" y="267" width="16" height="16" rx="2" fill="#8F4029" stroke="none" stroke-width="1"/>
+<text x="559" y="282" text-anchor="start" font-size="18" fill="#202E36" font-weight="500">核心原文</text>
+<text x="833" y="282" text-anchor="end" font-size="19" fill="#202E36" font-weight="700">11,160</text>
+<text x="956" y="282" text-anchor="end" font-size="17" fill="#475965" font-weight="500">12.40%</text>
+<rect x="531" y="319" width="16" height="16" rx="2" fill="#DB9A44" stroke="none" stroke-width="1"/>
+<text x="559" y="334" text-anchor="start" font-size="18" fill="#202E36" font-weight="500">补入语境</text>
+<text x="833" y="334" text-anchor="end" font-size="19" fill="#202E36" font-weight="700">5,724</text>
+<text x="956" y="334" text-anchor="end" font-size="17" fill="#475965" font-weight="500">6.36%</text>
+<rect x="531" y="371" width="16" height="16" rx="2" fill="#E6E0D4" stroke="none" stroke-width="1"/>
+<text x="559" y="386" text-anchor="start" font-size="18" fill="#202E36" font-weight="500">未使用</text>
+<text x="833" y="386" text-anchor="end" font-size="19" fill="#202E36" font-weight="700">73,116</text>
+<text x="956" y="386" text-anchor="end" font-size="17" fill="#475965" font-weight="500">81.24%</text>
+<path d="M32 473H968" stroke="#C8D0D1" stroke-width="1" stroke-linejoin="round" fill="none"/>
+<text x="34" y="506" text-anchor="start" font-size="17" fill="#475965" font-weight="500">同一次运行，左侧按来源计数，右侧按渲染字符计量。8 个交付来源中有 2 个补入语境。</text>
+</g>
+</svg>

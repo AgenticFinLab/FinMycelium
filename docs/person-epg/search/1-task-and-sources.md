@@ -1,5 +1,7 @@
 # 1 · 任务与来源
 
+**先确定要研究的时间，再决定要搜哪些材料。** 事件发生期决定哪些行动属于本次研究。材料发表期决定哪些来源能被检索。把两者设成同一个区间，会漏掉事后披露的当时情况。
+
 ## 1.1 一次任务的边界
 
 从数据集目录选择一条 Event，沿用研究计划中的说明、纳入范围、排除范围和可用线索。工作台保存确认后的范围。不同 Event 分别计数、保存来源版本和生成交接，即使它们属于同一人物或使用了同一份年报。[目录到检索任务的实现](../../../finmy/dataset.py)
@@ -16,34 +18,31 @@
 
 ## 1.2 从候选到原文
 
-| 对象 | 怎样辨认 | 供后续使用的信息 |
-| --- | --- | --- |
-| 候选来源 | 搜索结果中的 URL、标题、摘要或种子链接 | 发现渠道和实际查询。一个 URL 可由多个服务找到 |
-| 保存的来源 | 规范化 URL 对应稳定的 `source_id` | 获取状态、元数据、原始出处及历次内容版本 |
-| 一次正文版本 | `version` 绑定所存原始内容的 SHA256，解析结果另有哈希 | 正文块、原语言、可获得的标题和发布日期。局部正文和获取失败各自留痕 |
-| 一段原文 | `source_id / version / block / start / end` | `[start, end)` 是解析后该块中的字符区间，可逐字还原。展示过的区间还可用 `passage_id` 引用 |
+搜索结果只提供入口。多个服务可以发现同一个 URL，同一 URL 也可能在两次抓取之间改写正文。要复核一段引文，需要同时回答三个问题。它来自哪份材料？取的是哪个版本？具体落在哪几个字上？
+
+```mermaid
+flowchart TB
+  A["候选链接 · 标题与摘要"] -->|规范化 URL| S["来源 · source_id"]
+  S --> O["先前版本"]
+  S --> V["取证版本 · version"]
+  V --> B["正文块 · block"]
+  B --> C["字符区间 · [start, end)"]
+  classDef paper fill:#F6F0DE,stroke:#AD9468,color:#453A24
+  classDef pine fill:#17554C,stroke:#103E38,color:#FFFFFF
+  classDef seal fill:#AF422B,stroke:#903520,color:#FFFFFF
+  class A,O paper
+  class S,V,B pine
+  class C seal
+  linkStyle default stroke:#718679,stroke-width:1.5px
+```
+
+`version` 绑定原始内容的 SHA256，解析结果另记哈希。`[start, end)` 在该版本解析后的单个正文块内计数。展示过的区间也能用 `passage_id` 引用。同一来源后来出现新版本，旧标记仍然指回原来的文字。
 
 搜索摘要可帮助决定先读哪份材料。已缓存正文可用于局部阅读。URL 很有价值但尚无正文时也可试读。正文获取失败后，可以沿已有链接追到原始公告、访谈或另一份公开载体。对只拿到一部分的来源应记录边界，特别是说话者、问答上下文、文件附件或表格表头缺失时。[原文与版本](../../../finmy/search/sources.py) · [阅读位置](../../../finmy/search/reading.py)
 
 ### 从来源索引到原文
 
-**一份正文已经落盘，怎样知道模型究竟看过哪几段？** 从来源索引找到版本，再核对该版本的展示区间。下面沿一条最终保留的证据回看各步记录。
-
-```mermaid
-flowchart LR
-    A["候选线索"] -->|取得正文| B["已存版本"]
-    B -->|预览或阅读| C["已展示区间"]
-    C -->|核对原文| D["保留的证据"]
-    D -->|核验交接包| E["实际交付区间"]
-    classDef ink fill:#203B89,stroke:#13285D,color:#FFFFFF
-    classDef sun fill:#FFDA65,stroke:#B37A13,color:#17254B
-    classDef sky fill:#E8EFFF,stroke:#5574B4,color:#152D64
-    class A,B sky
-    class C sun
-    class D,E ink
-```
-
-先用标题和来源信息选材。缓存正文可直接预览，缺少上下文时再用 `read_source` 扩读。工具返回的内容可能只有一部分能放进本轮请求。核对模型当时可见的文字，以[展示记录](../../../finmy/search/inspection.py)为准。追查交付遗漏时，再用同一版本的原文坐标对照[交接包](3-evidence-and-handoff.md)。交接包还可包含帮助理解证据的上下文。
+**落盘、返回、展示、交付是四份不同的记录。** 阅读器可以从缓存中返回若干段，组装器只把其中一部分放进当轮请求。核对当时可见的文字，要看[展示记录](../../../finmy/search/inspection.py)。检查最后送达了什么，再用同一版本的坐标对照[交接包](3-evidence-and-handoff.md)。包内还可能包含后补的上下文。
 
 [搜索工具](../../../finmy/search/tools.py)对百度、博查返回的缺正文线索，可并发补抓符合条件的网页，最多同时下载三份。解析和写入仍按顺序进行，下载线程共享同一研究任务，不各自决定下一步。
 
@@ -51,24 +50,9 @@ flowchart LR
 
 先看来源的 `status`。只有 `success` 和 `partial` 进入原件检查。再按 `source_id` 和 `version` 查看 `target_match`。HTML 会核对请求地址、最终地址、标题和正文开头。仅换域名不会判为错页。其他格式通过获取检查后默认记为 `matched`。
 
-```mermaid
-flowchart TD
-  A["抓取成功或部分成功"] --> B{"是目标原件吗？"}
-  B -->|matched| M["匹配 · 正常阅读<br/>仍需核对事实"]
-  B -->|uncertain| U["待确认 · 可核对一般事实<br/>指定原件仍待核实"]
-  B -->|mismatch| X["错页 · 不返回正文片段<br/>保留原档，改找原件"]
-  classDef entry fill:#172F67,stroke:#172F67,color:#FFF1C5
-  classDef check fill:#9BD1DD,stroke:#679DBD,color:#112B4D
-  classDef ok fill:#315BAC,stroke:#315BAC,color:#F5F7FF
-  classDef wait fill:#F3BD30,stroke:#E2A922,color:#1A2D54
-  classDef wrong fill:#E5EAF3,stroke:#54698E,stroke-dasharray:5 3,color:#203354
-  class A entry
-  class B check
-  class M ok
-  class U wait
-  class X wrong
-  linkStyle default stroke:#7888A4,stroke-width:1.4px
-```
+![来源状态图。未读来源抓取后区分失败、无正文和成功，再按版本判定匹配、待确认或错页。](../../../images/search-source-states.svg)
+
+[来源获取](../../../finmy/search/sources.py)只在尚无正文版本、失败允许重试且等待期已过时再次发起网络抓取，最多尝试两次。已经取得网页却落到错页时，应改查原始出处。
 
 - **匹配**　继续核对原文位置、说话者和事实。指定来源还要有实际阅读记录。
 - **待确认**　保留能独立支持一般事实的区间。若任务指定了原件，继续核实出处。这些区间不能单独满足指定原件要求。
@@ -78,26 +62,30 @@ flowchart TD
 
 ### 阅读返回成功后，还有多少新正文
 
-在[逐轮样本](4-execution-and-workbench.md#模型请求与用量样本)中，4 次运行的系统指令指纹与当前版本相同，均针对同一事件。下图按这 4 次运行的 `read_source` 回执逐层筛选。各列都是阅读次数，同一来源可以读多次。
+在[逐轮样本](4-execution-and-workbench.md#模型请求与用量样本)中，4 次运行的系统指令指纹与当前版本相同，均针对同一事件。下图按这 4 次运行的 `read_source` 回执逐层筛选。各条横柱都按阅读次数计数，同一来源可以读多次。
 
 ```mermaid
-flowchart LR
-    A["阅读回执 · 88"] --> B["取得全部或部分正文 · 81"]
-    B --> C["目标匹配 · 79"]
-    C --> D["返回原文区间 · 69"]
-    D --> E["读到新字符 · 61"]
-    A --> F["抓取失败 · 7"]
-    B --> G["错页 · 2"]
-    C --> H["无返回区间 · 10"]
-    D --> I["只有已读文字 · 8"]
-    classDef ink fill:#203B89,stroke:#13285D,color:#FFFFFF
-    classDef sun fill:#FFDA65,stroke:#B37A13,color:#17254B
-    classDef sky fill:#E8EFFF,stroke:#5574B4,color:#152D64
-    class A,B,C,D ink
-    class E,G sun
-    class F,H,I sky
+---
+config:
+  theme: base
+  themeVariables:
+    xyChart:
+      backgroundColor: "#FBF9F2"
+      plotColorPalette: "#1A6559"
+      xAxisLabelColor: "#153D36"
+      yAxisLabelColor: "#153D36"
+  xyChart:
+    width: 710
+    height: 295
+---
+xychart-beta horizontal
+    x-axis ["全部阅读 88", "取得正文 81", "原件匹配 79", "返回区间 69", "新增字符 61"]
+    y-axis 0 --> 90
+    bar [88, 81, 79, 69, 61]
 ```
 
-**两次错页同时记为 `action_completed` 和 `status=success`。** 工具完成了抓取，原件检查发现内容不符，`target_match=mismatch`，返回的 `spans` 为空。只数成功状态就会把这两次当成读到了目标材料。
+88 次阅读中，7 次未能取得正文。**两次错页同时记为 `action_completed` 和 `status=success`。** 工具完成了抓取，原件检查发现内容不符，`target_match=mismatch`，返回的 `spans` 为空。只数成功状态就会把这两次当成读到了目标材料。
 
-目标匹配后仍有 10 次没有返回区间。其中 7 次关键词未命中，2 次标为已读，1 次发生正文版本变化。最后 61 次的 `progress.new_chars` 大于零。要确认新增文字是否支持研究判断，还要看[实际展示与增益归因](4-execution-and-workbench.md#44-按决策核对轨迹)。历史回执缺少 `target_match` 时单列为未知。
+目标匹配后仍有 10 次没有返回区间。其中 7 次关键词未命中，2 次标为已读，1 次发生正文版本变化。69 次返回区间的阅读中，8 次只读到了旧文字，剩下 61 次的 `progress.new_chars` 大于零。要确认新增文字是否支持研究判断，还要看[实际展示与增益归因](4-execution-and-workbench.md#44-按决策核对轨迹)。历史回执缺少 `target_match` 时单列为未知。
+
+另一个容易漏查的环节是正文解析。[扫描件离线复查](../experiments/marks-search-reading-and-recovery.md)固定了同一份 24 页 PDF。旧缓存提取了 0 字符，英文 OCR 重放得到 43,969 字符。这一步恢复了可供阅读的文字，涉及人名、金额和期间的判断还须对照原页。
