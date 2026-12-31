@@ -17,6 +17,7 @@ from uuid import uuid4
 PROJECT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(PROJECT))
 
+from finmy.file_lock import file_lock
 from finmy.search.budget import LEGACY_POLICY
 from finmy.search.handoff import derive_input, prepare_complete_sources
 from finmy.search.sources import SourceStore, canonical_url
@@ -28,9 +29,7 @@ from located_seed import LocatedSeedStore, seed_locators
 
 @contextmanager
 def staged_output(destination):
-    """Keep resumable paid steps on the Linux filesystem until the copy succeeds."""
-    import fcntl
-
+    """Keep resumable paid steps in local staging until the copy succeeds."""
     destination = destination.resolve()
     default = Path.home() / '.local/state/finmycelium/search-staging'
     spool = Path(os.environ.get('FINMY_SEARCH_SPOOL', default)).resolve()
@@ -38,9 +37,8 @@ def staged_output(destination):
     key = digest(str(destination))
     stage = spool / key
     if stage.is_relative_to(destination) or destination.is_relative_to(stage):
-        raise ValueError('Run output and the Linux stage must be separate directories')
-    with (spool / f'{key}.lock').open('a', encoding='utf-8') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        raise ValueError('Run output and the local stage must be separate directories')
+    with file_lock(spool / f'{key}.lock'):
         if not stage.exists():
             incoming = spool / f'{key}.init-{uuid4().hex}'
             incoming.mkdir(mode=0o700)

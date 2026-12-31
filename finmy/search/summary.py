@@ -1,6 +1,4 @@
 """Deterministic, lightweight catalog summaries; originals remain in the runtime."""
-from contextlib import contextmanager
-import fcntl
 import html
 import json
 import os
@@ -9,6 +7,7 @@ import re
 import tempfile
 
 from finmy.dataset import within, summary_directory
+from finmy.file_lock import directory_lock
 from .state import SearchState, digest, now
 
 BEGIN = '<!-- finmy-search-summary:start -->'
@@ -22,25 +21,14 @@ def cell(value):
 
 def atomic_text(path, text):
     """Replace only after a complete write, cleaning temporary files on failure."""
-    fd, name = tempfile.mkstemp(prefix='.' + path.name + '-', dir=path.parent)
+    # Review filenames may already contain two full digests in the path.
+    fd, name = tempfile.mkstemp(prefix='.fm-', dir=path.parent)
     try:
-        with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+        with os.fdopen(fd, 'w', encoding='utf-8', newline='') as stream:
             stream.write(text)
         os.replace(name, path)
     finally:
         Path(name).unlink(missing_ok=True)
-
-
-@contextmanager
-def directory_lock(path):
-    # A directory inode is stable across atomic file replacement. No lockfile in Git.
-    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        yield
-    finally:
-        fcntl.flock(fd, fcntl.LOCK_UN)
-        os.close(fd)
 
 
 def managed(text):

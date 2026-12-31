@@ -1,12 +1,12 @@
 """Locate dataset-owned runtime storage without starting services."""
 from contextlib import closing
 import json
-import fcntl
 import os
 from pathlib import Path
 import sqlite3
 
 from finmy.dataset import DatasetCatalog, dataset_root, output_directory, save_dataset_root
+from finmy.file_lock import file_lock
 from finmy.search.state import write_json
 
 
@@ -20,13 +20,8 @@ def assert_idle(workspace):
     workspace = Path(workspace).resolve()
     for kind in ('search', 'builds'):
         for lock in (workspace / kind).glob('*/.writer.lock'):
-            with lock.open('rb') as stream:
-                try:
-                    fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except BlockingIOError as exc:
-                    raise ValueError('任务仍在执行，请结束后再切换工作区') from exc
-                finally:
-                    fcntl.flock(stream, fcntl.LOCK_UN)
+            with file_lock(lock, 'rb', busy='任务仍在执行，请结束后再切换工作区'):
+                pass
     for path in (workspace / 'search').glob('*/runs/initial/run.json'):
         if json.loads(path.read_text())['status'] == 'running':
             raise ValueError('请先停止正在运行的检索，再切换工作区')

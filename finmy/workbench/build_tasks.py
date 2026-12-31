@@ -1,6 +1,4 @@
 """Persistent, explicitly started build-only tasks. No search or automatic approval."""
-from contextlib import contextmanager
-import fcntl
 import argparse
 import hashlib
 import json
@@ -13,6 +11,7 @@ import time
 from finmy.runner.configuration import load_builder_config
 
 from finmy.dataset import dataset_root, output_directory
+from finmy.file_lock import file_lock
 from finmy.model_config import model_name
 from finmy.search.control import task_lock, task_path
 from finmy.search.state import write_json
@@ -23,18 +22,10 @@ from finmy.workbench.store import Store, identifier, now
 ROOT = Path(__file__).resolve().parents[2]
 
 
-@contextmanager
 def worker_lock(root, task_id, *, blocking=True):
     # Starting holds this same lock until the queued row and PID are persisted.
-    with (task_path(root, task_id) / ".writer.lock").open("a") as stream:
-        try:
-            fcntl.flock(stream, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
-        except BlockingIOError as exc:
-            raise ValueError('A build worker is still running; try rendering after it stops') from exc
-        try:
-            yield
-        finally:
-            fcntl.flock(stream, fcntl.LOCK_UN)
+    return file_lock(task_path(root, task_id) / '.writer.lock', blocking=blocking,
+                     busy='A build worker is still running; try rendering after it stops')
 
 
 def code_version():
@@ -197,7 +188,7 @@ class BuildController:
                 if event['scope'] != expected or not supervisor_scope or not supervisor_confirmation.strip():
                     raise ValueError('收录的检索范围与本次确认不一致')
                 provenance.update(supervisor_scope=supervisor_scope, supervisor_confirmation=supervisor_confirmation.strip())
-            provenance['collected_input'] = dict(directory=str(collection['directory'].relative_to(owner)),
+            provenance['collected_input'] = dict(directory=collection['directory'].relative_to(owner).as_posix(),
                 manifest_sha256=collection['sha256'], receipt_id=manifest.get('collection_id') or manifest['build_task_id'])
             return self._save_person(bundle, provenance, config, None, [])
 
@@ -404,7 +395,8 @@ class BuildController:
                     from finmy.local_environment import build_environment
                     worker = subprocess.Popen([sys.executable, "-m", "finmy.workbench.build_tasks",
                         "--root", str(self.store.root), "--task", task_id], cwd=ROOT,
-                        stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
+                        stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=os.name != 'nt',
+                        creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0,
                         env=build_environment(ROOT/'.env'))
                 body["pid"] = worker.pid
                 self.save(task_id, "queued", body)

@@ -75,7 +75,7 @@ def accepted_artifact_paths(catalog):
     root = Path(catalog['root']).expanduser().resolve()
     folder = catalog_event_directory(catalog)/'epg'
     base = root/'event-epg' if catalog['kind'] == 'event' else root.joinpath(*Path(catalog['event_dir']).parts[:2])
-    return {key: str((folder/name).relative_to(base)) for key, name in
+    return {key: (folder/name).relative_to(base).as_posix() for key, name in
             (('epg_path', 'epg.json'), ('gantt_path', 'gantt.html'), ('review_path', 'review.md'))}
 
 
@@ -156,7 +156,7 @@ class DatasetCatalog:
             rows.append(row)
         if len({r[identity] for r in rows}) != len(rows):
             raise ValueError(f'{relative} 存在重复 {identity}')
-        return rows, {'path': str(path.relative_to(self.root)), 'sha256': digest(raw)}
+        return rows, {'path': path.relative_to(self.root).as_posix(), 'sha256': digest(raw)}
 
     def people(self):
         return self._csv('person-epg/people.csv', ['person_id', 'name', 'research_plan'], 'person_id')[0]
@@ -172,7 +172,8 @@ class DatasetCatalog:
         return person, plan, source
 
     def _event_table(self, person_id):
-        path = 'event-epg/events.csv' if person_id is None else str(self._person(person_id)[1].with_name('events.csv').relative_to(self.root))
+        path = ('event-epg/events.csv' if person_id is None else
+                self._person(person_id)[1].with_name('events.csv').relative_to(self.root).as_posix())
         if person_id:
             required = ['event_id', 'event_name', 'period', 'person_id', 'storyline_id', 'storyline_name']
             rows, source = self._csv(path, required, 'event_id')
@@ -236,14 +237,14 @@ class DatasetCatalog:
                           scope_include=labelled(scope, 'Included'), scope_exclude=labelled(scope, 'Excluded and related events'),
                           research_description=description, source_leads=sources, seed_urls=leads,
                           aliases=string_list(person.get('aliases', '')), key_words=[],
-                          files=[person_source, event_source, {'path': str(plan_path.relative_to(self.root)), 'sha256': digest(raw)}])
+                          files=[person_source, event_source, {'path': plan_path.relative_to(self.root).as_posix(), 'sha256': digest(raw)}])
         else:
             directory = self.root / 'event-epg/events' / component(event_id)
             record.update(description=event['description'], scope_include=event['scope_include'], scope_exclude=event['scope_exclude'],
                           key_words=string_list(event.get('keywords', '')), source_leads=string_list(event.get('source_hints', '')),
                           seed_urls=[u for u in string_list(event.get('source_hints', '')) if u.startswith(('https://', 'http://'))],
                           files=[event_source])
-        record['event_dir'] = str(within(self.root, directory.relative_to(self.root)).relative_to(self.root))
+        record['event_dir'] = within(self.root, directory.relative_to(self.root)).relative_to(self.root).as_posix()
         record['snapshot_sha256'] = digest({k: v for k, v in record.items() if k != 'selected_at'})
         return record
 

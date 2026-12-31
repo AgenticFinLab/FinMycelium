@@ -20,6 +20,7 @@
 
 ### 1. 准备工具
 
+- **Windows 原生（PowerShell）**　安装 Python 3.12、Git 和 GitHub CLI。按第 2 步并列克隆三个仓库，进入 FinMycelium 后使用下方的 [PowerShell 命令](#windows-原生启动)，跳过 Bash 环境配置。
 - **Linux（含 Windows WSL2）**　在 Linux 终端安装 Python 3.12、`venv`、Git 和 GitHub CLI（`gh`）。例如在 Ubuntu 24.04 上可运行 `sudo apt update` 和 `sudo apt install python3.12 python3.12-venv git gh`。使用 WSL2 时，后续命令都在同一个 Linux 终端执行。
 - **macOS（M 系列）**　建议使用 macOS 14 或更高版本。在 Mac 终端安装原生 arm64 的 Python 3.12、Git 和 GitHub CLI。已使用 Homebrew 的成员可运行 `brew install python@3.12 git gh`。运行 `python3.12 -c "import platform; print(platform.machine())"`，确认输出 `arm64` 后再创建虚拟环境。[Homebrew 的 Python 3.12](https://formulae.brew.sh/formula/python@3.12) · [PyTorch 对较早 macOS 的兼容记录](https://github.com/pytorch/pytorch/issues/177140)
 
@@ -58,7 +59,7 @@ python -m pip install torch==2.10.0
 
 ### 4. 安装其余依赖并检查环境
 
-两个平台从这里起使用相同命令。安装后运行 `pip check`，预期显示 `No broken requirements found.`。下方自检只导入模块、检查数据集目录锁和读取人物主表，无需 API Key。
+Linux 与 macOS 从这里起使用相同命令。安装后运行 `pip check`，预期显示 `No broken requirements found.`。下方自检只导入模块、检查数据集目录锁和读取人物主表，无需 API Key。
 
 ```bash
 python -m pip install -r requirements-workbench.txt
@@ -89,6 +90,27 @@ PY
 ```
 
 核对输出中的解释器、相邻仓库路径和人物数。自检使用当前检出的主表，遇到空表或路径不符时先核对检出。扫描版 PDF 的 OCR 工具按需另装。
+
+#### Windows 原生启动
+
+建议把三个仓库放在本机 NTFS 磁盘的短路径下，避免审核包路径过长（`WinError 206`）。在 FinMycelium 根目录打开 PowerShell，首次安装执行以下命令。已有工作台环境只需更新 `requirements-workbench.txt` 中的依赖。
+
+```powershell
+py -3.12 -m venv .venv
+& .\.venv\Scripts\python.exe -m pip install torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+& .\.venv\Scripts\python.exe -m pip install -r requirements-workbench.txt
+& .\.venv\Scripts\python.exe -m pip check
+```
+
+每次启动在同一终端执行以下命令，随后直接打开第 5 步的网址。
+
+```powershell
+$env:PYTHONUTF8 = '1'
+$env:PYTHONPATH = (Resolve-Path ..\lmbase).Path
+& .\.venv\Scripts\python.exe -m finmy.workbench --dataset-root ..\EPG-dataset --port 8537
+```
+
+Windows 用系统文件锁保护任务，用命名互斥量保护目录。WSL 使用 Linux 的 `flock`，两套锁互不可见，请勿同时写入同一工作区。运行涉及符号链接的测试还需要创建符号链接的权限（`WinError 1314`）。
 
 ### 5. 启动工作台
 

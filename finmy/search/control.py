@@ -2,12 +2,12 @@
 from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
-import fcntl
 import json
 import re
 import threading
 import uuid
 
+from finmy.file_lock import file_lock
 from .state import SearchConfig, SearchState, digest, now, write_json
 from .errors import SearchConfigurationError
 
@@ -22,15 +22,8 @@ def task_path(root, task_id):
 def task_lock(root, task_id):
     path=task_path(root,task_id)
     path.mkdir(parents=True,exist_ok=True)
-    with (path/'.writer.lock').open('a') as stream:
-        try:
-            fcntl.flock(stream,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            raise ValueError('This task is already running') from exc
-        try:
-            yield
-        finally:
-            fcntl.flock(stream,fcntl.LOCK_UN)
+    with file_lock(path / '.writer.lock', busy='This task is already running'):
+        yield
 
 
 class SearchController:

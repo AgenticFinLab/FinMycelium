@@ -211,7 +211,7 @@ def prepare_collection(task_id, body, adoptions, *, created_at):
         from finmy.search.receipt import verify_receipt
         verify_receipt(manifest, {k:v.encode() for k,v in files.items()})
     files['manifest.json'] = json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2)+'\n'
-    return dict(directory=str(folder.relative_to(root)), files=files,
+    return dict(directory=folder.relative_to(root).as_posix(), files=files,
                 manifest_sha256=digest(files['manifest.json'].encode()))
 
 
@@ -223,7 +223,7 @@ def publish_collection(catalog, collection, *, manifest_lookup=None):
         return
     parent = catalog_event_directory(catalog)
     root = Path(catalog['root']).resolve()
-    if collection['directory'] != str((parent/'search').relative_to(root)):
+    if collection['directory'] != (parent/'search').relative_to(root).as_posix():
         raise ValueError('收录目录与当前事件不一致')
     created = []
     path = parent/'search'
@@ -266,7 +266,8 @@ def publish_collection(catalog, collection, *, manifest_lookup=None):
             committed = False
             try:
                 for name in FILES:
-                    (pending/name).write_text(collection['files'][name], encoding='utf-8')
+                    # Write exactly the UTF-8 bytes hashed in the manifest, including line endings.
+                    (pending/name).write_bytes(collection['files'][name].encode('utf-8'))
                 backup = Path(tempfile.mkdtemp(prefix='.search-previous-', dir=parent))
                 backup.rmdir()
                 folder.rename(backup)

@@ -1,6 +1,5 @@
 """Dataset-owned storage and portable exports, with no real service calls."""
 import csv
-import fcntl
 import json
 from pathlib import Path
 import socket
@@ -11,7 +10,7 @@ import pytest
 from dataset_fixture import fixture_dataset
 from search_review_fixture import APPOINTMENT, review_appointment
 from finmy.dataset import DatasetCatalog
-from finmy.search.control import SearchController
+from finmy.search.control import SearchController, task_lock
 from finmy.search.state import SearchState
 from finmy.workbench import records
 from finmy.workbench.build_tasks import BuildController
@@ -414,8 +413,7 @@ def test_person_build_record_links_exact_search_input_and_scope(workspace):
 def test_active_file_lock_blocks_switch_before_status_is_updated(workspace):
     _, root, store = workspace
     c, tid, _ = search(store, root)
-    with (c.root / tid / '.writer.lock').open('r') as stream:
-        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with task_lock(c.root, tid):
         with pytest.raises(ValueError, match='执行'):
             assert_idle(store.root)
     assert_idle(store.root)
