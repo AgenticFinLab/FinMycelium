@@ -25,7 +25,7 @@ def execute(
     action = dict(action)  # Derived checks must not rewrite the recorded model decision.
     gain_enabled = research_gain.enabled(state)
 
-    action = _review(
+    action, proposals = _review(
         state,
         action,
         gain_enabled,
@@ -36,7 +36,7 @@ def execute(
     )
     research = action.get('action') in ('search', 'read_source')
     if decision_policy.v2(state) and research:
-        return _research(state, tools, action, derive_input)
+        return _research(state, tools, action, derive_input, proposals)
     feedback = dispatch(state, tools, action, derive_input=derive_input)
     record_source_recovery(state, action, feedback)
     if gain_enabled and state.data.get('status') in ('finished', 'insufficient'):
@@ -59,7 +59,19 @@ def _review(
     deferrals = action.pop('defer_questions', None) if directions.question_driven(state) else None
     commit_evidence(state, action)
     decision_policy.record_deferrals(state, deferrals)
+    # Gain review reads the committed marks and leaves the passage ledger unchanged.
+    pending = pending_passages(state) if state.config.research_direction.get('enabled', False) else None
+    proposals = None
     if gain_enabled:
+        # Resolve question IDs only after committing this reply's fact checks.
+        # A pending-evidence gate or a reserved finish still takes precedence.
+        if (
+            action.get('action') in ('search', 'read_source')
+            and decision_policy.enabled(state)
+            and not state.data.get('finalization_trigger')
+            and not pending
+        ):
+            proposals = decision_policy.Proposals(state, action)
         research_gain.review(
             state,
             claims,
@@ -68,17 +80,18 @@ def _review(
             offered_ids=semantic_review_ids,
             offered_targets=semantic_review_targets,
             classification_offer=classification_offer,
+            repair_only=proposals is not None and proposals.repair_only,
         )
         action = finalization.prepare_finish(state, action)
-    if state.config.research_direction.get('enabled', False):
+    if pending is not None:
         # Evidence is committed before the next tool action. Charge a mark to
         # the earlier read whose original it actually covers, not this action.
-        directions.reconcile(state, pending_passages(state) + unpresented_passages(state))
+        directions.reconcile(state, pending + unpresented_passages(state))
 
-    return action
+    return action, proposals
 
 
-def _research(state, tools, action, derive_input):
+def _research(state, tools, action, derive_input, proposals):
     if state.data.get('finalization_trigger'):
         raise ValueError('Reserved finalization call: return finish, no new research')
     if decision_policy.enabled(state):
@@ -86,7 +99,7 @@ def _research(state, tools, action, derive_input):
         feedback = require_decisions(state, action)
         if feedback:
             return feedback
-        selected, feedback = decision_policy.choose(state, action)
+        selected, feedback = decision_policy.choose(state, action, proposals=proposals)
         if feedback:
             record_source_recovery(state, action, feedback)
             return feedback

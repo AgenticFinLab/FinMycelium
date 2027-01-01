@@ -5,6 +5,7 @@ from finmy.search import evidence, handoff, reading, review, scope
 from finmy.search.retrieval import cached_candidates
 from finmy.search.sources import FetchedDocument, document_match
 from finmy.search.state import SearchState, digest
+from finmy.search.tools import SearchTools
 from test_search_candidate_review import offline, setup
 
 
@@ -95,3 +96,49 @@ def test_new_version_on_cdn_recovers_without_reclassifying_old_bytes(tmp_path):
     assert read['target_match'] == 'matched' and read['spans']
     assert review.lead_reviews(state)[0]['status'] == 'read'
     assert not review.source_recovery_gaps(state)
+
+
+GUIDE = 'https://www.gov.uk:443/government/organisations/companies-house/about/about-our-services'
+
+
+def test_filing_redirect_to_service_guide_is_not_a_filing(tmp_path):
+    state, tools, sid, result = acquire(tmp_path, GUIDE, 'About our services - Companies House - GOV.UK',
+                                        'We charge a statutory filing fee for some documents.')
+    assert result['target_match'] == 'mismatch' and result['kind'] == 'target_mismatch'
+    assert result['status'] == 'success' and result['next_location'] is None
+    assert not result['spans'] and result['progress']['new_chars'] == 0
+    assert not state.data['sources'][sid].get('read_ranges')
+    assert not cached_candidates(state, dict(question='statutory filing fee'))
+    assert review.lead_reviews(state)[0]['status'] == 'unavailable'
+
+    # The old matcher persisted matched on 200. Resume must not trust that verdict.
+    entry = state.data['sources'][sid]
+    entry.pop('target_match_revision')
+    entry.update(target_match='matched', read_ranges=[dict(version=entry['version'], block=0, start=0, end=10)])
+    state.save()
+    restored = SearchState(tmp_path, 'case')
+    assert evidence.source_pool(restored, [])[0] == []
+    assert review.lead_reviews(restored)[0]['target_match'] == 'mismatch'
+    assert restored.data['sources'][sid] == entry
+    resumed = SearchTools(restored)
+    for kwargs in ({'query': 'filing fee'}, {'location': {'block': 0, 'offset': 1}}):
+        retry = resumed.read_source(sid, **kwargs)
+        assert retry['kind'] == 'target_mismatch' and retry['spans'] == []
+        assert retry['progress']['new_chars'] == retry['progress']['returned_chars'] == 0
+    assert restored.data['sources'][sid]['read_ranges'] == entry['read_ranges']
+    with pytest.raises(ValueError, match='does not match'):
+        handoff.prepare_complete_sources(restored, [sid])
+
+
+def test_guide_match_requires_file_redirect_and_heading():
+    doc = dict(kind='html', status='success', fetch_metadata=dict(final_url=GUIDE),
+               metadata={}, blocks=[dict(text='Companies House'), dict(text='About our services')])
+    assert document_match(SEED + '?format=pdf&download=0', doc) == 'mismatch'
+    assert document_match(GUIDE, doc) == 'matched'
+    assert document_match('https://archive.example/about-us', doc) == 'matched'
+    assert document_match(SEED, dict(doc, kind='pdf')) == 'matched'
+    assert document_match(SEED, dict(doc, fetch_metadata={'final_url': CDN})) == 'matched'
+    doc.update(blocks=[dict(text='The filing discloses an investment fee.')])
+    assert document_match(SEED, doc) == 'uncertain'
+    doc['fetch_metadata']['final_url'] = CDN
+    assert document_match(SEED, doc) == 'matched'

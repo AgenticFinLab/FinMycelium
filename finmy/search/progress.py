@@ -108,7 +108,8 @@ def record_progress(state, operation, feedback, *, new_sources=0, new_marks=0, r
     new_chars = feedback.get('progress', {}).get('new_chars', 0)
     version_changed = feedback.get('progress', {}).get('source_version_changed', False)
     previous = state.data.get('research_progress', {}).get('consecutive_no_gain', 0)
-    count = 0 if new_chars or new_sources or new_marks or reviewed_chars or version_changed else previous + 1
+    advanced = new_chars or new_sources or new_marks or reviewed_chars or version_changed
+    count = 0 if advanced else previous + int(not feedback.get('repair_only'))
     progress = dict(consecutive_no_gain=count, new_chars=new_chars,
                     new_sources=new_sources, new_priority_marks=new_marks)
     if version_changed:

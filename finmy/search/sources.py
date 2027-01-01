@@ -180,6 +180,10 @@ def fetch_failure(exc):
                      'A failed fetch does not establish irrelevance; snippets are not source bodies.')
 
 
+_FILE_PATH = re.compile(r'(?:\.pdf|/document|/download)/?$', re.I)
+_TARGET_RULES = 2
+
+
 def document_match(url, document):
     """Check the delivered page, independently of transport status and factual support."""
     if document.get('status') not in {'success', 'partial'}:
@@ -190,7 +194,7 @@ def document_match(url, document):
     origin, dest = urlsplit(url), urlsplit(final)
     path = dest.path.rstrip('/').lower()
     moved = (origin.hostname, origin.path.rstrip('/').lower()) != (dest.hostname, path)
-    wants_file = re.search(r'(?:\.pdf|/document|/download)/?$', origin.path, re.I)
+    wants_file = _FILE_PATH.search(origin.path)
     # A CDN, a signed link or a different host alone says nothing about identity.
     portal = re.search(r'/(?:search|results|login|sign-in|signin|auth)(?:/|$)', path)
     title = (document.get('metadata', {}).get('title') or '').strip()
@@ -206,6 +210,15 @@ def document_match(url, document):
         return 'matched'
     if (portal and (label.search(title) or shell)) or (label.search(title) and shell):
         return 'mismatch'
+    # A filing endpoint can redirect to a fully populated service guide (HTTP 200).
+    # Require both the landing route and a page heading. A cross-host redirect,
+    # incidental fee language or a deliberately requested guide is not a mismatch.
+    if moved and wants_file and re.search(r'/(?:about(?:-our-services)?|(?:our-)?services|service-overview)$', path):
+        headings = [title, *(b['text'].strip() for b in document['blocks'][:3])]
+        if any(re.match(r'^(?:about our services|our services|service overview|about us)(?:$|\s*[-–—:|·])',
+                        heading, re.I) for heading in headings):
+            return 'mismatch'
+        return 'uncertain'
     if portal or label.search(title) or shell or (moved and not path) or origin.path.lower().endswith('.pdf'):
         return 'uncertain'
     return 'matched'
@@ -291,6 +304,8 @@ class SourceStore:
     def _activate(entry, document):
         entry.update(version=document['version'], status=document['status'])
         entry['target_match'] = document_match(entry['url'], document)
+        if _FILE_PATH.search(urlsplit(entry['url']).path):
+            entry['target_match_revision'] = _TARGET_RULES
         metadata = document.get('metadata', {})
         entry['document_metadata'] = metadata
         if not entry.get('title') and metadata.get('title'):
@@ -328,7 +343,10 @@ class SourceStore:
         version = version or entry.get('version')
         if not version:
             return None
-        if version == entry.get('version') and 'target_match' in entry:
+        # Old file endpoints may have cached a service guide as a successful match.
+        if (version == entry.get('version') and 'target_match' in entry
+                and (entry.get('target_match_revision') == _TARGET_RULES
+                     or not _FILE_PATH.search(urlsplit(entry['url']).path))):
             return entry['target_match']
         # Projection must not update a saved task just because its checkpoint predates this field.
         if not hasattr(self.state, '_target_matches'):

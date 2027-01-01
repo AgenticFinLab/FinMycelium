@@ -181,6 +181,7 @@ def review(
     offered_ids=(),
     offered_targets=None,
     classification_offer=(),
+    repair_only=False,
 ):
     """Evidence commit precedes gain review. Reviews reference only offered IDs.
 
@@ -201,7 +202,7 @@ def review(
     batch = _GainReview(state, call, ledger, comparison_configured, offered_ids, offered_targets)
     batch.review_pending(semantic_reviews)
     batch.review_claims(claims)
-    return batch.commit(before, classification_offer)
+    return batch.commit(before, classification_offer, repair_only)
 
 
 class _GainReview:
@@ -483,7 +484,7 @@ class _GainReview:
             except (ValueError, KeyError, TypeError, IndexError, OSError) as exc:
                 self.rejected.append(str(exc)[:180])
 
-    def commit(self, before, classification_offer):
+    def commit(self, before, classification_offer, repair_only):
         from . import classification
 
         # Only validated results or a real handoff to semantic review cover a mark.
@@ -499,7 +500,9 @@ class _GainReview:
             bool(self.pending) and not self.ledger.get('semantic_pending')
         )
         outcome = 'gain' if self.credited else 'pending_review' if waiting else 'no_gain'
-        count = 0 if self.credited else self.ledger['consecutive_no_gain'] + (not waiting)
+        # A bad proposal still settles evidence and real review opportunities.
+        # With no executable candidate it cannot add a failed exploration.
+        count = 0 if self.credited else self.ledger['consecutive_no_gain'] + int(not waiting and not repair_only)
         pending_rounds = 0 if self.credited else self.ledger.get('pending_rounds', 0) + int(attempted)
         row = dict(
             call=self.call,
@@ -513,6 +516,8 @@ class _GainReview:
             rejected=self.rejected,
             consecutive_no_gain=count,
         )
+        if repair_only:
+            row['repair_only'] = True
         if self.materiality:
             row['context_only'] = self.contextual
         if self.comparison_configured or self.pending or 'semantic_pending' in self.ledger or self.decisions:

@@ -1,5 +1,7 @@
 """Decision-time admissibility and one model-proposed fallback. No extra LLM call."""
 
+from itertools import chain
+
 from . import research_path, tool_contract
 from .policy_limits import REJECTION_LIMIT as LIMIT
 from .protocol import normalize_read_cursor
@@ -26,6 +28,10 @@ def enabled(state):
 def v2(state):
     opts = getattr(state.config, 'research_direction', {})
     return opts.get('enabled', False) and opts.get('version') == 'v2'
+
+
+class _BudgetExhausted(ValueError):
+    """Valid arguments for an operation with no remaining allowance."""
 
 
 def _validate(state, a):
@@ -58,7 +64,7 @@ def _validate(state, a):
     tool_contract.validate(rule, a)
     if kind == 'search':
         if state.data['usage']['search'] >= state.config.max_search_requests:
-            raise ValueError('Search request budget exhausted')
+            raise _BudgetExhausted('Search request budget exhausted')
     else:
         from urllib.parse import urlsplit
 
@@ -69,15 +75,14 @@ def _validate(state, a):
             sid not in state.data['read_sources']
             and len(state.data['read_sources']) >= state.config.max_read_sources
         ):
-            raise ValueError('Source reading budget exhausted')
+            raise _BudgetExhausted('Source reading budget exhausted')
     return a
 
 
-def choose(state, action):
-    """Return (selected action, feedback). No acquisition or evidence mutation."""
+def _candidates(state, action, rejected):
+    """Validate lazily so an unused fallback cannot emit cursor or error events."""
     primary = dict(action)
     fallback = primary.pop('fallback_action', None)
-    rejected = []
     options = [('primary', primary)]
     if fallback is not None:
         options.append(('fallback', fallback))
@@ -88,14 +93,33 @@ def choose(state, action):
             ):
                 raise ValueError('Fallback cannot contain evidence decisions or another fallback')
             chosen = _validate(state, candidate)
-        except tool_contract.ArgumentError as exc:
-            rejected.append(dict(candidate=which, reason=str(exc), kind='invalid_arguments'))
-            continue
         except ValueError as exc:
-            rejected.append(dict(candidate=which, reason=str(exc)))
+            kind = 'budget_exhausted' if isinstance(exc, _BudgetExhausted) else 'invalid_arguments'
+            rejected.append(dict(candidate=which, reason=str(exc), kind=kind))
             continue
+        yield which, chosen
+
+
+class Proposals:
+    """Check arguments once. Defer path checks until earlier reads have been credited."""
+
+    def __init__(self, state, action):
+        self.rejected = []
+        candidates = _candidates(state, action, self.rejected)
+        first = next(candidates, None)
+        self.repair_only = first is None and all(r['kind'] == 'invalid_arguments' for r in self.rejected)
+        self.valid = chain((first,), candidates) if first else ()
+
+
+def choose(state, action, *, proposals=None):
+    """Return (selected action, feedback). No acquisition or evidence mutation."""
+    proposals = proposals or Proposals(state, action)
+    rejected = proposals.rejected
+    path_rejected = False
+    for which, chosen in proposals.valid:
         blocked = research_path.guard(state, chosen)
         if blocked:
+            path_rejected = True
             from .research_gain import enabled as gain_enabled
 
             if gain_enabled(state):
@@ -103,11 +127,11 @@ def choose(state, action):
             rejected.append(dict(candidate=which, **blocked))
             continue
         if which == 'fallback':
-            chosen.update({k: primary[k] for k in REVIEW_FIELDS if k in primary})
+            chosen.update({k: action[k] for k in REVIEW_FIELDS if k in action})
         if rejected:
             state.trace(dict(action='research_action_selected', selected=which, rejected=rejected))
         return chosen, None
-    count = state.data.get('research_policy_rejections', 0) + 1
+    count = state.data.get('research_policy_rejections', 0) + int(path_rejected)
     state.data['research_policy_rejections'] = count
     feedback = dict(
         kind='research_actions_rejected',
@@ -123,14 +147,17 @@ def choose(state, action):
             'evidentiary route or another worthwhile gap; defer an existing low-yield question if appropriate. '
             'A repeated path rejection is not a new lead. Do not invent a fallback or a new fact check.'
         )
-    if rejected and rejected[0].get('kind') == 'invalid_arguments':
+    if proposals.repair_only:
+        feedback['repair_only'] = True
         feedback['hint'] = 'Keep the same question. ' + rejected[0]['reason']
-    if rejected and rejected[0].get('reason', '').startswith('Choose query OR location'):
-        feedback['hint'] = (
-            'Keep the same question. Fix only the reading selector. For a keyword lookup '
-            'send query without location/block/offset. For a cursor send location without '
-            'query. Put the factual question in question. This was not a failed source.'
-        )
+        if rejected[0]['reason'].startswith('Choose query OR location'):
+            feedback['hint'] = (
+                'Keep the same question. Fix only the reading selector. For a keyword lookup '
+                'send query without location/block/offset. For a cursor send location without '
+                'query. Put the factual question in question. This was not a failed source.'
+            )
+    elif not path_rejected:
+        feedback['hint'] = 'Check the remaining tool budgets. Choose an available action or finish with gaps.'
     state.trace(dict(action='research_actions_rejected', **{k: v for k, v in feedback.items() if k != 'kind'}))
     state.save()
     return None, feedback
