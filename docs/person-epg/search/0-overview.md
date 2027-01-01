@@ -4,9 +4,9 @@
 
 检索从一条已确认范围的 `person → storyline → event` 开始。交给 Builder 的是按来源排列的原文包，能从包内的字符位置追溯到当时保存的版本。
 
-![Search 系统架构。范围进入决策上下文，程序核对模型提案并调度工具，结束时组装交接，人工确认后冻结输入。](../../../images/search-architecture.svg)
+![Search 系统架构。范围进入决策上下文，程序核对模型提案并调度工具，结束时组装交接，人工确认后冻结输入。](images/search-architecture.svg)
 
-朱红色标出模型负责的判断。检索程序把判断和动作分开处理，工具回执进入后续的工作视图。下方的任务存储贯穿整个过程，供研究中途恢复和交接后核查。核验时再把入选段落与最初的研究范围逐项对照。
+星黄色标出模型负责的判断。检索程序把判断和动作分开处理，工具回执进入后续的工作视图。下方的任务存储贯穿整个过程，供研究中途恢复和交接后核查。核验时再把入选段落与最初的研究范围逐项对照。
 
 [数据集工作流](../workflow/0-overview.md) · [研究计划 Skill](../../../skills/plan-person-research/SKILL.md) · [人物 Event 的结构](../structures/0-overview.md) · [构建器工程设计](../builder/0-overview.md)
 
@@ -29,47 +29,13 @@
 | 3 | 打开来源或阅读已有正文，按需继续本篇或追到原始出处 | 固定版本的正文块、已返回和已展示的原文范围 |
 | 4 | 将问题、支持位置、排除决定及仍然冲突的说法登记在本次任务中 | 可定位的标记、问题状态、来源归属 |
 | 5 | 判断下一次搜索或阅读可能补足什么，或者带着已知缺口结束 | 后续尝试、停止原因与待核对事项 |
+| 6 | 固定原件版本，按交接预算组装材料，核对必答问题 | 完整材料清单、选段记录、Builder 实际收到的原文与缺口 |
 
 ## 0.3 研究判断与证据校验如何分工
 
 **模型决定下一步值得查什么，程序检查这一步能否执行，以及依据能否交付。** 人物归属需要结合语境判断。原文是否展示过、引用坐标是否属于同一版本、最终材料是否包含这段文字，都可以直接核验。
 
-```mermaid
----
-config:
-  theme: base
-  themeVariables:
-    actorBkg: "#262D30"
-    actorTextColor: "#FFFFFF"
-    actorBorder: "#262D30"
-    actorLineColor: "#AF9E8F"
-    loopTextColor: "#33251D"
-    labelTextColor: "#FFFFFF"
-    signalColor: "#B63823"
-    signalTextColor: "#33251D"
-  sequence:
-    mirrorActors: false
-    actorMargin: 56
-    messageMargin: 25
-    width: 115
-    height: 42
----
-sequenceDiagram
-    participant M as 研究模型
-    participant P as 检索程序
-    participant T as 工具
-    P->>M: 本轮问题与可见原文
-    M-->>P: 证据判断和下一步提案
-    P->>P: 先登记通过检查的判断
-    alt 需要补判
-      P-->>M: 下一轮反馈待审区间
-    else 动作获准
-      P->>T: 执行选定动作
-      T-->>P: 回执与原文位置
-    else 申请结束
-      P->>P: 检查缺口与实际交付
-    end
-```
+![程序先登记模型的证据判断，再按需反馈待审区间、调用工具或检查交付。](images/search-decision-sequence.svg)
 
 一次模型回复可以同时包含对已展示原文的判断和下一步动作。程序先处理证据，再决定是否放行工具。因此，**动作被暂缓的轮次也可能产生有效研究进展**。排查时分别查[增益记录](../../workflows/search-substantive-gain.md#两种进展如何影响收尾)和[执行轨迹](4-execution-and-workbench.md#44-按决策核对轨迹)。
 
@@ -100,3 +66,11 @@ sequenceDiagram
 **只保存模型看到的两条消息，无法从中断处继续。** 系统指令和本轮研究视图用于做决定。程序还要保留本轮未展示的材料、已用额度和待执行动作。解析出动作后先保存 `pending_action`，再处理本轮判断和动作。恢复时有待执行决定就优先重放，否则从当前状态重新组装下一轮。重放时仍要校验动作，外部请求可能再次发生。
 
 [流式响应](../../../finmy/search/model_transport.py) · [单动作解析](../../../finmy/search/protocol.py) · [检索循环](../../../finmy/search/agent.py) · [恢复与核查](4-execution-and-workbench.md#43-恢复与核查)
+
+## 0.4 五轮决策，为什么只执行了四个动作？
+
+[运行循环测试](../../../tests/test_search_runtime_equivalence.py)模拟了一项调查，问题是“谁批准了 Orion 教育项目？”第一轮搜索带回了公告。第二轮模型想打开公告，却收到 `pending_evidence`。搜索时已经展示过一段原文，模型还没说明要不要保留它。
+
+第三轮，模型给同一条阅读请求补上 `priority_passages`，这次阅读获准。第四轮召回来源记录，第五轮交付。整个过程有 **5 次模型请求、5 次记忆提交、4 个执行动作**。
+
+核对这类差额时，先看 [`dispatch.execute`](../../../finmy/search/dispatch.py) 在选动作前检查了哪些原文，再按决策编号找 [`action_deferred`](6-raw-event-log.md#61-沿一轮决策查证据)。第二轮留下了待审反馈，动作表里只有第三轮那一次阅读。

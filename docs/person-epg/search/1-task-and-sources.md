@@ -16,6 +16,23 @@
 
 人物 Event 总是建立针对该事件的检索计划，包括题名仅描述家庭或公共事务、没有单独命名交易对手的情形。初搜与补搜共用搜索服务、阅读工具和预算。查询与阅读关键词可按来源语言调整，必要时使用别名或追溯原始语言。交付说明使用英文，引文和正文保留原语言。[范围与检索计划](../../../finmy/search/topic.py) · [公共检索工作流](../../workflows/search-enhancement.md)
 
+### 捐赠承诺和实际付款，怎样分别要求取证？
+
+[一份捐赠事件样本](../../../tests/test_search_scope_contract.py)的交接包里能搜到 £25,000，也有当事人的任职记录。可这笔钱由谁支付、何时到账，仍然没有对应的原文。查 `scope_coverage.requirements`，实际付款一项仍为 `missing`。
+
+对已确认范围的人物事件，[`requirements_for`](../../../finmy/search/scope.py) 将事件主线和具名人物的参与情况列为必答。由 `research_scope.include` 拆出的细项默认是 `required=false`。如果承诺和履约都要单独验收，建任务时可在顶层 `core_questions` 分列两个问题。
+
+```json
+{
+  "core_questions": [
+    "What terms did the donor agree to in the original pledge?",
+    "Which records identify the payer, date and amount of each payment?"
+  ]
+}
+```
+
+这样，承诺函可以回答第一问。要回答第二问，还得查收款记录或逐笔披露。
+
 ## 1.2 从候选到原文
 
 搜索结果只提供入口。多个服务可以发现同一个 URL，同一 URL 也可能在两次抓取之间改写正文。要复核一段引文，需要同时回答三个问题。它来自哪份材料？取的是哪个版本？具体落在哪几个字上？
@@ -27,13 +44,15 @@ flowchart TB
   S --> V["取证版本 · version"]
   V --> B["正文块 · block"]
   B --> C["字符区间 · [start, end)"]
-  classDef paper fill:#F6F0DE,stroke:#AD9468,color:#453A24
-  classDef pine fill:#17554C,stroke:#103E38,color:#FFFFFF
-  classDef seal fill:#AF422B,stroke:#903520,color:#FFFFFF
-  class A,O paper
-  class S,V,B pine
-  class C seal
-  linkStyle default stroke:#718679,stroke-width:1.5px
+    classDef input fill:#142D4E,stroke:#75B5D6,color:#F6EBCB,stroke-width:2px
+    classDef process fill:#24558A,stroke:#83BCDC,color:#FFF8DF,stroke-width:2px
+    classDef core fill:#E9B949,stroke:#B8862D,color:#172D48,stroke-width:2px
+    classDef output fill:#467D96,stroke:#93C9D5,color:#FFFFFF,stroke-width:2px
+    class A,O input
+    class S,V process
+    class C core
+    class B output
+    linkStyle default stroke:#7297B6,stroke-width:2px
 ```
 
 `version` 绑定原始内容的 SHA256，解析结果另记哈希。`[start, end)` 在该版本解析后的单个正文块内计数。展示过的区间也能用 `passage_id` 引用。同一来源后来出现新版本，旧标记仍然指回原来的文字。
@@ -50,7 +69,7 @@ flowchart TB
 
 先看来源的 `status`。只有 `success` 和 `partial` 进入原件检查。再按 `source_id` 和 `version` 查看 `target_match`。HTML 会核对请求地址、最终地址、标题和正文开头。仅换域名不会判为错页。其他格式通过获取检查后默认记为 `matched`。
 
-![来源状态图。未读来源抓取后区分失败、无正文和成功，再按版本判定匹配、待确认或错页。](../../../images/search-source-states.svg)
+![来源状态图。未读来源抓取后区分失败、无正文和成功，再按版本判定匹配、待确认或错页。](images/search-source-states.svg)
 
 [来源获取](../../../finmy/search/sources.py)只在尚无正文版本、失败允许重试且等待期已过时再次发起网络抓取，最多尝试两次。已经取得网页却落到错页时，应改查原始出处。
 
@@ -64,25 +83,7 @@ flowchart TB
 
 在[逐轮样本](4-execution-and-workbench.md#模型请求与用量样本)中，4 次运行的系统指令指纹与当前版本相同，均针对同一事件。下图按这 4 次运行的 `read_source` 回执逐层筛选。各条横柱都按阅读次数计数，同一来源可以读多次。
 
-```mermaid
----
-config:
-  theme: base
-  themeVariables:
-    xyChart:
-      backgroundColor: "#FBF9F2"
-      plotColorPalette: "#1A6559"
-      xAxisLabelColor: "#153D36"
-      yAxisLabelColor: "#153D36"
-  xyChart:
-    width: 710
-    height: 295
----
-xychart-beta horizontal
-    x-axis ["全部阅读 88", "取得正文 81", "原件匹配 79", "返回区间 69", "新增字符 61"]
-    y-axis 0 --> 90
-    bar [88, 81, 79, 69, 61]
-```
+![四次运行共阅读 88 次，其中 81 次取得正文、79 次原件匹配、69 次返回区间、61 次有新增字符。](images/search-read-counts.svg)
 
 88 次阅读中，7 次未能取得正文。**两次错页同时记为 `action_completed` 和 `status=success`。** 工具完成了抓取，原件检查发现内容不符，`target_match=mismatch`，返回的 `spans` 为空。只数成功状态就会把这两次当成读到了目标材料。
 

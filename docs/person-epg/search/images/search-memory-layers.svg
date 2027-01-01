@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="563" viewBox="0 0 1000 563" role="img" aria-labelledby="title desc">
+<title id="title">三层记忆中的一次取证</title>
+<desc id="desc">Hot 是一次模型请求的工作视图，Warm 是同一任务的结构化记录，Cold 保留可按版本和位置核对的原文与轨迹。</desc>
+<defs><marker id="arr244588" markerWidth="8" markerHeight="8" refX="7.3" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#FFF8DF"/></marker></defs>
+<g font-family="Segoe UI, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<rect x="0" y="0" width="1000" height="563" rx="10" fill="#142D4E" stroke="none" stroke-width="1"/>
+<rect x="32" y="27" width="6" height="29" rx="0" fill="#E9B949" stroke="none" stroke-width="1"/>
+<text x="51" y="51" text-anchor="start" font-size="26" fill="#F6EBCB" font-weight="700">三层记忆中的一次取证</text>
+<text x="967" y="49" text-anchor="end" font-size="16" fill="#E9B949" font-weight="700">SEARCH    /    04</text>
+<path d="M100 122l57 -28h359l-57 28Z" stroke="#F6EBCB" stroke-width="1" stroke-linejoin="round" fill="#F6EBCB"/>
+<path d="M459 122l57 -28v73l-57 28Z" stroke="#B8862D" stroke-width="1" stroke-linejoin="round" fill="#B8862D"/>
+<rect x="100" y="122" width="359" height="73" rx="0" fill="#E9B949" stroke="none" stroke-width="1"/>
+<text x="123" y="167" text-anchor="start" font-size="22" fill="#142D4E" font-weight="700">HOT</text>
+<text x="249" y="167" text-anchor="start" font-size="22" fill="#142D4E" font-weight="700">本轮视图</text>
+<path d="M140 114l21 -10h67l-21 10Z" stroke="#B8862D" stroke-width="0" stroke-linejoin="round" fill="#B8862D"/>
+<path d="M215 114l21 -10h147l-21 10Z" stroke="#B8862D" stroke-width="0" stroke-linejoin="round" fill="#B8862D"/>
+<path d="M370 114l21 -10h41l-21 10Z" stroke="#B8862D" stroke-width="0" stroke-linejoin="round" fill="#B8862D"/>
+<path d="M419 114l21 -10h42l-21 10Z" stroke="#B8862D" stroke-width="0" stroke-linejoin="round" fill="#B8862D"/>
+<text x="645" y="145" text-anchor="start" font-size="20" fill="#F6EBCB" font-weight="700">约束、问题、已展示的原文</text>
+<text x="645" y="176" text-anchor="start" font-size="18" fill="#93C9D5" font-weight="500">每轮按预算重新组装</text>
+<path d="M75 262l57 -28h420l-57 28Z" stroke="#93C9D5" stroke-width="1" stroke-linejoin="round" fill="#93C9D5"/>
+<path d="M495 262l57 -28v73l-57 28Z" stroke="#24558A" stroke-width="1" stroke-linejoin="round" fill="#24558A"/>
+<rect x="75" y="262" width="420" height="73" rx="0" fill="#467D96" stroke="none" stroke-width="1"/>
+<text x="98" y="307" text-anchor="start" font-size="22" fill="#FFFFFF" font-weight="700">WARM</text>
+<text x="224" y="307" text-anchor="start" font-size="22" fill="#FFFFFF" font-weight="700">任务记录</text>
+<path d="M110 255l27 -13h39l-27 13Z" stroke="#467D96" stroke-width="0" stroke-linejoin="round" fill="#467D96"/>
+<path d="M157 255l27 -13h39l-27 13Z" stroke="#467D96" stroke-width="0" stroke-linejoin="round" fill="#467D96"/>
+<path d="M204 255l27 -13h39l-27 13Z" stroke="#467D96" stroke-width="0" stroke-linejoin="round" fill="#467D96"/>
+<path d="M251 255l27 -13h39l-27 13Z" stroke="#467D96" stroke-width="0" stroke-linejoin="round" fill="#467D96"/>
+<path d="M298 255l27 -13h39l-27 13Z" stroke="#467D96" stroke-width="0" stroke-linejoin="round" fill="#467D96"/>
+<path d="M345 255l27 -13h39l-27 13Z" stroke="#467D96" stroke-width="0" stroke-linejoin="round" fill="#467D96"/>
+<path d="M392 255l27 -13h39l-27 13Z" stroke="#467D96" stroke-width="0" stroke-linejoin="round" fill="#467D96"/>
+<path d="M439 255l27 -13h39l-27 13Z" stroke="#467D96" stroke-width="0" stroke-linejoin="round" fill="#467D96"/>
+<text x="645" y="285" text-anchor="start" font-size="20" fill="#F6EBCB" font-weight="700">事实、方向、证据标记与取舍</text>
+<text x="645" y="316" text-anchor="start" font-size="18" fill="#93C9D5" font-weight="500">按编号取回或混合召回</text>
+<path d="M49 402l57 -28h482l-57 28Z" stroke="#75B5D6" stroke-width="1" stroke-linejoin="round" fill="#75B5D6"/>
+<path d="M531 402l57 -28v73l-57 28Z" stroke="#172D48" stroke-width="1" stroke-linejoin="round" fill="#172D48"/>
+<rect x="49" y="402" width="482" height="73" rx="0" fill="#24558A" stroke="none" stroke-width="1"/>
+<text x="72" y="447" text-anchor="start" font-size="22" fill="#FFF8DF" font-weight="700">COLD</text>
+<text x="198" y="447" text-anchor="start" font-size="22" fill="#FFF8DF" font-weight="700">原件与轨迹</text>
+<path d="M68 398h448" stroke="#172D48" stroke-width="2.4" stroke-linejoin="round" fill="none"/>
+<path d="M79 393h448" stroke="#172D48" stroke-width="2.4" stroke-linejoin="round" fill="none"/>
+<path d="M90 388h448" stroke="#172D48" stroke-width="2.4" stroke-linejoin="round" fill="none"/>
+<path d="M101 383h448" stroke="#172D48" stroke-width="2.4" stroke-linejoin="round" fill="none"/>
+<text x="645" y="425" text-anchor="start" font-size="20" fill="#F6EBCB" font-weight="700">版本化正文、原始事件与载荷</text>
+<text x="645" y="456" text-anchor="start" font-size="18" fill="#93C9D5" font-weight="500">凭版本和坐标回到当时原文</text>
+<path d="M467 192V255" stroke="#FFF8DF" stroke-width="2.2" stroke-linejoin="round" fill="none" marker-end="url(#arr244588)"/>
+<path d="M504 229V188" stroke="#FFF8DF" stroke-width="2.2" stroke-linejoin="round" fill="none" marker-end="url(#arr244588)"/>
+<path d="M522 329V395" stroke="#FFF8DF" stroke-width="2.2" stroke-linejoin="round" fill="none" marker-end="url(#arr244588)"/>
+<path d="M557 366V314" stroke="#FFF8DF" stroke-width="2.2" stroke-linejoin="round" fill="none" marker-end="url(#arr244588)"/>
+<text x="646" y="103" text-anchor="start" font-size="16" fill="#E9B949" font-weight="700">01   选择</text>
+<text x="646" y="243" text-anchor="start" font-size="16" fill="#93C9D5" font-weight="700">02   记录</text>
+<text x="646" y="383" text-anchor="start" font-size="16" fill="#93C9D5" font-weight="700">03   核对</text>
+<path d="M32 509H968" stroke="#467D96" stroke-width="1" stroke-linejoin="round" fill="none"/>
+<text x="34" y="542" text-anchor="start" font-size="17" fill="#93C9D5" font-weight="500">分层按用途划分。Warm 可以找回旧判断，证据仍要指向 Cold 中的原文。层宽不代表内存或磁盘占用。</text>
+</g>
+</svg>

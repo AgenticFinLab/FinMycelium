@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="618" viewBox="0 0 1000 618" role="img" aria-labelledby="title desc">
+<title id="title">一轮研究中模型、程序和工具的分工</title>
+<desc id="desc">程序收到模型的判断和提案，先登记通过检查的判断。下方三条分支分别表示需要补判、动作获准或申请结束。</desc>
+<g font-family="Segoe UI, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<rect x="0" y="0" width="1000" height="618" rx="10" fill="#142D4E"/>
+<defs><marker id="regular" markerWidth="7" markerHeight="7" refX="6.5" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#93C9D5"/></marker></defs>
+<defs><marker id="review" markerWidth="7" markerHeight="7" refX="6.5" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#E9B949"/></marker></defs>
+<rect x="86" y="26" width="188" height="50" rx="6" fill="#24558A"/>
+<text x="180" y="59" text-anchor="middle" font-size="22" font-weight="700" fill="#FFF8DF">研究模型</text>
+<path d="M180 76V598" fill="none" stroke="#467D96" stroke-width="2" stroke-dasharray="5 6"/>
+<rect x="403" y="26" width="188" height="50" rx="6" fill="#24558A"/>
+<text x="497" y="59" text-anchor="middle" font-size="22" font-weight="700" fill="#FFF8DF">检索程序</text>
+<path d="M497 76V598" fill="none" stroke="#467D96" stroke-width="2" stroke-dasharray="5 6"/>
+<rect x="730" y="26" width="188" height="50" rx="6" fill="#24558A"/>
+<text x="824" y="59" text-anchor="middle" font-size="22" font-weight="700" fill="#FFF8DF">工具</text>
+<path d="M824 76V598" fill="none" stroke="#467D96" stroke-width="2" stroke-dasharray="5 6"/>
+<text x="338.5" y="120" text-anchor="middle" font-size="19" font-weight="500" fill="#FFF8DF">本轮问题与可见原文</text>
+<path d="M497 131H180" fill="none" stroke="#93C9D5" stroke-width="2" marker-end="url(#regular)"/>
+<text x="338.5" y="183" text-anchor="middle" font-size="19" font-weight="500" fill="#FFF8DF">证据判断和下一步提案</text>
+<path d="M180 194H497" fill="none" stroke="#93C9D5" stroke-width="2" marker-end="url(#regular)" stroke-dasharray="7 4"/>
+<path d="M497 225h44v31h-43" fill="none" stroke="#E9B949" stroke-width="2" marker-end="url(#review)"/>
+<text x="558" y="247" text-anchor="start" font-size="19" font-weight="700" fill="#E9B949">先登记通过检查的判断</text>
+<path d="M30 286H970" fill="none" stroke="#467D96" stroke-width="2" stroke-dasharray="4 5"/>
+<rect x="30" y="301" width="120" height="39" rx="6" fill="#24558A"/>
+<text x="90" y="328" text-anchor="middle" font-size="19" font-weight="600" fill="#FFF8DF">需要补判</text>
+<path d="M30 376H970" fill="none" stroke="#467D96" stroke-width="2" stroke-dasharray="4 5"/>
+<rect x="30" y="391" width="120" height="39" rx="6" fill="#24558A"/>
+<text x="90" y="418" text-anchor="middle" font-size="19" font-weight="600" fill="#FFF8DF">动作获准</text>
+<path d="M30 521H970" fill="none" stroke="#467D96" stroke-width="2" stroke-dasharray="4 5"/>
+<rect x="30" y="536" width="120" height="39" rx="6" fill="#24558A"/>
+<text x="90" y="563" text-anchor="middle" font-size="19" font-weight="600" fill="#FFF8DF">申请结束</text>
+<text x="338.5" y="334" text-anchor="middle" font-size="19" font-weight="500" fill="#FFF8DF">下一轮反馈待审区间</text>
+<path d="M497 345H180" fill="none" stroke="#93C9D5" stroke-width="2" marker-end="url(#regular)" stroke-dasharray="7 4"/>
+<text x="660.5" y="420" text-anchor="middle" font-size="19" font-weight="500" fill="#FFF8DF">执行选定动作</text>
+<path d="M497 431H824" fill="none" stroke="#93C9D5" stroke-width="2" marker-end="url(#regular)"/>
+<text x="660.5" y="477" text-anchor="middle" font-size="19" font-weight="500" fill="#FFF8DF">回执与原文位置</text>
+<path d="M824 488H497" fill="none" stroke="#93C9D5" stroke-width="2" marker-end="url(#regular)" stroke-dasharray="7 4"/>
+<path d="M497 550h44v31h-43" fill="none" stroke="#E9B949" stroke-width="2" marker-end="url(#review)"/>
+<text x="558" y="572" text-anchor="start" font-size="19" font-weight="700" fill="#E9B949">检查缺口与实际交付</text>
+</g>
+</svg>

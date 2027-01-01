@@ -4,7 +4,7 @@
 
 **查当时收到了什么，读事件。查当时采信了什么，回放提交。继续执行，使用原任务断点。** 一次工具调用可以留下回执，随后又被回滚。仅凭回执无法判断证据是否进入当轮记忆。
 
-![原始事件时间轴与记忆快照。提交前的回执可查，回放只在追加提交后更新。](../../../images/search-event-replay.svg)
+![原始事件时间轴与记忆快照。提交前的回执可查，回放只在追加提交后更新。](images/search-event-replay.svg)
 
 上排按写入顺序读事件，下排比较两次提交之间的记忆。正常路径中，[提交程序](../../../finmy/search/raw_log.py)先把待追加的提交写进 `run.json` 的 `raw_commit`，保存断点后才向事件链追加 `memory_commit`。底部单列的是另一条路径，动作回滚后若没有新提交，回放仍停在上次快照。
 
@@ -36,6 +36,18 @@ python -m finmy.search.raw_log "output/search/<task_id>/runs/initial" --decision
 `memory_commit` 只记录 [FIELDS](../../../finmy/search/raw_log.py) 选中的字段。回放可还原 `fact_checks` 和 `research_path_rejections`，但不含 `question_deferrals`。问题仍显示 `missing` 时，不能据此推断当轮还计划继续查它。
 
 核对当前暂缓理由，查原任务 `run.json` 的 `question_deferrals`。追查历史变动，先在 `trace.jsonl` 找 `question_deferrals` 的采纳记录和后续 `question_reopened`，再按决策编号核对模型回复里的 `defer_questions` 及是否发生回滚。模型提出暂缓、程序接受和之后重新打开是三个不同的动作。
+
+### 同一份记忆，两个版本会给模型看相同的内容吗？
+
+一次记忆提交可以完全相同，下一轮却因排序或裁剪的变化而少了一段原文。要检查这类差异，可让[跨版本回放脚本](../../../tests/replay_search_archives.py)在两个版本上分别组装下一轮输入。
+
+在待比较的版本根目录运行。假设旧版源码在同级的 `baseline/`，`cases/` 下每个 ZIP 各含一份任务归档，保留 `runs/initial/` 和 `sources/` 的相对位置。
+
+```bash
+python tests/replay_search_archives.py ../baseline . cases/*.zip --limit 3
+```
+
+`--limit 3` 取每份归档的前三次记忆提交。首处差异会列出归档序号、提交序号和字段。若 `system_prompt` 一致而 `model_context` 不同，先查[工作视图](../../../finmy/search/working_context.py)里哪些内容进入了窗口。脚本关闭网络和向量检索，仅比较重建的输入、状态和轨迹，不会重新调用模型。
 
 ## 6.3 归档与故障处理
 

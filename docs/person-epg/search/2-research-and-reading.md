@@ -18,13 +18,21 @@ Agent 从一个尚未解决的问题出发，用 `search` 寻找可能知情的�
 
 同一来源或正文高度重合的来源，相关阅读连续四次判定无增益后，`research_path` 会限制重复尝试。新版本、确实未读的位置或有区分度的新命中仍可放行。还有别的路径就换路查。暂时无路可走时，用 `defer_questions` 写明理由，存入 `question_deferrals`。关联搜索或阅读实际执行后，问题可以重新打开。
 
-![同一问题的三次状态快照。路径受限后可暂缓问题，关联动作实际执行后可重新打开。](../../../images/search-question-tree.svg)
+![同一问题的三次状态快照。路径受限后可暂缓问题，关联动作实际执行后可重新打开。](images/search-question-tree.svg)
 
 图中同一条分支从左到右展示三个阶段。树形只表示问题与取证路径的关系。程序分别保存事实状态、路径尝试和暂缓理由，不要求每次尝试都有独立的子问题。
 
 复查计划时，先按范围检查有无漏问，再沿 `direction_attempt` 和 `direction_review` 核对各次尝试。路径耗尽、问题暂缓和事实已获支持是三个独立判断。
 
 [范围初始化](../../../finmy/search/scope.py) · [问题与暂缓](../../../finmy/search/question_plan.py) · [路径检查](../../../finmy/search/research_path.py) · [阅读归因](../../../finmy/search/attempt_ledger.py) · [问题状态测试](../../../tests/test_search_question_driven.py)
+
+### 查承诺时读到了付款日期，收益算给谁？
+
+[跨方向归因测试](../../../tests/test_search_policy_equivalence.py)让两次阅读返回同一版本、同一正文块的 `[5, 15)`。第一次查承诺，第二次查付款。直到第三轮，付款日期才通过复核。此时 Agent 正在查付款。
+
+[`reconcile`](../../../finmy/search/attempt_ledger.py) 按阅读发生的先后分配新增区间。第一轮拿到 `G-000003-001`，第二轮没有带回新的部分，记作 `no_gain`。即使从断点恢复后两个方向的存储顺序颠倒，再次核对也只记一次。
+
+**谁先带回原文，查 `direction_review.origin_call`。原文回答了哪个问题，查 `fact_checks`。** 付款日期能让查承诺的路径获得收益，承诺条款本身仍可能缺证。
 
 ## 2.2 阅读与原文判断
 
@@ -38,11 +46,11 @@ Agent 从一个尚未解决的问题出发，用 `search` 寻找可能知情的�
 
 **Hot** 是本轮实际发送的工作视图。移出窗口的事实、来源索引、证据标记和路径记录留在 **Warm**，供下一轮挑选。需要逐字核对时，沿记录中的版本和坐标回到 **Cold** 的原文与运行记录。
 
-![Hot 工作视图、Warm 任务记录和 Cold 版本化原文与轨迹的分层剖面。](../../../images/search-memory-layers.svg)
+![Hot 工作视图、Warm 任务记录和 Cold 版本化原文与轨迹的分层剖面。](images/search-memory-layers.svg)
 
 从上往下，程序把通过检查的判断写入任务记录，并保留原文坐标。从下往上，记录提供索引，阅读器按坐标取回原文，组装器再决定这一轮能展示多少。[原始事件与可回放字段](6-raw-event-log.md)另有明确边界。
 
-![不同历史运行中，工作上下文的字符数随模型调用轮次变化](../../../images/02_memory_context_growth.svg)
+![不同历史运行中，工作上下文的字符数随模型调用轮次变化](images/02_memory_context_growth.svg)
 
 [历史对照](../experiments/search-feature-comparison.md#latest-20261201-search-memory)里，呈现修复版的工作上下文峰值为 164,218 字符，分层记忆版为 61,643 字符，下降 **62.5%**。后一轮仍用满了当时的 80 次调用额度。窗口小了，研究也可能持续更久。
 
@@ -61,13 +69,15 @@ flowchart TB
     L & G & B & D --> F["RRF 融合与优先分组"]
     F --> H["自动 · 按预算注入"]
     F --> P["主动 · 分页返回"]
-    classDef ink fill:#25386E,stroke:#25386E,color:#FFFFFF
-    classDef signal fill:#FFC748,stroke:#D79623,color:#202942
-    classDef paper fill:#E1EAF7,stroke:#95AFCF,color:#193052
-    class A,R,H,P ink
-    class Q,L,G,B,D paper
-    class F signal
-    linkStyle default stroke:#7F90A9,stroke-width:1.4px
+    classDef input fill:#142D4E,stroke:#75B5D6,color:#F6EBCB,stroke-width:2px
+    classDef process fill:#24558A,stroke:#83BCDC,color:#FFF8DF,stroke-width:2px
+    classDef core fill:#E9B949,stroke:#B8862D,color:#172D48,stroke-width:2px
+    classDef output fill:#467D96,stroke:#93C9D5,color:#FFFFFF,stroke-width:2px
+    class A,R input
+    class L,Q,G,B,D process
+    class F core
+    class H,P output
+    linkStyle default stroke:#7297B6,stroke-width:2px
 ```
 
 自动召回最多走四路。主动调用 `recall` 时，按 `query` 查询不使用当前方向的显式关联，按 `ids` 则直接取记录。
@@ -94,7 +104,7 @@ flowchart TB
 
 问题状态用 `supported`、`planned`、`missing`、`conflicting` 表示。判断两个说法是否等价，模型需要同时看到对应原文。旧文一时放不下，就保留待核记录。[增量判断](../../../finmy/search/research_gain.py) · [重复来源记录](../../../finmy/search/redundant_sources.py)
 
-![历史语义复核实验中，进入比较和完成处理的记录数](../../../images/04_semantic_review_completion.svg)
+![历史语义复核实验中，进入比较和完成处理的记录数](images/04_semantic_review_completion.svg)
 
 早期实验触发了 13 次比较，只能从结果中找到 1 次有效的比较记录。持久化后，两次运行登记的 16 项和 17 项都能追到处理结果。前后计数口径不同。可以逐项查明去向，仍须回到原文判断分类是否正确。[实验口径](../experiments/search-feature-comparison.md#latest-20261201-search-memory)
 
@@ -106,7 +116,7 @@ flowchart TB
 
 模型可主动结束，系统也可因调用余额、上下文、连续低收益或重复路径而进入收尾。人物事件的普通收尾会把明确标为 `conflicting` 的问题并入已有的一次缺口复核。复核优先比较本人表述和他人转述，核对谁做决定、金额归谁、行动先后。已有未展示材料时仍为相关原文留出空间。强制收尾遵守原上限。保留无法消解的分歧，缺少记录不能证明行动没有发生。[工作台状态与交接](4-execution-and-workbench.md)
 
-![历史运行中最后一次实质增益、停滞阈值和完成决策的位置](../../../images/05_substantive_stop.svg)
+![历史运行中最后一次实质增益、停滞阈值和完成决策的位置](images/05_substantive_stop.svg)
 
 在图中的问题驱动版本里，第 49 次决策取得最后一项实质增益，第 55 次达到停滞阈值，第 56 次正常结束。反思给研究一次换方向的机会，收尾则决定把哪些已核实的材料和缺口交出去。[历史运行与配置](../experiments/search-feature-comparison.md#latest-20261201-search-memory)
 
@@ -117,31 +127,39 @@ flowchart TB
 下图按发送顺序对照调整前后的常规研究轮。星黄标出前移的增益规则和后移的研究进度。深蓝表示系统指令与任务约束，群青表示来源与记忆，浅蓝表示线索、操作与证据复核，淡黄表示反馈与其他研究状态。各段等宽，实际用量见[输入账本](4-execution-and-workbench.md#44-按决策核对轨迹)。
 
 ```mermaid
----
-config:
-  htmlLabels: false
-  flowchart:
-    htmlLabels: false
----
 block-beta
-  columns 16
-  m["调整前"] m1["系统<br/>指令"] m2["任务<br/>约束"] m3["线索<br/>状态"] m4["执行<br/>进度"] m5["阶段<br/>预算"] m6["研究<br/>范围"] m7["增益<br/>规则"] m8["近期<br/>反思"] m9["研究<br/>进度"] m10["上轮<br/>反馈"] m11["来源<br/>记录"] m12["历史<br/>事实"] m13["记忆<br/>索引"] m14["近期<br/>操作"] m15["证据<br/>复核"]
-  n["调整后"] n1["系统<br/>指令"] n2["任务<br/>约束"] n3["增益<br/>规则"] n4["线索<br/>状态"] n5["来源<br/>记录"] n6["历史<br/>事实"] n7["记忆<br/>索引"] n8["近期<br/>操作"] n9["证据<br/>复核"] n10["上轮<br/>反馈"] n11["研究<br/>范围"] n12["近期<br/>反思"] n13["执行<br/>进度"] n14["研究<br/>进度"] n15["阶段<br/>预算"]
-  classDef base fill:#D7DEEB,stroke:#A2B1C8,color:#203354
-  classDef rule fill:#172F67,stroke:#172F67,color:#FFF1C5
-  classDef memory fill:#315BAC,stroke:#315BAC,color:#F5F7FF
-  classDef tool fill:#9BD1DD,stroke:#679DBD,color:#112B4D
-  classDef focus fill:#F7E3A4,stroke:#DBBC64,color:#352A11
-  classDef anchor fill:#F3BD30,stroke:#E2A922,color:#1A2D54
-  class m,n,m5,n15 base
-  class m1,m2,n1,n2 rule
-  class m11,m12,m13,n5,n6,n7 memory
-  class m3,m14,m15,n4,n8,n9 tool
-  class m4,m6,m8,m10,n10,n11,n12,n13 focus
-  class m7,m9,n3,n14 anchor
+    columns 3
+    h["位置"] m["调整前"] n["调整后"]
+    p1["01"] m1["系统指令"] n1["系统指令"]
+    p2["02"] m2["任务约束"] n2["任务约束"]
+    p3["03"] m3["线索状态"] n3["增益规则"]
+    p4["04"] m4["执行进度"] n4["线索状态"]
+    p5["05"] m5["阶段预算"] n5["来源记录"]
+    p6["06"] m6["研究范围"] n6["历史事实"]
+    p7["07"] m7["增益规则"] n7["记忆索引"]
+    p8["08"] m8["近期反思"] n8["近期操作"]
+    p9["09"] m9["研究进度"] n9["证据复核"]
+    p10["10"] m10["上轮反馈"] n10["上轮反馈"]
+    p11["11"] m11["来源记录"] n11["研究范围"]
+    p12["12"] m12["历史事实"] n12["近期反思"]
+    p13["13"] m13["记忆索引"] n13["执行进度"]
+    p14["14"] m14["近期操作"] n14["研究进度"]
+    p15["15"] m15["证据复核"] n15["阶段预算"]
+    classDef base fill:#467D96,stroke:#93C9D5,color:#FFFFFF
+    classDef rule fill:#142D4E,stroke:#75B5D6,color:#F6EBCB
+    classDef memory fill:#24558A,stroke:#83BCDC,color:#FFF8DF
+    classDef tool fill:#93C9D5,stroke:#467D96,color:#142D4E
+    classDef focus fill:#F6EBCB,stroke:#B8862D,color:#172D48
+    classDef anchor fill:#E9B949,stroke:#B8862D,color:#172D48
+    class h,m,n,m5,n15,p1,p2,p3,p4,p5,p6,p7,p8,p9,p10,p11,p12,p13,p14,p15 base
+    class m1,m2,n1,n2 rule
+    class m11,m12,m13,n5,n6,n7 memory
+    class m3,m14,m15,n4,n8,n9 tool
+    class m4,m6,m8,m10,n10,n11,n12,n13 focus
+    class m7,m9,n3,n14 anchor
 ```
 
-仅在存在 `memory_view` 时按下排组织工作上下文。增益规则紧随任务约束，进度和剩余额度靠近下一次决策。显式 `recall` 的结果跟随上轮反馈。人物任务中与研究要求完全重复的目录内容可省略，原始任务快照仍然保留。
+仅在存在 `memory_view` 时按右列组织工作上下文。增益规则紧随任务约束，进度和剩余额度靠近下一次决策。显式 `recall` 的结果跟随上轮反馈。人物任务中与研究要求完全重复的目录内容可省略，原始任务快照仍然保留。
 
 ### 为什么把研究进度放在末端
 
@@ -199,26 +217,23 @@ block-beta
 默认 v2 策略允许一次 `search` 或 `read_source` 提案附带一个 `fallback_action`。主动作和备选动作共用同一次模型回复，最多执行其中一个。先处理对上一批原文的判断，避免因为下一步路径走不通而丢掉已核实的材料。
 
 ```mermaid
----
-config:
-  flowchart:
-    rankSpacing: 20
-    padding: 9
----
 flowchart TB
-    R["处理证据判断"] --> Q{"已展示原文<br/>仍有待判区间？"}
+    R["处理证据判断"] --> Q{"还剩待判区间？"}
     Q -->|有| D["暂缓并反馈"]
-    Q -->|无| P{"主动作通过<br/>执行前检查？"}
+    Q -->|无| P{"主动作通过执行前检查？"}
     P -->|通过| T["执行主动作"]
-    P -->|未通过| B{"有合规的<br/>备选动作？"}
+    P -->|未通过| B{"有合规的备选动作？"}
     B -->|有| U["执行备选动作"]
     B -->|无| D
-    classDef ink fill:#203B89,stroke:#13285D,color:#FFFFFF
-    classDef sun fill:#FFDA65,stroke:#B37A13,color:#17254B
-    classDef sky fill:#E8EFFF,stroke:#5574B4,color:#152D64
-    class R,D sky
-    class Q,P,B sun
-    class T,U ink
+    classDef input fill:#142D4E,stroke:#75B5D6,color:#F6EBCB,stroke-width:2px
+    classDef process fill:#24558A,stroke:#83BCDC,color:#FFF8DF,stroke-width:2px
+    classDef core fill:#E9B949,stroke:#B8862D,color:#172D48,stroke-width:2px
+    classDef output fill:#467D96,stroke:#93C9D5,color:#FFFFFF,stroke-width:2px
+    class R input
+    class P,B process
+    class Q core
+    class D,T,U output
+    linkStyle default stroke:#7297B6,stroke-width:2px
 ```
 
 执行前检查参数、剩余额度和重复路径。备选动作只允许搜索或阅读，不能嵌套备选，也不能另交一套证据判断。**工具已经发出请求后遇到超时、空结果或错页，本轮不再切换备选动作。** 一次搜索动作仍可能请求多个渠道。

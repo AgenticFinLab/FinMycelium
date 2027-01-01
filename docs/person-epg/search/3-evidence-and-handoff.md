@@ -8,21 +8,24 @@
 
 ```mermaid
 block-beta
-  columns 9
-  a["原文顺序"] b["前文"]:2 c["标记"]:1 d["中间段"]:2 e["标记"]:1 f["后文"]:2
-  g["只取核心"] space:2 h["保留"] space:2 i["保留"] space:2
-  j["补足语境"] k["指代与条件"]:2 l["保留"] m["衔接经过"]:2 n["保留"] o["相邻说明"]:2
-  classDef label fill:#3C302B,stroke:#3C302B,color:#FFFFFF
-  classDef raw fill:#F6F0E6,stroke:#CEBFA9,color:#524234
-  classDef core fill:#984026,stroke:#81371F,color:#FFFFFF
-  classDef extra fill:#DBE5C9,stroke:#91A473,color:#283B20
-  class a,g,j label
-  class b,d,f raw
-  class c,e,h,i,l,n core
-  class k,m,o extra
+    columns 5
+    a["原文顺序"]:5
+    b["前文"] c["标记"] d["中间段"] e["标记"] f["后文"]
+    g["只取核心"]:5
+    space h["保留"] space i["保留"] space
+    j["补足语境"]:5
+    k["指代与条件"] l["保留"] m["衔接经过"] n["保留"] o["相邻说明"]
+    classDef label fill:#142D4E,stroke:#75B5D6,color:#F6EBCB
+    classDef raw fill:#24558A,stroke:#83BCDC,color:#FFF8DF
+    classDef core fill:#E9B949,stroke:#B8862D,color:#172D48
+    classDef extra fill:#93C9D5,stroke:#467D96,color:#142D4E
+    class a,g,j label
+    class b,d,f raw
+    class c,e,h,i,l,n core
+    class k,m,o extra
 ```
 
-沿列看同一处原文在三行中的位置。赭红是核心，浅绿是预算允许时可以补回的语境。格宽不代表字符数，交付时仍按原文顺序排列。
+沿列看同一处原文在三行中的位置。星黄是核心，浅蓝是预算允许时可以补回的语境。格宽不代表字符数，交付时仍按原文顺序排列。
 
 `entity_attribute_windows_v2` 使用冻结的 `semantic_coverage_v1`，优先保留有效引用和实质增益证据。只有语义复核确认整段冗余，才按整段冗余处理。`source_context_v2` 从同一预算中取用余量，扩展时继续排除这些区间。[交接程序](../../../finmy/search/handoff.py) · [语义选材](../../workflows/search-retrieval-selection.md)
 
@@ -37,7 +40,7 @@ block-beta
 
 以下使用[同一组逐轮样本](4-execution-and-workbench.md#工具说明占多大空间)中的一份交接。运行标识摘要为 `0646cd`，共 31 次模型请求。按 `source_id` 逐层对齐。47 个登记来源中，37 个取得全部或部分正文，17 个在完整材料清单的 `selected` 中，最后 8 个进入交接。图中的漏斗按来源数计，右边的长条按字符数计。
 
-![同一次运行的来源筛选漏斗和字符预算。47 个来源最终交付 8 个，共用 16,884 字符。](../../../images/search-selection-budget.svg)
+![同一次运行的来源筛选漏斗和字符预算。47 个来源最终交付 8 个，共用 16,884 字符。](images/search-selection-budget.svg)
 
 这次交接保留了 26 个优先标记，核心占 11,160 字符。程序又从其中 2 个来源补入 5,724 字符。剩余 73,116 字符没有继续分给其他来源，因为扩展只从已有核心的来源中选材。看到材料缺失，先查它是否有核心入选，再查扩展有没有碰到预算上限。
 
@@ -63,3 +66,14 @@ block-beta
 旧交接按各自清单的规则回放，包括曾使用的 v3 长包、只选核心或 `source_context_v1`。显式升级旧的核心清单会产生带父清单 ID 的后继版本。比较规则时应保持检索缓存、来源和预算相同，再检查多带入的原文，以及 Builder 是否实际使用。[组装演进与固定缓存对照](../experiments/person-event-handoff-assembly.md)
 
 实际核对时，从 `sample_ranges` 反查原块位置，再看它是否落进 `core_ranges`。[同一份缓存的三种交接](5-example.md)展示了如何识别后来补入、又被下游引用的文字。
+
+### 同一份原文，为什么换个交接预算就不再支持人物判断？
+
+[交接测试](../../../tests/test_search_delivery_equivalence.py)保存了一份公告和一份正文相同的镜像。公告写明 Ada Vale 批准了 Orion 教育计划。[`prepare_complete_sources`](../../../finmy/search/handoff_manifest.py) 在清单中记录镜像对应的原件，随后用同一份清单组装两次。
+
+| 交接预算 | Builder 收到的内容 | `fact_checks[].citation_status` |
+| --- | --- | --- |
+| 默认额度 | 保留批准计划的原句 | `delivered` |
+| 限为 8 字符 | 放不下原句，`samples` 为空 | `not_delivered` |
+
+第二次的 `person_evidence.status` 降为 `limited`，完整清单逐字未变。排查这类降级，先核对两份 `selection.json` 的 `complete_id`。若相同，就从 [`derive_input`](../../../finmy/search/handoff.py) 的选段结果查起，往往可以省下一次搜索。

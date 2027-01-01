@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="422" viewBox="0 0 1000 422" role="img" aria-labelledby="title desc">
+<title id="title">从全部阅读到新增字符</title>
+<desc id="desc">同一事件的四次运行。共 88 次阅读，81 次取得正文，79 次原件匹配，69 次返回区间，61 次返回新字符。</desc>
+<g font-family="Segoe UI, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<rect x="0" y="0" width="1000" height="422" rx="10" fill="#142D4E"/>
+<text x="32" y="49" text-anchor="start" font-size="26" font-weight="700" fill="#F6EBCB">88 次阅读中，有多少次带回了新正文？</text>
+<text x="966" y="49" text-anchor="end" font-size="17" font-weight="600" fill="#93C9D5">单位  /  次</text>
+<path d="M195 84V370" fill="none" stroke="#24558A" stroke-width="2"/>
+<text x="195" y="399" text-anchor="middle" font-size="17" font-weight="500" fill="#93C9D5">0</text>
+<path d="M315 84V370" fill="none" stroke="#24558A" stroke-width="2"/>
+<text x="315" y="399" text-anchor="middle" font-size="17" font-weight="500" fill="#93C9D5">15</text>
+<path d="M435 84V370" fill="none" stroke="#24558A" stroke-width="2"/>
+<text x="435" y="399" text-anchor="middle" font-size="17" font-weight="500" fill="#93C9D5">30</text>
+<path d="M555 84V370" fill="none" stroke="#24558A" stroke-width="2"/>
+<text x="555" y="399" text-anchor="middle" font-size="17" font-weight="500" fill="#93C9D5">45</text>
+<path d="M675 84V370" fill="none" stroke="#24558A" stroke-width="2"/>
+<text x="675" y="399" text-anchor="middle" font-size="17" font-weight="500" fill="#93C9D5">60</text>
+<path d="M795 84V370" fill="none" stroke="#24558A" stroke-width="2"/>
+<text x="795" y="399" text-anchor="middle" font-size="17" font-weight="500" fill="#93C9D5">75</text>
+<path d="M915 84V370" fill="none" stroke="#24558A" stroke-width="2"/>
+<text x="915" y="399" text-anchor="middle" font-size="17" font-weight="500" fill="#93C9D5">90</text>
+<text x="167" y="114" text-anchor="end" font-size="20" font-weight="500" fill="#F6EBCB">全部阅读</text>
+<rect x="195" y="88" width="704" height="36" rx="2" fill="#83BCDC"/>
+<text x="913" y="114" text-anchor="start" font-size="21" font-weight="700" fill="#F6EBCB">88</text>
+<text x="167" y="172" text-anchor="end" font-size="20" font-weight="500" fill="#F6EBCB">取得正文</text>
+<rect x="195" y="146" width="648" height="36" rx="2" fill="#83BCDC"/>
+<text x="857" y="172" text-anchor="start" font-size="21" font-weight="700" fill="#F6EBCB">81</text>
+<text x="167" y="230" text-anchor="end" font-size="20" font-weight="500" fill="#F6EBCB">原件匹配</text>
+<rect x="195" y="204" width="632" height="36" rx="2" fill="#83BCDC"/>
+<text x="841" y="230" text-anchor="start" font-size="21" font-weight="700" fill="#F6EBCB">79</text>
+<text x="167" y="288" text-anchor="end" font-size="20" font-weight="500" fill="#F6EBCB">返回区间</text>
+<rect x="195" y="262" width="552" height="36" rx="2" fill="#83BCDC"/>
+<text x="761" y="288" text-anchor="start" font-size="21" font-weight="700" fill="#F6EBCB">69</text>
+<text x="167" y="346" text-anchor="end" font-size="20" font-weight="700" fill="#E9B949">新增字符</text>
+<rect x="195" y="320" width="488" height="36" rx="2" fill="#E9B949"/>
+<text x="697" y="346" text-anchor="start" font-size="21" font-weight="700" fill="#E9B949">61</text>
+</g>
+</svg>

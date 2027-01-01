@@ -56,6 +56,18 @@ Ark Embedding 遇到连接或读取超时等网络异常时，首次请求后最
 
 [请求重试](../../../finmy/search/model_transport.py) · [动作与断点](../../../finmy/search/agent.py) · [构建前冻结](../../../finmy/person_epg/input.py)
 
+### 预算、低收益和动作被拒同时触发，先看哪个？
+
+[停止条件测试](../../../tests/test_search_runtime_equivalence.py)把模型调用上限设为 10 次，预留 2 次收尾。下面是三个独立的断点，都没有保存过收尾原因，也没有可用的补救步骤。
+
+| 已用调用 | 连续无实质增益 | 连续拒绝 | `finalization_reason` |
+| ---: | ---: | ---: | --- |
+| 7 | 5 | 5 | `research_path_stall` |
+| 7 | 6 | 5 | `substantive_stall` |
+| 8 | 6 | 5 | `model_call_budget` |
+
+最后一行仍有两次调用，但都已留给交接。恢复旧任务时先看 `run.json` 的 `finalization_trigger`。若已有记录，[`stopping.evaluate`](../../../finmy/search/stopping.py) 优先沿用它。即便计数与最后一行相同，也可能看到原先保存的 `research_path_stall`。
+
 ## 4.4 按决策核对轨迹
 
 从任务目录打开 `runs/initial/trace.jsonl`。先看最近一条适用于该轮的 `trace_profile`，核对代码、系统提示和配置的 SHA256。再按 `decision_call` 聚合同一次决策。模型重试沿用决策编号，每次实际请求有独立的 `model_call`。
@@ -64,22 +76,22 @@ Ark Embedding 遇到连接或读取超时等网络异常时，首次请求后最
 
 ```mermaid
 flowchart LR
-  D["决策编号<br/>decision_call"]
+  D["决策编号 decision_call"]
   D --> R["多路召回与融合排名"]
   R --> V["裁剪与实际注入位置"]
   D --> A["工具动作指纹"]
-  A --> G["发起轮与复核轮<br/>关联新增证据"]
-  D --> T["请求编号<br/>model_call"]
-  T --> L["输入 Token 账本<br/>按模块分摊"]
-  classDef rootNode fill:#263942,stroke:#263942,color:#FFF1C5
-  classDef memory fill:#16665E,stroke:#16665E,color:#F5F7FF
-  classDef action fill:#C8E3DD,stroke:#88A49A,color:#112B4D
-  classDef usage fill:#F6BE8D,stroke:#C57648,color:#1A2D54
-  class D rootNode
-  class R,V memory
-  class A,G action
-  class T,L usage
-  linkStyle default stroke:#7888A4,stroke-width:1.4px
+  A --> G["新增证据的发起轮与复核轮"]
+  D --> T["请求编号 model_call"]
+  T --> L["按模块分摊输入 Token"]
+    classDef input fill:#142D4E,stroke:#75B5D6,color:#F6EBCB,stroke-width:2px
+    classDef process fill:#24558A,stroke:#83BCDC,color:#FFF8DF,stroke-width:2px
+    classDef core fill:#E9B949,stroke:#B8862D,color:#172D48,stroke-width:2px
+    classDef output fill:#467D96,stroke:#93C9D5,color:#FFFFFF,stroke-width:2px
+    class D input
+    class R,T process
+    class A core
+    class V,G,L output
+    linkStyle default stroke:#7297B6,stroke-width:2px
 ```
 
 | 要查的问题 | 在轨迹中怎样核对 |
@@ -117,19 +129,26 @@ flowchart LR
 
 **有多少请求命中过，与多少输入被复用，是两个问题。** 631 次有用量的请求中，621 次至少命中过一个 token，占 98.42%。按输入量加权，命中占比为 **38.20%**。计算时用 `model_attempt.attempt_usage` 中的 `prompt_tokens_details.cached_tokens` 总和除以 `prompt_tokens` 总和。输入总量已含命中部分，同一次请求的 `model_response.usage` 不再重复计入。
 
-下图把常规研究与强制收尾的[消息分段](../../../finmy/search/protocol.py)对齐。深绿标出相同前缀，橙色标出最早出现差异的位置。色块仅表示顺序和文本比较结果。
+下图把常规研究与强制收尾的[消息分段](../../../finmy/search/protocol.py)对齐。深蓝标出相同前缀，星黄标出最早出现差异的位置。色块仅表示顺序和文本比较结果。
 
 ```mermaid
 block-beta
-    columns 7
-    a["研究"] b["系统指令"] c["任务"] d["检索计划"] e["工具约束"] f["研究状态"] g["可选动作"]
-    h["收尾"] i["系统指令"] j["任务"] k["检索计划"] l["空约束"] m["收尾状态"] n["只许结束"]
-    classDef ink fill:#135953,stroke:#104943,color:#FFFFFF
-    classDef sun fill:#F6BE8D,stroke:#C57648,color:#17254B
-    classDef sky fill:#E6EFED,stroke:#93ADA8,color:#1E423F
-    class b,c,d,i,j,k ink
-    class e,l sun
-    class a,h,f,g,m,n sky
+    columns 2
+    a["研究"] h["收尾"]
+    b["系统指令"] i["系统指令"]
+    c["任务"] j["任务"]
+    d["检索计划"] k["检索计划"]
+    e["工具约束"] l["空约束"]
+    f["研究状态"] m["收尾状态"]
+    g["可选动作"] n["只许结束"]
+    classDef prefix fill:#142D4E,stroke:#75B5D6,color:#F6EBCB
+    classDef split fill:#E9B949,stroke:#B8862D,color:#172D48
+    classDef header fill:#24558A,stroke:#83BCDC,color:#FFF8DF
+    classDef tail fill:#93C9D5,stroke:#467D96,color:#142D4E
+    class b,c,d,i,j,k prefix
+    class e,l split
+    class a,h header
+    class f,g,m,n tail
 ```
 
 用[原始事件日志](6-raw-event-log.md)核对一份与当前 Search 代码指纹 `913d07875` 相同的运行。31 次请求都是 `system` 与 `user` 两条消息。比较相邻请求的序列化文本，30 对中，27 对最先变在 `sources`，2 对变在 `source_leads`，最后转入收尾时变在 `tool_constraints`。
@@ -140,7 +159,7 @@ block-beta
 
 [阅读回执统计](1-task-and-sources.md#阅读返回成功后还有多少新正文)对应的 4 次运行都有分区账本。116 次请求共输入 2,086,062 个 token，其中 `tools` 分区估算为 112,016 个，占 **5.37%**。该区包含工具约束、允许动作、阅读策略与输出结构。系统指令中涉及工具的文字计入 `system`，工具返回的正文另计。排查长文挤占窗口时，应继续查 `evidence` 和 `sources`。
 
-![四次运行的累计输入堆叠条形图。任务、系统、来源三项共占约 62.5%，工具说明占 5.37%。](../../../images/search-token-ledger.svg)
+![四次运行的累计输入堆叠条形图。任务、系统、来源三项共占约 62.5%，工具说明占 5.37%。](images/search-token-ledger.svg)
 
 每行汇总一次运行的全部请求，左侧标识取任务编号 SHA-256 的前六位。图例百分比按四次运行的输入总量加权。任务、系统和来源合计 **1,303,905 token**，占 **62.51%**。核对单次请求的成本时，还要把不同运行的请求次数分开看。[证据预算图](3-evidence-and-handoff.md#额度有余为什么仍有来源落选)沿用其中的 `0646cd`，那张图统计交接字符数。
 
