@@ -80,7 +80,7 @@ flowchart TD
 2. **看交付方式。** 实质增益策略开启时，模型额度耗尽、收尾视图仍超限或收尾输出被截断等情况可触发应急交接。程序只组装已展示、已保留且通过原件校验的区间。核对 `handoff_mode`、`research_complete` 和遗漏记录。原件完整性校验失败时应先修复归档。
 3. **看构建资格。** 核对实际进入样本的原文和 `scope_coverage`。检索状态为 `finished` 也不能代替本次交付的覆盖检查与人工确认。
 
-[补救记录](../../finmy/search/review.py) · [应急交接](../../finmy/search/finalization.py) · [补救与恢复测试](../../tests/test_search_source_recovery.py)
+[补救记录](../../finmy/search/source_recovery.py) · [应急交接](../../finmy/search/finalization.py) · [补救与恢复测试](../../tests/test_search_source_recovery.py)
 
 ## Freeze and compatibility
 

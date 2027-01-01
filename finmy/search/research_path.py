@@ -4,12 +4,14 @@ A path is an investigative query family within a current source/version family,
 not a question, fact, or permission to mark evidence. New direction IDs cannot
 reset its history. Only reviewed attempts contribute to the stall counter.
 """
-from hashlib import sha256
 import re
-from . import source_family as families
-from .research_direction import terms, source_id, question_driven
+from hashlib import sha256
 
-STALL = 4
+from . import source_family as families
+from .attempt_ledger import attempts as attempts
+from .attempt_ledger import source_id
+from .policy_limits import PATH_STALL as STALL
+from .research_direction import question_driven, terms
 
 
 def focus(text):
@@ -29,11 +31,6 @@ def related(a, b):
     x,y = focus(a),focus(b)
     return bool(x and y and len(x&y) >= min(2,len(x),len(y)) and
                 len(x&y)/min(len(x),len(y)) >= .65 and len(x&y)/len(x|y) >= .32)
-
-
-def attempts(state):
-    return sorted(((rid,a) for rid,r in state.data.get('research_directions',{}).items()
-                   for a in r.get('attempts',[])),key=lambda x:x[1]['call'])
 
 
 def current(state, a):
@@ -109,8 +106,8 @@ def _novel_query(state, sid, action, rows, doc):
     """
     if state.config.retrieval.get('mode') != 'bm25':
         return False
-    from .retrieval import RetrievalSession
     from .metadata import source_metadata
+    from .retrieval import RetrievalSession
     query = action['query']
     from types import SimpleNamespace
     # Ranking preview is not a tool read; keep ordinary passage_retrieval traces

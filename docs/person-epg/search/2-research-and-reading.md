@@ -24,13 +24,13 @@ Agent 从一个尚未解决的问题出发，用 `search` 寻找可能知情的�
 
 复查计划时，先按范围检查有无漏问，再沿 `direction_attempt` 和 `direction_review` 核对各次尝试。路径耗尽、问题暂缓和事实已获支持是三个独立判断。
 
-[范围初始化](../../../finmy/search/scope.py) · [问题与暂缓](../../../finmy/search/decision_policy.py) · [路径检查](../../../finmy/search/research_path.py) · [阅读归因](../../../finmy/search/research_direction.py) · [问题状态测试](../../../tests/test_search_question_driven.py)
+[范围初始化](../../../finmy/search/scope.py) · [问题与暂缓](../../../finmy/search/question_plan.py) · [路径检查](../../../finmy/search/research_path.py) · [阅读归因](../../../finmy/search/attempt_ledger.py) · [问题状态测试](../../../tests/test_search_question_driven.py)
 
 ## 2.2 阅读与原文判断
 
 默认自适应阅读可完整读取有未读内容的短文。长文可按问题查找命中段落，按小节扩读，或按游标继续。判定短文的 6,000 字符阈值用于阅读决策。交接时的短单元另有独立规则。返回给阅读工具的字符、真正进入模型视野的字符和最终选入的字符分别记录。[自适应阅读](../../../finmy/search/adaptive_reading.py)
 
-当原文首次出现在决策上下文中时，模型可通过 `priority_passages` 标出值得保留的区间，或用 `fact_checks.evidence` 指向支持具体问题的原文。对已展示但未保留的余段记录排除理由。应用层验证来源、版本、位置和实际展示情况。创建上下文后若请求中断，系统仍可在恢复时交付尚待判断的原文。[原文展示与决定](../../../finmy/search/inspection.py) · [问题核对](../../../finmy/search/review.py)
+当原文首次出现在决策上下文中时，模型可通过 `priority_passages` 标出值得保留的区间，或用 `fact_checks.evidence` 指向支持具体问题的原文。对已展示但未保留的余段记录排除理由。应用层验证来源、版本、位置和实际展示情况。创建上下文后若请求中断，系统仍可在恢复时交付尚待判断的原文。[原文展示与决定](../../../finmy/search/inspection.py) · [问题核对](../../../finmy/search/fact_ledger.py)
 
 把“读到”和“看到”分开记录，才能定位原文在哪一步消失。[固定输入回放](../../experiments/search-presentation-scheduling.md)让 40 个候选来源竞争同一窗口。调整展示顺序前，最新返回的 832 个字符一个也没进入模型请求。调整后，832 个字符全部可见。至于模型是否保留了这段文字，还得看它下一次提交的判断。
 
@@ -167,7 +167,7 @@ block-beta
 
 本轮搜索余额、待审原文和可用动作随任务变化，放在 `user` 消息中。
 
-指令按研究判断归并，随配置变化的参数留在工具契约里。两种阅读正例由 `tool_contract.read_examples()` 生成，避免手写示例与执行接口各自演进。修改工具字段时，同时核对[系统指令](../../../finmy/search/agent.py)、[参数校验](../../../finmy/search/tool_contract.py)和[提示结构与阶段测试](../../../tests/test_search_state_context.py)。
+指令按研究判断归并，随配置变化的参数留在工具契约里。两种阅读正例由 `tool_contract.read_examples()` 生成，避免手写示例与执行接口各自演进。修改工具字段时，同时核对[系统指令](../../../finmy/search/prompt.py)、[参数校验](../../../finmy/search/tool_contract.py)和[提示结构与阶段测试](../../../tests/test_search_state_context.py)。
 
 ### 渐进式披露如何进入研究循环
 
@@ -192,7 +192,7 @@ block-beta
 | `recall` | 必填 `type`。可按 1–8 个 `ids` 取回，或用 `query` 查询。两者都省略时分页浏览 |
 | `finish` | 人物任务启用 v2 实质增量判断时，填写 `reason`、`gaps` 和 `person_evidence`。后者包含 `status`、`detail`、`questions`，标为 `supported` 时至少列出一个对应的人物核查问题 |
 
-[上下文顺序](../../../finmy/search/agent.py) · [分层记忆](../../../finmy/search/memory.py) · [动作参数](../../../finmy/search/tool_contract.py) · [收尾协议](../../../finmy/search/finalization.py)
+[上下文顺序](../../../finmy/search/working_context.py) · [分层记忆](../../../finmy/search/memory.py) · [动作参数](../../../finmy/search/tool_contract.py) · [收尾协议](../../../finmy/search/finalization.py)
 
 ### 主动作与备选动作怎样取舍
 

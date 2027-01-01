@@ -159,15 +159,15 @@ span handoffs and explicit programmatic source lists retain their existing seman
 | Location | Responsibility |
 |---|---|
 | `finmy/search/state.py` | Task/config validation, saved state, cumulative usage |
-| `finmy/search/tools.py` | Common Baidu Web Search, Bocha Web Search and Exa Search adapters |
+| `finmy/search/tools.py`, `providers.py` | Common Baidu Web Search, Bocha Web Search and Exa Search adapters |
 | `finmy/search/sources.py` | HTML/PDF/TXT acquisition, original versions, hashes and read locations |
 | `finmy/search/html.py` | HTML decoding, body extraction, quality diagnostics and observed links |
 | `finmy/search/reading.py` | Located query reads, cached rereads and bounded original excerpts |
 | `finmy/search/progress.py` | Provider language observations and persisted research progress |
-| `finmy/search/agent.py` | Shared decision prompt, search/read/finish actions, bounded recovery |
+| [Search architecture](search-architecture.md) | Runtime, planning, decision policy, recovery and checkpoint boundaries |
 | `finmy/search/evidence.py` | Account for inspected sources and exclusions; validate passage priorities against saved originals |
 | `finmy/search/protocol.py` | Search model output settings and single-action JSON decoding |
-| `finmy/search/handoff.py` | Complete manifest, source provenance and existing Builder contract |
+| `finmy/search/handoff.py`, `handoff_manifest.py` | Complete manifest, source provenance and existing Builder contract |
 | `finmy/search/handoff_context.py`, `finmy/search/handoff_units.py` | Allocate remaining characters to original context, complete short passages and bounded gaps between marked passages |
 | `finmy/search/budget.py` | Deterministic whole-block allocation with source quotas and priority passages; no model or network calls |
 | `finmy/search/assembly_windows.py` | Replay compatibility for saved window-policy manifests |

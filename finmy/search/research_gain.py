@@ -1,14 +1,16 @@
 """Substantive progress is a reviewed, grounded proxy, not a truth evaluator."""
-from collections import Counter
-from hashlib import sha256
+
 import json
 import re
-from .research_direction import loc, question_driven
+from collections import Counter
+from hashlib import sha256
+
+from .attempt_ledger import loc
+from .policy_limits import REVIEW_GRACE as REVIEW_GRACE
+from .policy_limits import SUBSTANTIVE_STALL as STALL
+from .research_direction import question_driven
 
 FIELDS = ('source_id', 'version', 'block', 'start', 'end')
-STALL = 6
-# A bounded opportunity to review outstanding originals; not another budget.
-REVIEW_GRACE = 2
 
 
 def enabled(state):
@@ -34,6 +36,7 @@ def snapshot(state):
 
 def _text(state, ref):
     from .sources import SourceStore
+
     sid, version, block, start, end = ref
     cache = getattr(state, '_gain_originals', None)
     if cache is None:
@@ -47,31 +50,37 @@ def _text(state, ref):
 def _duplicate(state, ref, prior):
     # Exact and near-verbatim overlap across hosts. Never use family identity
     # alone: a sibling document may contain a genuinely new paragraph.
-    from .source_family import words, shingles
-    cache = getattr(state,'_gain_signatures',None)
+    from .source_family import shingles, words
+
+    cache = getattr(state, '_gain_signatures', None)
     if cache is None:
         cache = state._gain_signatures = {}
+
     def sig(key):
         if key not in cache:
-            text = _text(state,key)
+            text = _text(state, key)
             # Preserve numeric and negative qualifiers when comparing copies.
-            qualifiers = tuple(re.findall(r'[-+]?\d[\d,.]*|\b(?:not|no|never|without|unless|only|planned|actual|received)\b', text.lower()))
-            cache[key] = (' '.join(words(text)),shingles(text),qualifiers)
+            qualifiers = tuple(
+                re.findall(
+                    r'[-+]?\d[\d,.]*|\b(?:not|no|never|without|unless|only|planned|actual|received)\b',
+                    text.lower(),
+                )
+            )
+            cache[key] = (' '.join(words(text)), shingles(text), qualifiers)
         return cache[key]
-    normalized,signature,qualifiers = sig(ref)
+
+    normalized, signature, qualifiers = sig(ref)
     for old in prior:
         if covered(ref, [old]):
             return True
-        old_text,old_signature,old_qualifiers = sig(old)
+        old_text, old_signature, old_qualifiers = sig(old)
         if qualifiers != old_qualifiers:
             continue
-        if normalized and (normalized == old_text or
-                           (len(normalized) >= 80 and normalized in old_text)):
+        if normalized and (normalized == old_text or (len(normalized) >= 80 and normalized in old_text)):
             return True
-        if len(signature) >= 12 and len(signature & old_signature)/len(signature) >= .95:
+        if len(signature) >= 12 and len(signature & old_signature) / len(signature) >= 0.95:
             return True
     return False
-
 
 
 def gain_coordinates(state, item):
@@ -81,6 +90,7 @@ def gain_coordinates(state, item):
     the current immutable document, read coverage and original offsets.
     """
     from .inspection import presented_ranges
+
     sid = item['source_id']
     block, start, end = (item[k] for k in ('block', 'start', 'end'))
     if not isinstance(sid, str) or sid not in state.data['sources']:
@@ -89,16 +99,23 @@ def gain_coordinates(state, item):
         raise ValueError('Invalid gain original coordinates')
     entry = state.data['sources'][sid]
     if 'version' in item:
-        if not isinstance(item['version'], str) or not item['version'] or item['version'] != entry.get('version'):
+        if (
+            not isinstance(item['version'], str)
+            or not item['version']
+            or item['version'] != entry.get('version')
+        ):
             raise ValueError('Gain source version differs')
-        return {k:item[k] for k in FIELDS}
+        return {k: item[k] for k in FIELDS}
     candidates = []
     for version in dict.fromkeys([*entry.get('versions', []), entry.get('version')]):
         if not isinstance(version, str) or not version:
             continue
         ref = (sid, version, block, start, end)
-        shown = [loc(dict(r, source_id=sid)) for r in presented_ranges(state, sid, version)
-                 if r.get('version') == version]
+        shown = [
+            loc(dict(r, source_id=sid))
+            for r in presented_ranges(state, sid, version)
+            if r.get('version') == version
+        ]
         if covered(ref, shown):
             candidates.append(version)
     if len(candidates) != 1:
@@ -106,6 +123,7 @@ def gain_coordinates(state, item):
     if candidates[0] != entry.get('version'):
         raise ValueError('Gain points to a stale presented version; use current original coordinates')
     return dict(source_id=sid, version=candidates[0], block=block, start=start, end=end)
+
 
 def review_id(claim):
     # One located original may earn credit once, regardless of paraphrasing.
@@ -119,8 +137,9 @@ def pending_reviews(state):
 
 
 def _grounded(state, item, marks):
-    from .inspection import presented_ranges
     from .evidence import validate_passage
+    from .inspection import presented_ranges
+
     ref = loc(validate_passage(state, gain_coordinates(state, item)))
     shown = [loc(dict(r, source_id=ref[0])) for r in presented_ranges(state, ref[0], ref[1])]
     if not covered(ref, marks) or not covered(ref, shown):
@@ -130,8 +149,13 @@ def _grounded(state, item, marks):
 
 def pending_gap(state):
     count = len(pending_reviews(state))
-    return ([f'{count} semantic gain comparisons remain unresolved; retained originals are not certified as novel knowledge. See substantive_progress.semantic_review_records.']
-            if count else [])
+    return (
+        [
+            f'{count} semantic gain comparisons remain unresolved; retained originals are not certified as novel knowledge. See substantive_progress.semantic_review_records.'
+        ]
+        if count
+        else []
+    )
 
 
 def close_pending(state):
@@ -148,8 +172,16 @@ def close_pending(state):
     state.save()
 
 
-def review(state, claims, before, *, semantic_reviews=None, offered_ids=(), offered_targets=None,
-           classification_offer=()):
+def review(
+    state,
+    claims,
+    before,
+    *,
+    semantic_reviews=None,
+    offered_ids=(),
+    offered_targets=None,
+    classification_offer=(),
+):
     """Evidence commit precedes gain review. Reviews reference only offered IDs.
 
     Pending comparisons persist until a valid verdict or terminal handoff.
@@ -157,33 +189,56 @@ def review(state, claims, before, *, semantic_reviews=None, offered_ids=(), offe
     actual presentation, retained marks and duplicate-credit checks are repeated
     at settlement. Queue membership alone never suspends the no-gain counter.
     """
-    from . import semantic_memory, redundant_sources
-    comparison_configured = semantic_memory.options(state)['enabled'] and semantic_memory.options(state)['novelty']
+    from . import semantic_memory
+
+    comparison_configured = (
+        semantic_memory.options(state)['enabled'] and semantic_memory.options(state)['novelty']
+    )
     call = state.data['usage']['model']
     ledger = state.data.setdefault('substantive_progress', dict(consecutive_no_gain=0, history=[]))
     if ledger.get('last_call') == call:
         return ledger.get('latest', {})
-    marks = snapshot(state)
-    credited, rejected, redundant = [], [], 0
-    contextual = []
-    materiality = question_driven(state)
-    kinds = ('new', 'strengthening', 'redundant') + (('context',) if materiality else ())
-    verdicts = kinds + ('unsupported', 'unresolved')
-    pending = {p['id']: p for p in pending_reviews(state)}
-    resolved = ledger.get('semantic_review_records', {}).copy()
-    handled = set()
-    decisions = []
-    offered = set(offered_ids)
+    batch = _GainReview(state, call, ledger, comparison_configured, offered_ids, offered_targets)
+    batch.review_pending(semantic_reviews)
+    batch.review_claims(claims)
+    return batch.commit(before, classification_offer)
 
-    # The offer describes actual text in the final serialized context, not all
-    # originally retrieved neighbors. Summary-only fallback cannot certify equivalence.
-    offered_targets = offered_targets or {}
 
-    def candidates(claim, target=None):
+class _GainReview:
+    """Transient state for one paid decision. Nothing here survives a restart.
+
+    Settle offered comparisons before new claims so an earlier verdict can
+    inform later duplicate checks. Only commit publishes the progress row.
+    """
+
+    def __init__(self, state, call, ledger, comparison_configured, offered_ids, offered_targets):
+        self.state = state
+        self.call = call
+        self.ledger = ledger
+        self.comparison_configured = comparison_configured
+        self.marks = snapshot(self.state)
+        self.credited, self.rejected, self.redundant = [], [], 0
+        self.contextual = []
+        self.materiality = question_driven(self.state)
+        self.kinds = ('new', 'strengthening', 'redundant') + (('context',) if self.materiality else ())
+        self.verdicts = self.kinds + ('unsupported', 'unresolved')
+        self.pending = {p['id']: p for p in pending_reviews(self.state)}
+        self.resolved = self.ledger.get('semantic_review_records', {}).copy()
+        self.handled = set()
+        self.decisions = []
+        self.offered = set(offered_ids)
+
+        # The offer describes actual text in the final serialized context, not all
+        # originally retrieved neighbors. Summary-only fallback cannot certify equivalence.
+        self.offered_targets = offered_targets or {}
+
+    def candidates(self, claim, target=None):
+        from . import semantic_memory
+
         # Keep the configured embedding threshold and two-candidate limit.
         # Existing overlap/exact-detail shortcuts now trigger review rather
         # than suppressing gain. Consider accepted gains, not newly saved marks.
-        records = semantic_memory.gain_records(state, credited)
+        records = semantic_memory.gain_records(self.state, self.credited)
         hinted = []
         if target is not None:
             if not isinstance(target, str) or target not in records:
@@ -195,8 +250,11 @@ def review(state, claims, before, *, semantic_reviews=None, offered_ids=(), offe
                 continue
             try:
                 prior = loc(old)
-                if (claim['detail'] == old['detail'] or
-                        _duplicate(state, ref, [prior]) or _duplicate(state, prior, [ref])):
+                if (
+                    claim['detail'] == old['detail']
+                    or _duplicate(self.state, ref, [prior])
+                    or _duplicate(self.state, prior, [ref])
+                ):
                     hinted.append(gid)
             except (ValueError, KeyError, TypeError, IndexError, OSError):
                 continue
@@ -205,184 +263,278 @@ def review(state, claims, before, *, semantic_reviews=None, offered_ids=(), offe
         matches = []
         for gid in hinted[:2]:
             old = records[gid]
-            matches.append(dict(gain_id=gid, kind=old['kind'], detail=old['detail'],
-                                evidence={k: old[k] for k in FIELDS}))
-        if len(matches) < 2 and semantic_memory.enabled(state,'novelty'):
-            for hit in semantic_memory.comparison_needed(state, claim['detail'], credited):
+            matches.append(
+                dict(gain_id=gid, kind=old['kind'], detail=old['detail'], evidence={k: old[k] for k in FIELDS})
+            )
+        if len(matches) < 2 and semantic_memory.enabled(self.state, 'novelty'):
+            for hit in semantic_memory.comparison_needed(self.state, claim['detail'], self.credited):
                 if hit['gain_id'] not in hinted:
                     matches.append(hit)
                     if len(matches) >= 2:
                         break
         return matches
 
-    def finish_review(row, verdict, reason, target=None):
+    def finish_review(self, row, verdict, reason, target=None):
         rid = row['id']
-        result = dict(row, status=verdict, reason=reason[:300], resolved_call=call)
+        result = dict(row, status=verdict, reason=reason[:300], resolved_call=self.call)
         decision = dict(id=rid, status=verdict, reason=reason[:300])
         if target is not None:
             result['duplicate_of'] = decision['duplicate_of'] = target
-        resolved[rid] = result
-        pending.pop(rid, None)
-        decisions.append(decision)
+        self.resolved[rid] = result
+        self.pending.pop(rid, None)
+        self.decisions.append(decision)
 
-    def settle(row, verdict, reason, target=None, whole_span_redundant=False):
-        nonlocal redundant
+    def settle(self, row, verdict, reason, target=None, whole_span_redundant=False):
+        from . import redundant_sources
+
         rid = row['id']
         claim = row['claim']
         if verdict in ('new', 'strengthening', 'context'):
             # A source-only duplicate proposal may turn out to contain new
             # information. The model can mark its inspected original normally
             # in this response before a positive/context verdict is committed.
-            ref = _grounded(state, claim, marks)
+            ref = _grounded(self.state, claim, self.marks)
         else:
-            ref = redundant_sources.presented_ref(state, claim)
+            ref = redundant_sources.presented_ref(self.state, claim)
         if verdict in ('new', 'strengthening'):
-            exact = redundant_sources.exact_match(state, claim, credited)
+            exact = redundant_sources.exact_match(self.state, claim, self.credited)
             if exact is not None:
-                redundant_sources.remember(state, claim, credited, target=exact,
-                    match='exact_original', reason='Identical original and proposition', review_id=rid)
-                redundant += 1
-                finish_review(row, 'redundant', 'Identical original and proposition', exact)
+                redundant_sources.remember(
+                    self.state,
+                    claim,
+                    self.credited,
+                    target=exact,
+                    match='exact_original',
+                    reason='Identical original and proposition',
+                    review_id=rid,
+                )
+                self.redundant += 1
+                self.finish_review(row, 'redundant', 'Identical original and proposition', exact)
                 return
             # Preserve the original one-credit-per-located-span convention.
             # Do not label a different proposition redundant merely because its
             # coordinates were already credited; it needs a distinct support span.
-            if ref in gains(state) + [loc(c) for c in credited]:
-                finish_review(row, 'unresolved', 'Previously credited exact span; use a distinct support range for a different proposition')
+            if ref in gains(self.state) + [loc(c) for c in self.credited]:
+                self.finish_review(
+                    row,
+                    'unresolved',
+                    'Previously credited exact span; use a distinct support range for a different proposition',
+                )
                 return
             # Preserve the existing recheck for newly accepted related knowledge.
             known = {h['gain_id']: h for h in row['related']}
-            fresh = candidates(claim)
+            fresh = self.candidates(claim)
             additions = [h for h in fresh if h['gain_id'] not in known]
             if additions:
                 row['related'] = list(known.values()) + additions
-                pending[rid] = row
-                decisions.append(dict(id=rid, status='pending', reason='New related knowledge needs comparison'))
+                self.pending[rid] = row
+                self.decisions.append(
+                    dict(id=rid, status='pending', reason='New related knowledge needs comparison')
+                )
                 return
-            credited.append(dict(claim, kind=verdict, semantic_review_id=rid,
-                                 compared_to={h['gain_id']: reason[:300] for h in row['related']}))
+            self.credited.append(
+                dict(
+                    claim,
+                    kind=verdict,
+                    semantic_review_id=rid,
+                    compared_to={h['gain_id']: reason[:300] for h in row['related']},
+                )
+            )
         elif verdict == 'redundant':
             allowed = {h['gain_id'] for h in row['related']}
-            if (not isinstance(target, str) or target not in allowed or
-                    target not in offered_targets.get(rid, ())):
+            if (
+                not isinstance(target, str)
+                or target not in allowed
+                or target not in self.offered_targets.get(rid, ())
+            ):
                 # No verified target pair was visible. Do not claim equivalence
                 # or remove evidence. Resolve as unknown rather than force extra calls.
-                finish_review(row, 'unresolved', 'Redundancy requires duplicate_of and both offered originals')
+                self.finish_review(
+                    row, 'unresolved', 'Redundancy requires duplicate_of and both offered originals'
+                )
                 return
-            redundant_sources.remember(state, claim, credited, target=target,
-                match='reviewed_equivalence', reason=reason, review_id=rid,
-                whole_span_redundant=whole_span_redundant)
-            redundant += 1
+            redundant_sources.remember(
+                self.state,
+                claim,
+                self.credited,
+                target=target,
+                match='reviewed_equivalence',
+                reason=reason,
+                review_id=rid,
+                whole_span_redundant=whole_span_redundant,
+            )
+            self.redundant += 1
         elif verdict == 'context':
-            contextual.append(dict(claim, kind='context', semantic_review_id=rid, reason=reason[:300]))
-        finish_review(row, verdict, reason, target if verdict == 'redundant' else None)
+            self.contextual.append(dict(claim, kind='context', semantic_review_id=rid, reason=reason[:300]))
+        self.finish_review(row, verdict, reason, target if verdict == 'redundant' else None)
 
-    if semantic_reviews is None:
-        semantic_reviews = []
-    if not isinstance(semantic_reviews, list):
-        rejected.append('semantic_reviews must be a list')
-        semantic_reviews = []
-    reviewed_ids = set()
-    for item in semantic_reviews:
-        try:
-            if (not isinstance(item,dict) or not {'id','verdict','reason'} <= set(item)
-                    or set(item)-{'id','verdict','reason','duplicate_of','whole_span_redundant'}):
-                raise ValueError('Semantic review requires id, verdict, reason; duplicate_of for redundant')
-            rid, verdict, reason = item['id'], item['verdict'], item['reason']
-            if not isinstance(rid,str) or rid not in offered or rid not in pending or rid in reviewed_ids:
-                raise ValueError('Semantic review ID must be a pending item shown in this response context, once')
-            if verdict not in verdicts or not isinstance(reason,str) or not reason.strip():
-                raise ValueError('Semantic review requires a valid verdict and concrete reason')
-            reviewed_ids.add(rid)
-            settle(pending[rid], verdict, reason, item.get('duplicate_of'),
-                   whole_span_redundant=item.get('whole_span_redundant') is True)
-        except (ValueError, KeyError, TypeError, IndexError, OSError) as exc:
-            rejected.append(str(exc)[:180])
+    def review_pending(self, semantic_reviews):
+        if semantic_reviews is None:
+            semantic_reviews = []
+        if not isinstance(semantic_reviews, list):
+            self.rejected.append('semantic_reviews must be a list')
+            semantic_reviews = []
+        self.reviewed_ids = set()
+        for item in semantic_reviews:
+            try:
+                if (
+                    not isinstance(item, dict)
+                    or not {'id', 'verdict', 'reason'} <= set(item)
+                    or set(item) - {'id', 'verdict', 'reason', 'duplicate_of', 'whole_span_redundant'}
+                ):
+                    raise ValueError('Semantic review requires id, verdict, reason; duplicate_of for redundant')
+                rid, verdict, reason = item['id'], item['verdict'], item['reason']
+                if (
+                    not isinstance(rid, str)
+                    or rid not in self.offered
+                    or rid not in self.pending
+                    or rid in self.reviewed_ids
+                ):
+                    raise ValueError(
+                        'Semantic review ID must be a pending item shown in this response context, once'
+                    )
+                if verdict not in self.verdicts or not isinstance(reason, str) or not reason.strip():
+                    raise ValueError('Semantic review requires a valid verdict and concrete reason')
+                self.reviewed_ids.add(rid)
+                self.settle(
+                    self.pending[rid],
+                    verdict,
+                    reason,
+                    item.get('duplicate_of'),
+                    whole_span_redundant=item.get('whole_span_redundant') is True,
+                )
+            except (ValueError, KeyError, TypeError, IndexError, OSError) as exc:
+                self.rejected.append(str(exc)[:180])
 
-    if not isinstance(claims, list):
-        claims = []
-        rejected.append('information_gain must be a list')
-    for item in claims:
-        try:
-            required = (set(FIELDS) - {'version'}) | {'kind','detail'}
-            if (not isinstance(item,dict) or not required <= set(item) or
-                    set(item)-required-{'version','duplicate_of'}-({'comparison'} if comparison_configured else set())):
-                raise ValueError('Use kind, detail, source_id, block, start, end; version is optional when unambiguous')
-            kind, detail = item['kind'], item['detail']
-            if kind not in kinds or not isinstance(detail,str) or not detail.strip():
-                raise ValueError('Provide a gain kind and a concrete knowledge delta')
-            ref = (redundant_sources.presented_ref(state, item) if kind == 'redundant'
-                   else _grounded(state, item, marks))
-            if ref in handled:
-                continue  # Repeated submission is not a semantic judgment.
-            handled.add(ref)
-            claim = dict(**dict(zip(FIELDS,ref)),kind=kind,detail=detail[:300])
-            rid = review_id(claim)
-            if rid in pending or rid in resolved:
-                # Keep stable review IDs and do not bypass a previous review.
-                continue
-            if kind == 'context':
-                contextual.append(claim)
-                continue
-            exact = redundant_sources.exact_match(state, claim, credited)
-            if exact is not None:
-                reason = 'Identical original and proposition'
-                redundant_sources.remember(state, claim, credited, target=exact,
-                    match='exact_original', reason=reason, review_id=rid)
-                redundant += 1
-                finish_review(dict(id=rid, claim=claim, related=[], created_call=call),
-                              'redundant', reason, exact)
-                continue
-            matches = candidates(claim, item.get('duplicate_of') if kind == 'redundant' else None)
-            if matches:
-                # Same ordinary review pipeline; no independent Judge or tool action.
-                pending[rid] = dict(id=rid, status='pending', claim=claim, related=matches, created_call=call)
-                continue
-            if kind == 'redundant':
-                finish_review(dict(id=rid, claim=claim, related=[], created_call=call),
-                              'unresolved', 'No prior proposition available for redundancy comparison')
-                continue
-            credited.append(claim)
-        except (ValueError, KeyError, TypeError, IndexError, OSError) as exc:
-            rejected.append(str(exc)[:180])
-    from . import classification
-    # Only validated results or a real handoff to semantic review cover a mark.
-    # A malformed proposal may already be in "handled" for duplicate filtering.
-    classified = credited + contextual + [v['claim'] for v in pending.values()]
-    classified += [v['claim'] for v in resolved.values() if v.get('claim')]
-    classification.settle(state, classification_offer, classified=classified)
-    unclassified = ledger['unclassified_ranges']
-    attempted = bool(classification_offer or offered)
-    # A newly requested comparison or one actually shown and still pending
-    # has its own allowance. A skipped classification is a settled no-gain.
-    waiting = bool(offered & pending.keys()) or (bool(pending) and not ledger.get('semantic_pending'))
-    outcome = 'gain' if credited else 'pending_review' if waiting else 'no_gain'
-    count = 0 if credited else ledger['consecutive_no_gain'] + (not waiting)
-    pending_rounds = 0 if credited else ledger.get('pending_rounds', 0) + int(attempted)
-    row = dict(call=call, accepted=credited, redundant=redundant,
-               new_mark_ranges=sum(not covered(m,before) for m in marks),
-               classification_offered=[classification.coordinates(r) for r in classification_offer],
-               unclassified=bool(unclassified), outcome=outcome, pending_rounds=pending_rounds,
-               rejected=rejected, consecutive_no_gain=count)
-    if materiality:
-        row['context_only'] = contextual
-    if comparison_configured or pending or 'semantic_pending' in ledger or decisions:
-        ledger['semantic_pending'] = list(pending.values())
-        ledger['semantic_review_records'] = resolved
-        row['semantic_pending_count'] = len(pending)
-        row['semantic_reviews'] = decisions
-        row['semantic_reviews_offered'] = sorted(offered)
-        row['semantic_reviews_omitted'] = sorted((offered & pending.keys()) - reviewed_ids)
-    ledger.update(last_call=call, consecutive_no_gain=count, pending_rounds=pending_rounds, latest=row)
-    ledger['history'].append(row)
-    state.trace(dict(action='substantive_progress', **row))
-    state.save()
-    return row
+    def review_claims(self, claims):
+        from . import redundant_sources
+
+        if not isinstance(claims, list):
+            claims = []
+            self.rejected.append('information_gain must be a list')
+        for item in claims:
+            try:
+                required = (set(FIELDS) - {'version'}) | {'kind', 'detail'}
+                if (
+                    not isinstance(item, dict)
+                    or not required <= set(item)
+                    or set(item)
+                    - required
+                    - {'version', 'duplicate_of'}
+                    - ({'comparison'} if self.comparison_configured else set())
+                ):
+                    raise ValueError(
+                        'Use kind, detail, source_id, block, start, end; version is optional when unambiguous'
+                    )
+                kind, detail = item['kind'], item['detail']
+                if kind not in self.kinds or not isinstance(detail, str) or not detail.strip():
+                    raise ValueError('Provide a gain kind and a concrete knowledge delta')
+                ref = (
+                    redundant_sources.presented_ref(self.state, item)
+                    if kind == 'redundant'
+                    else _grounded(self.state, item, self.marks)
+                )
+                if ref in self.handled:
+                    continue  # Repeated submission is not a semantic judgment.
+                self.handled.add(ref)
+                claim = dict(**dict(zip(FIELDS, ref)), kind=kind, detail=detail[:300])
+                rid = review_id(claim)
+                if rid in self.pending or rid in self.resolved:
+                    # Keep stable review IDs and do not bypass a previous review.
+                    continue
+                if kind == 'context':
+                    self.contextual.append(claim)
+                    continue
+                exact = redundant_sources.exact_match(self.state, claim, self.credited)
+                if exact is not None:
+                    reason = 'Identical original and proposition'
+                    redundant_sources.remember(
+                        self.state,
+                        claim,
+                        self.credited,
+                        target=exact,
+                        match='exact_original',
+                        reason=reason,
+                        review_id=rid,
+                    )
+                    self.redundant += 1
+                    self.finish_review(
+                        dict(id=rid, claim=claim, related=[], created_call=self.call),
+                        'redundant',
+                        reason,
+                        exact,
+                    )
+                    continue
+                matches = self.candidates(claim, item.get('duplicate_of') if kind == 'redundant' else None)
+                if matches:
+                    # Same ordinary review pipeline; no independent Judge or tool action.
+                    self.pending[rid] = dict(
+                        id=rid, status='pending', claim=claim, related=matches, created_call=self.call
+                    )
+                    continue
+                if kind == 'redundant':
+                    self.finish_review(
+                        dict(id=rid, claim=claim, related=[], created_call=self.call),
+                        'unresolved',
+                        'No prior proposition available for redundancy comparison',
+                    )
+                    continue
+                self.credited.append(claim)
+            except (ValueError, KeyError, TypeError, IndexError, OSError) as exc:
+                self.rejected.append(str(exc)[:180])
+
+    def commit(self, before, classification_offer):
+        from . import classification
+
+        # Only validated results or a real handoff to semantic review cover a mark.
+        # A malformed proposal may already be in "handled" for duplicate filtering.
+        classified = self.credited + self.contextual + [v['claim'] for v in self.pending.values()]
+        classified += [v['claim'] for v in self.resolved.values() if v.get('claim')]
+        classification.settle(self.state, classification_offer, classified=classified)
+        unclassified = self.ledger['unclassified_ranges']
+        attempted = bool(classification_offer or self.offered)
+        # A newly requested comparison or one actually shown and still pending
+        # has its own allowance. A skipped classification is a settled no-gain.
+        waiting = bool(self.offered & self.pending.keys()) or (
+            bool(self.pending) and not self.ledger.get('semantic_pending')
+        )
+        outcome = 'gain' if self.credited else 'pending_review' if waiting else 'no_gain'
+        count = 0 if self.credited else self.ledger['consecutive_no_gain'] + (not waiting)
+        pending_rounds = 0 if self.credited else self.ledger.get('pending_rounds', 0) + int(attempted)
+        row = dict(
+            call=self.call,
+            accepted=self.credited,
+            redundant=self.redundant,
+            new_mark_ranges=sum(not covered(m, before) for m in self.marks),
+            classification_offered=[classification.coordinates(r) for r in classification_offer],
+            unclassified=bool(unclassified),
+            outcome=outcome,
+            pending_rounds=pending_rounds,
+            rejected=self.rejected,
+            consecutive_no_gain=count,
+        )
+        if self.materiality:
+            row['context_only'] = self.contextual
+        if self.comparison_configured or self.pending or 'semantic_pending' in self.ledger or self.decisions:
+            self.ledger['semantic_pending'] = list(self.pending.values())
+            self.ledger['semantic_review_records'] = self.resolved
+            row['semantic_pending_count'] = len(self.pending)
+            row['semantic_reviews'] = self.decisions
+            row['semantic_reviews_offered'] = sorted(self.offered)
+            row['semantic_reviews_omitted'] = sorted((self.offered & self.pending.keys()) - self.reviewed_ids)
+        self.ledger.update(
+            last_call=self.call, consecutive_no_gain=count, pending_rounds=pending_rounds, latest=row
+        )
+        self.ledger['history'].append(row)
+        self.state.trace(dict(action='substantive_progress', **row))
+        self.state.save()
+        return row
 
 
 def gains(state):
-    return [loc(m) for row in state.data.get('substantive_progress',{}).get('history',[])
-            for m in row['accepted']]
+    return [
+        loc(m) for row in state.data.get('substantive_progress', {}).get('history', []) for m in row['accepted']
+    ]
 
 
 def stalled(state, waiting=None):
@@ -395,21 +547,26 @@ def stalled(state, waiting=None):
 
 
 def summary(state):
-    p = state.data.get('substantive_progress',{})
-    last = p.get('latest',{})
-    return dict(consecutive_no_gain=p.get('consecutive_no_gain',0),
-                outcome=last.get('outcome'), pending_rounds=p.get('pending_rounds',0),
-                unclassified_ranges=[],  # Filled after memory projection and budget checks.
-                latest=[dict(kind=r['kind'],detail=r['detail']) for r in last.get('accepted',[])[:6]],
-                latest_total=len(last.get('accepted',[])),
-                counts=dict(Counter(r['kind'] for r in last.get('accepted',[]))),
-                **({'context_only_count': len(last.get('context_only', []))} if question_driven(state) else {}),
-                semantic_pending_count=len(p.get('semantic_pending', [])),
-                redundant=last.get('redundant',0), unclassified=last.get('unclassified',False),
-                rejected=last.get('rejected',[])[:3])
+    p = state.data.get('substantive_progress', {})
+    last = p.get('latest', {})
+    return dict(
+        consecutive_no_gain=p.get('consecutive_no_gain', 0),
+        outcome=last.get('outcome'),
+        pending_rounds=p.get('pending_rounds', 0),
+        unclassified_ranges=[],  # Filled after memory projection and budget checks.
+        latest=[dict(kind=r['kind'], detail=r['detail']) for r in last.get('accepted', [])[:6]],
+        latest_total=len(last.get('accepted', [])),
+        counts=dict(Counter(r['kind'] for r in last.get('accepted', []))),
+        **({'context_only_count': len(last.get('context_only', []))} if question_driven(state) else {}),
+        semantic_pending_count=len(p.get('semantic_pending', [])),
+        redundant=last.get('redundant', 0),
+        unclassified=last.get('unclassified', False),
+        rejected=last.get('rejected', [])[:3],
+    )
 
 
-GUIDANCE = ('Operational gain (new URLs, read/shown characters, marks, reviewed text) is NOT substantive gain. '
+GUIDANCE = (
+    'Operational gain (new URLs, read/shown characters, marks, reviewed text) is NOT substantive gain. '
     'With each action, review the shown evidence normally and submit information_gain: '
     '[{"kind":"new|strengthening|redundant","detail":"specific new knowledge or why it is redundant",'
     '"source_id":"...","block":0,"start":0,"end":100}]. '
@@ -426,7 +583,8 @@ GUIDANCE = ('Operational gain (new URLs, read/shown characters, marks, reviewed 
     'Classify the offered unclassified_ranges via information_gain in this same response. '
     'Copy coordinates only, omit original_text. Skipped ranges leave automatic review after one offer. '
     'You may submit information_gain later for a specific deferred original. Settle offered semantic comparisons. '
-    'Eight review opportunities without a gain exhaust the review window; hard budgets still apply.')
+    'Eight review opportunities without a gain exhaust the review window; hard budgets still apply.'
+)
 
 
 def guidance(state):
@@ -439,4 +597,5 @@ def guidance(state):
         'or extra confirmation of a sufficiently supported claim may be retained without extending research: '
         'use context for such supported information. Redundant means the same knowledge. '
         'Do not manufacture gains from new question wording, incidental details or higher source counts. '
-        'Do not discard useful evidence just because it earns no gain. Continue only for a promising material gap.')
+        'Do not discard useful evidence just because it earns no gain. Continue only for a promising material gap.'
+    )

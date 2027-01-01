@@ -117,7 +117,7 @@ flowchart LR
 
 **有多少请求命中过，与多少输入被复用，是两个问题。** 631 次有用量的请求中，621 次至少命中过一个 token，占 98.42%。按输入量加权，命中占比为 **38.20%**。计算时用 `model_attempt.attempt_usage` 中的 `prompt_tokens_details.cached_tokens` 总和除以 `prompt_tokens` 总和。输入总量已含命中部分，同一次请求的 `model_response.usage` 不再重复计入。
 
-下图把常规研究与强制收尾的[消息分段](../../../finmy/search/agent.py)对齐。深绿标出相同前缀，橙色标出最早出现差异的位置。色块仅表示顺序和文本比较结果。
+下图把常规研究与强制收尾的[消息分段](../../../finmy/search/protocol.py)对齐。深绿标出相同前缀，橙色标出最早出现差异的位置。色块仅表示顺序和文本比较结果。
 
 ```mermaid
 block-beta

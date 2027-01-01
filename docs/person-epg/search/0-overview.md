@@ -12,6 +12,8 @@
 
 ## 0.1 文档分工
 
+维护检索代码可从[十个模块与决策顺序](../../workflows/search-architecture.md)进入。
+
 初次阅读，先看[任务与来源](1-task-and-sources.md)如何固定原件，再看[研究、阅读与判断](2-research-and-reading.md)如何控制下一步，最后看[原文选择与交接](3-evidence-and-handoff.md)怎样把证据放进有限的篇幅。[贯通示例](5-example.md)用同一份缓存对照三种交接结果。
 
 运行或排错，直接查[配置、工作台与恢复](4-execution-and-workbench.md)、[逐轮轨迹与费用](4-execution-and-workbench.md#44-按决策核对轨迹)或[原始事件日志与记忆回放](6-raw-event-log.md)。
@@ -79,7 +81,7 @@ sequenceDiagram
 
 模型从 `tool_constraints` 读取工具约束，从 `allowed_actions` 得知当前可以选什么，再按 `evidence_review.response_schema` 提交一个 JSON 对象。默认采用 `json_object` 模式。解析成功后，程序仍要检查参数、额度和依据，按[主备动作规则](2-research-and-reading.md#主动作与备选动作怎样取舍)最多放行一个动作。下一轮根据最新状态重新组装两条消息。
 
-[消息组装](../../../finmy/search/agent.py) · [复核要求](../../../finmy/search/inspection.py) · [单对象解析](../../../finmy/search/protocol.py) · [参数校验](../../../finmy/search/tool_contract.py) · [动作选择](../../../finmy/search/decision_policy.py) · [工具实现](../../../finmy/search/tools.py)
+[消息组装](../../../finmy/search/protocol.py) · [复核要求](../../../finmy/search/inspection.py) · [单对象解析](../../../finmy/search/protocol.py) · [参数校验](../../../finmy/search/tool_contract.py) · [动作选择](../../../finmy/search/decision_policy.py) · [工具实现](../../../finmy/search/tools.py)
 
 这里采用应用层的 JSON 动作协议。默认请求没有注册原生 `tools`，执行器也不等待 `finish_reason=tool_calls`。原始日志里的 `tool_result` 是本地事件，下一轮仍发送两条消息。排查一次动作时，用 `decision_call` 找决策，再用 `model_call` 找实际请求。
 

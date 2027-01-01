@@ -1,4 +1,5 @@
 """Optional BM25 passage retrieval; scores never become delivery marks."""
+from dataclasses import dataclass
 from datetime import date
 import re
 from .state import digest
@@ -187,6 +188,17 @@ def continuation_links(document, windows, marks, exclusions, plan):
     return links
 
 
+@dataclass
+class _CacheIndex:
+    """One in-memory view of the saved originals. Nothing here is evidence credit."""
+
+    candidates: list[dict]
+    marks: list[dict]
+    known: list[str]
+    known_texts: list[str]
+    inspected_texts: set[str]
+
+
 def cached_candidates(state, action, selected=None, *, unread_only=False, max_chars=3200):
     """Three navigation slots: current question, task gaps, and exploration.
 
@@ -194,12 +206,7 @@ def cached_candidates(state, action, selected=None, *, unread_only=False, max_ch
     question-only callers (finish diagnostics) still request a focused lookup.
     """
     from .sources import SourceStore
-    from .budget import rank_blocks, tokens
-    from .coverage import normalized, overlap
-    from .evidence import sentence_bounds
-    from .metadata import source_metadata
-    from .reading import unread_ranges
-    from .topic import plan_for, words
+    from .topic import plan_for
 
     plan = state.data.get('retrieval_plan') or plan_for(state.data['task'])
     people = list(dict.fromkeys(plan['focal_people'] + [alias for p in plan['focal_people'] if p.split()
@@ -207,7 +214,21 @@ def cached_candidates(state, action, selected=None, *, unread_only=False, max_ch
     names = plan['entities'] + people
     if not names:
         return []
-    store, candidates, known = SourceStore(state), [], []
+    store = SourceStore(state)
+    index = _index_cache(state, store, plan, action, selected, unread_only)
+    pools = _rank_pools(state, action, plan, names, index)
+    return _allocate_previews(state, store, plan, index, pools, max_chars)
+
+
+def _index_cache(state, store, plan, action, selected, unread_only) -> _CacheIndex:
+    """Collect eligible windows in catalog order, keeping offsets on immutable versions."""
+    from .coverage import normalized
+    from .inspection import excluded_ranges
+    from .evidence import sentence_bounds
+    from .metadata import source_metadata
+    from .reading import unread_ranges
+
+    candidates, known = [], []
     candidate_texts, inspected_texts = set(), set()
     marks = [m for m in state.data.get('priority_passages', [])
              if state.data['sources'].get(m['source_id'], {}).get('version') == m['version']]
@@ -225,7 +246,6 @@ def cached_candidates(state, action, selected=None, *, unread_only=False, max_ch
         doc = store.document(sid, version)
         current = [r for r in entry.get('read_ranges', []) if r['version'] == version]
         inspected_texts.update(normalized(doc['blocks'][r['block']]['text'][r['start']:r['end']]) for r in current)
-        from .inspection import excluded_ranges
         own_marks = [m for m in marks if m['source_id'] == sid] + excluded_ranges(state,sid,version)
         metadata = source_metadata(entry, doc)
         scope = dict(doc.get('metadata', {}).get('evidence_scope', {}))
@@ -267,6 +287,15 @@ def cached_candidates(state, action, selected=None, *, unread_only=False, max_ch
                     unread=bool(list(unread_ranges(window['block'],a,b,current)))))
     if unread_only:
         candidates = [c for c in candidates if normalized(c['text']) not in inspected_texts]
+    return _CacheIndex(candidates, marks, known, known_texts, inspected_texts)
+
+
+def _rank_pools(state, action, plan, names, index):
+    """Rank per query. Preserve the task's persisted rotation and slot order."""
+    from .budget import rank_blocks, tokens
+    from .topic import words
+
+    candidates = index.candidates
     all_indexes = list(range(len(candidates)))
     checks = action.get('fact_checks', state.data.get('fact_checks', []))
     questions = [c['question'] for c in checks if c['status'] != 'supported']
@@ -300,7 +329,7 @@ def cached_candidates(state, action, selected=None, *, unread_only=False, max_ch
     if directions:
         offset = turn % len(directions)
         directions = directions[offset:] + directions[:offset]
-    known_terms = [words(text) for text in known]
+    known_terms = [words(text) for text in index.known]
     def coverage(q):
         terms = focus(q)
         return max((len(terms & old)/max(1,len(terms)) for old in known_terms), default=0)
@@ -318,10 +347,60 @@ def cached_candidates(state, action, selected=None, *, unread_only=False, max_ch
     pools = [('current',current), ('task_gap',breadth), ('exploration',exploration)]
     if action.get('question'):
         pools = [('current',current)]
+    return pools
 
+
+def _preview(state, store, plan, marks, row, chosen, slot, query, limit):
+    """Attach local context only when the prefix and the candidate both fit."""
+    from .evidence import sentence_bounds
+    from .reading import unread_ranges
+    from .inspection import excluded_ranges
+
+    sid = row['source_id']
+    doc = store.document(sid,row['version'])
+    exclusions = excluded_ranges(state,sid,row['version'])
+    spans = [dict(block=row['block'],start=row['start'],end=row['end'],text=row['text'],
+                  read_location=dict(block=row['block'],offset=row['start']))]
+    def prefix(block, start, end):
+        # Never revive an excluded prefix or overlap another offered span.
+        if any(r['block']==block and r['start']<end and r['end']>start for r in exclusions):
+            return
+        if any(c['source_id']==sid and s['block']==block and s['start']<end and s['end']>start
+               for c in chosen for s in c['spans']):
+            return
+        if sum(len(s['text']) for s in spans)+end-start <= limit:
+            spans.insert(0,dict(block=block,start=start,end=end,text=doc['blocks'][block]['text'][start:end],
+                                read_location=dict(block=block,offset=start)))
+    if row['start'] and not any(mentions(row['text'],e) for e in plan['entities']):
+        _,end = sentence_bounds(doc['blocks'][row['block']],0,1)
+        if end<=row['start'] and end<=600 and any(mentions(doc['blocks'][row['block']]['text'][:end],e) for e in plan['entities']):
+            prefix(row['block'],0,end)
+    if row['block'] and row['start']==0:
+        previous=doc['blocks'][row['block']-1]['text']
+        if len(previous)<=400 and previous.rstrip().rstrip('"”’').endswith(('?', '？')):
+            prefix(row['block']-1,0,len(previous))
+    candidate = dict(source_id=sid,version=row['version'],query=query,spans=spans,slot=slot,
+                     reading_status='cached_unread' if row['unread'] else 'read_unmarked')
+    if row['continuation']:
+        candidate['continuation_of'] = row['continuation']
+    # Describe partial originals even when the next window is not ranked.
+    covered = exclusions + [m for m in marks if m['source_id']==sid] + [
+        r for r in state.data['sources'][sid].get('read_ranges',[]) if r['version']==row['version']]
+    following = list(unread_ranges(row['block'],row['end'],len(doc['blocks'][row['block']]['text']),covered))
+    if following:
+        candidate['unread_location'] = dict(block=row['block'],offset=following[0][0])
+    return candidate
+
+
+def _allocate_previews(state, store, plan, cache, pools, max_chars):
+    """Allocate the shared character and source limits across ranked slots."""
+    from .coverage import normalized, overlap
+
+    candidates = cache.candidates
+    known_texts = cache.known_texts
     # Copied wording across hosts is not new evidence. Novel values, conditions,
     # dates and outcome terms remain eligible even in a mostly repeated paragraph.
-    originals = list(dict.fromkeys(known + sorted(inspected_texts)))
+    originals = list(dict.fromkeys(cache.known + sorted(cache.inspected_texts)))
     chosen, locations, new_sources = [], set(), set()
     remaining = min(max_chars,state.config.max_read_chars)
     recent_sources = {a.get('source') for a in state.data.get('actions',[])[-3:] if a.get('action')=='read_source'}
@@ -352,43 +431,12 @@ def cached_candidates(state, action, selected=None, *, unread_only=False, max_ch
                 if (sid not in state.data['read_sources'] and sid not in new_sources
                         and len(state.data['read_sources'])+len(new_sources) >= state.config.max_read_sources):
                     continue
-                doc = store.document(sid,row['version'])
-                from .inspection import excluded_ranges
-                exclusions = excluded_ranges(state,sid,row['version'])
-                spans = [dict(block=row['block'],start=row['start'],end=row['end'],text=row['text'],
-                              read_location=dict(block=row['block'],offset=row['start']))]
-                def prefix(block, start, end):
-                    # Never revive an excluded prefix or overlap another offered span.
-                    if any(r['block']==block and r['start']<end and r['end']>start for r in exclusions):
-                        return
-                    if any(c['source_id']==sid and s['block']==block and s['start']<end and s['end']>start
-                           for c in chosen for s in c['spans']):
-                        return
-                    if sum(len(s['text']) for s in spans)+end-start <= min(allowance,remaining):
-                        spans.insert(0,dict(block=block,start=start,end=end,text=doc['blocks'][block]['text'][start:end],
-                                            read_location=dict(block=block,offset=start)))
-                if row['start'] and not any(mentions(row['text'],e) for e in plan['entities']):
-                    _,end = sentence_bounds(doc['blocks'][row['block']],0,1)
-                    if end<=row['start'] and end<=600 and any(mentions(doc['blocks'][row['block']]['text'][:end],e) for e in plan['entities']):
-                        prefix(row['block'],0,end)
-                if row['block'] and row['start']==0:
-                    previous=doc['blocks'][row['block']-1]['text']
-                    if len(previous)<=400 and previous.rstrip().rstrip('"”’').endswith(('?', '？')):
-                        prefix(row['block']-1,0,len(previous))
-                candidate = dict(source_id=sid,version=row['version'],query=query,spans=spans,slot=slot,
-                                 reading_status='cached_unread' if row['unread'] else 'read_unmarked')
-                if row['continuation']:
-                    candidate['continuation_of'] = row['continuation']
-                # Describe partial originals even when the next window is not ranked.
-                covered = exclusions + [m for m in marks if m['source_id']==sid] + [
-                    r for r in state.data['sources'][sid].get('read_ranges',[]) if r['version']==row['version']]
-                following = list(unread_ranges(row['block'],row['end'],len(doc['blocks'][row['block']]['text']),covered))
-                if following:
-                    candidate['unread_location'] = dict(block=row['block'],offset=following[0][0])
+                candidate = _preview(state, store, plan, cache.marks, row, chosen, slot, query,
+                                     min(allowance,remaining))
                 chosen.append(candidate); locations.add(location)
-                known.append(row['text']); known_texts.append(normalized(row['text']))
+                known_texts.append(normalized(row['text']))
                 if sid not in state.data['read_sources']: new_sources.add(sid)
-                remaining -= sum(len(s['text']) for s in spans)
+                remaining -= sum(len(s['text']) for s in candidate['spans'])
                 return True
         return False
 

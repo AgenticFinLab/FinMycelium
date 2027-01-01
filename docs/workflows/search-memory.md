@@ -52,7 +52,7 @@ flowchart LR
 
 后发表的材料可能补足早期经过，也可能只是转述。**检索时间决定操作先后，不能决定哪条说法更可信。** 研究记忆的[混合排序](../person-epg/search/2-research-and-reading.md#研究记忆如何召回)按问题关联和匹配结果分配展示空间。`replaces` 维护的是问题沿革，不会按日期自动裁决冲突。
 
-[证据提交](../../finmy/search/inspection.py) · [问题校验与合并](../../finmy/search/review.py) · [范围与争议测试](../../tests/test_search_scope_contract.py)
+[证据提交](../../finmy/search/inspection.py) · [问题校验与合并](../../finmy/search/fact_ledger.py) · [范围与争议测试](../../tests/test_search_scope_contract.py)
 
 ## 工作上下文怎样装进预算
 
