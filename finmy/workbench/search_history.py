@@ -1,6 +1,7 @@
 """Read-only projection of search traces; never loads credentials or executes a task."""
 import json
 from pathlib import Path
+from finmy.search.raw_log import RawLogError, load_blob
 
 LABELS = {'search': '搜索', 'read_source': '阅读来源', 'finish': '整理交接', 'model': '模型决策'}
 
@@ -42,6 +43,13 @@ def read_trace(run_dir):
                 event = json.loads(line)
                 if not isinstance(event, dict):
                     raise ValueError('not an event')
+                if event.get('action') == 'model_response':
+                    try:
+                        event['response'] = load_blob(run_dir, event.get('response_blob'))
+                    except RawLogError:
+                        # Keep timing and usage visible even when the decision is unavailable.
+                        event['response'] = None
+                        incomplete += 1
                 events.append(event)
             except (ValueError, TypeError):
                 # A concurrent append may not yet have written its final newline.

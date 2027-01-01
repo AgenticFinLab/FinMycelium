@@ -68,10 +68,14 @@ def test_selected_provider_constraints_match_validation(tmp_path):
     state=SearchState(tmp_path,'case',task=task(),config=SearchConfig(providers=['exa','baidu','bocha']))
     c=context_for(state)['tool_constraints']
     assert c['requests_per_new_query']==3 and c['provider_query_max_units']['baidu']==72
+    variant = c['search_template']['provider_queries']['baidu']
+    request_payload('baidu', variant, state.config)
     request_payload('baidu','中'*36,state.config)
     with pytest.raises(ValueError):request_payload('baidu','中'*37,state.config)
     state.config.providers=['exa','bocha']
-    assert context_for(state)['tool_constraints']['query_max_units'] is None
+    c = context_for(state)['tool_constraints']
+    assert c['query_max_units'] is None
+    assert 'provider_queries' not in c['search_template'] and 'provider_query_max_units' not in c
 
 
 def test_eof_is_not_partial_and_reread_does_not_duplicate_ranges(tmp_path):

@@ -2,8 +2,9 @@
 import re
 from decimal import Decimal
 
-NO_PROGRESS_WARNING = 3
-NO_PROGRESS_LIMIT = 6
+from .policy_limits import NO_PROGRESS_LIMIT as NO_PROGRESS_LIMIT
+from .policy_limits import NO_PROGRESS_WARNING as NO_PROGRESS_WARNING
+from .policy_limits import QUERY_READ_HISTORY
 
 
 def query_read_feedback(state, sid, query, *, question=None):
@@ -17,6 +18,7 @@ def query_read_feedback(state, sid, query, *, question=None):
     current = terms(query)
     attempts = entry.get('query_read_attempts', [])
     failed = []
+    repeated_locations = None
     for attempt in reversed(attempts):
         if attempt['version'] != entry.get('version'):
             continue
@@ -39,7 +41,7 @@ def query_read_feedback(state, sid, query, *, question=None):
                for p in added for span in attempt['ranges']):
             break
         failed.append(attempt['query'])
-    if len(failed) < 2:
+    if len(failed) < QUERY_READ_HISTORY:
         return None
     return dict(source_id=sid, version=entry['version'], status=entry['status'], spans=[],
         reading=dict(mode='bm25', query=query, match_status='no_evidence_gain', attempted_queries=failed),
@@ -65,7 +67,7 @@ def record_query_read(state, sid, query, result, *, question=None):
                if p['source_id'] == sid and p['version'] == result['version']])
     if question:
         attempt['question'] = question
-    entry['query_read_attempts'] = (entry.get('query_read_attempts', []) + [attempt])[-2:]
+    entry['query_read_attempts'] = (entry.get('query_read_attempts', []) + [attempt])[-QUERY_READ_HISTORY:]
 
 
 def provider_observations(state):
@@ -106,7 +108,8 @@ def record_progress(state, operation, feedback, *, new_sources=0, new_marks=0, r
     new_chars = feedback.get('progress', {}).get('new_chars', 0)
     version_changed = feedback.get('progress', {}).get('source_version_changed', False)
     previous = state.data.get('research_progress', {}).get('consecutive_no_gain', 0)
-    count = 0 if new_chars or new_sources or new_marks or reviewed_chars or version_changed else previous + 1
+    advanced = new_chars or new_sources or new_marks or reviewed_chars or version_changed
+    count = 0 if advanced else previous + int(not feedback.get('repair_only'))
     progress = dict(consecutive_no_gain=count, new_chars=new_chars,
                     new_sources=new_sources, new_priority_marks=new_marks)
     if version_changed:

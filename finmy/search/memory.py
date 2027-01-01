@@ -6,6 +6,7 @@ This module never writes state, fetches a URL, or records presentation.
 """
 from collections import Counter
 from copy import deepcopy
+from dataclasses import dataclass
 import hashlib
 import json
 import re
@@ -123,17 +124,12 @@ def recall_memory(state, action):
     the caller can recover the entire record, including all source coordinates.
     Cursor fingerprints reject changed result sets instead of silently skipping.
     """
-    kind = action.get('type')
-    if kind not in ('source', 'fact', 'evidence', 'history', 'direction', 'path', 'gain'):
-        raise ValueError('recall type must be fact, source, evidence, history, direction, path or gain')
+    from .tool_contract import arguments, validate
+    validate(arguments(state.config, 'recall'), dict(action, action='recall'))
+    kind = action['type']
     records = _records(state.data, kind)
     ids, query = action.get('ids'), action.get('query')
-    if ids is not None and query is not None:
-        raise ValueError('recall accepts ids OR query, not both')
     if ids is not None:
-        if (not isinstance(ids, list) or not 1 <= len(ids) <= 8
-                or any(not isinstance(i, str) or not i for i in ids)):
-            raise ValueError('recall ids must contain 1..8 nonempty memory IDs')
         aliases = {fact_memory_id(old): mid for mid, row in records.items()
                    for old in row.get('replaces', [])} if kind == 'fact' else {}
         resolved = []
@@ -144,10 +140,6 @@ def recall_memory(state, action):
             resolved.append(canonical)
         keys = list(dict.fromkeys(resolved))
     elif query is not None:
-        if not isinstance(query, str) or not query.strip():
-            raise ValueError('recall query must be nonempty text')
-        if len(query) > 2_000:
-            raise ValueError('recall query must not exceed 2000 characters')
         from . import structural_memory
         if structural_memory.enabled(state):
             keys = structural_memory.rank(state,kind,records,query,linked=False)
@@ -222,7 +214,7 @@ def recall_memory(state, action):
 
 
 def _light_source(source):
-    fields = ('source_id', 'title', 'status', 'reviewed', 'body_available', 'acquisition_state', 'fetch_error',
+    fields = ('source_id', 'title', 'status', 'target_match', 'reviewed', 'body_available', 'acquisition_state', 'fetch_error',
               'version', 'saved_chars', 'read_chars', 'shown_chars', 'unread_saved_chars',
               'tool_returned_unpresented_chars', 'published_at', 'publication_status')
     row = {k: source[k] for k in fields if k in source}
@@ -259,6 +251,506 @@ def _active_query(state):
     return ' '.join(str(last.get(k, '')) for k in ('question','query','gap')), last
 
 
+def _decision_reason(workspace, actions, view):
+    """Recover one omitted planning reason, never a new claim or instruction."""
+    goal = workspace['goal']
+    question = goal.get('question')
+    if (question and not goal.get('question_deferred')
+            and goal.get('question_status') in ('planned', 'missing', 'conflicting')):
+        for action in reversed(actions):
+            if action.get('action') not in ('search', 'read_source'):
+                continue
+            if action.get('question') != question:
+                break
+            gap = action.get('gap')
+            if not isinstance(gap, str) or not gap.strip():
+                continue
+            if len(gap) <= 300 and not any(a.get('gap') == gap for k in ('prior_actions', 'search_attempts')
+                                           for a in view.get(k, [])):
+                return dict(decision=action['action'], question_id=fact_memory_id(question), reason=gap)
+            break
+    # The frontier already resolves renamed, reopened and supported questions.
+    visible = view['research_workspace']['frontier'].get('deferred_questions', [])
+    for row in workspace['frontier'].get('deferred_questions', [])[len(visible):]:
+        if row.get('reason'):
+            return dict(decision='defer', question_id=row['question_id'],
+                        question=row['question'], reason=row['reason'])
+
+
+def _mandatory_view(context, workspace):
+    """Keep the decision essentials separate from rows that compete for space."""
+    mandatory = {
+        k: deepcopy(v)
+        for k, v in context.items()
+        if k
+        not in {
+            'sources',
+            'fact_checks',
+            'search_attempts',
+            'prior_actions',
+            'provider_observations',
+            'context_compaction',
+            'feedback',
+            'evidence_feedback',
+            'research_workspace',
+        }
+    }
+    if workspace is not None:
+        # Keep the decision essentials in Hot Memory. Optional registry rows
+        # compete with other memory in the same projection, not a second cap.
+        core = deepcopy(workspace)
+        for key in ('open_questions', 'deferred_questions', 'paths', 'other_directions'):
+            core['frontier'].pop(key, None)
+        core['progress'].pop('supported_questions', None)
+        # Keep progress and its optional reason after the variable-length frontier.
+        core['progress'] = core.pop('progress')
+        mandatory['research_workspace'] = core
+    return mandatory
+
+
+@dataclass
+class _Catalog:
+    """Admission order and expansion candidates before character budgeting."""
+
+    query: str
+    checks: list
+    source_map: dict
+    queue_ids: list
+    sources: list
+    facts: list
+    active_ids: list
+    active_facts: list
+
+
+def _include_alternate(state, workspace, resetting, source_map, active_facts, related_sources):
+    """Keep the existing alternate open question and untried source policy."""
+    frontier = workspace['frontier']
+    current_q = workspace['goal'].get('question')
+    open_ids = [q['question_id'] for q in frontier.get('open_questions', []) if not q.get('needs_alternative')]
+    records = _records(state.data, 'fact')
+    if resetting:
+        # Use the existing global frontier ordering instead of old-query similarity.
+        active_facts = [records[mid] for mid in open_ids if mid in records][:FACT_DETAILS]
+    alternate = next(
+        (records[mid] for mid in open_ids if mid in records and records[mid]['question'] != current_q), None
+    )
+    if alternate:
+        if alternate not in active_facts:
+            active_facts = [*active_facts[: FACT_DETAILS - 1], alternate]
+        attempted = {
+            a.get('source_id')
+            for r in state.data.get('research_directions', {}).values()
+            for a in r.get('attempts', [])
+        }
+        from .research_path import focus
+
+        words = focus(alternate['question'])
+        candidates = [
+            (len(words & focus(_searchable('source', state.data['sources'][sid]))), sid)
+            for sid in source_map
+            if sid not in attempted and state.data['sources'][sid].get('status') != 'fetch_failed'
+        ]
+        candidates = [(n, sid) for n, sid in candidates if n >= min(2, len(words)) and n]
+        if candidates:
+            sid = max(candidates)[1]
+            if sid not in related_sources:
+                related_sources = [*related_sources[: SOURCE_DETAILS - 1], sid]
+    return active_facts, related_sources
+
+
+def _catalog(state, context, view, workspace, feedback, queued, resetting, compact_finish):
+    checks = state.data.get('fact_checks', [])
+    sources = context.get('sources', [])
+    query, last = _active_query(state)
+    if resetting:
+        query, last = context['task']['query_text'], {}
+    source_map = {s['source_id']: s for s in sources}
+    current_sid = None if resetting else feedback.get('source_id') or last.get('source')
+    if not resetting and current_sid not in source_map:
+        current_sid = next((sid for sid, row in source_map.items() if row.get('url') == current_sid), None)
+    queue_ids = list(dict.fromkeys(r['source_id'] for r in queued))
+    if compact_finish:
+        # Only unresolved questions need detailed inspection at finish; the
+        # complete supported ledger remains authoritative on disk.
+        checks = [c for c in checks if c['status'] != 'supported']
+    from . import structural_memory
+
+    if structural_memory.enabled(state) and view.get('phase') != 'finalize' and not resetting:
+        records = _records(state.data, 'fact')
+        matches = structural_memory.rank(state, 'fact', records, query)
+        active_facts = [records[mid] for mid in matches[:FACT_DETAILS]]
+        records = _records(state.data, 'source')
+        related_sources = structural_memory.rank(state, 'source', records, query)[:SOURCE_DETAILS]
+    else:
+        related_facts = sorted(
+            checks, key=lambda c: (-_score(query, c['question']), c['status'] == 'supported', c['question'])
+        )
+        if view.get('phase') == 'finalize':
+            active_facts = [c for c in related_facts if c['status'] != 'supported'][:FACT_DETAILS]
+        else:
+            active_facts = [c for c in related_facts if query and _score(query, c['question']) > 0][
+                :FACT_DETAILS
+            ]
+        related_sources = sorted(
+            source_map,
+            key=lambda sid: (-_score(query, _searchable('source', state.data['sources'].get(sid, {}))), sid),
+        )
+        related_sources = [
+            sid
+            for sid in related_sources
+            if query and _score(query, _searchable('source', state.data['sources'].get(sid, {}))) > 0
+        ][:SOURCE_DETAILS]
+    from .research_direction import question_driven
+
+    if workspace is not None and question_driven(state) and not compact_finish:
+        active_facts, related_sources = _include_alternate(
+            state, workspace, resetting, source_map, active_facts, related_sources
+        )
+    active_ids = list(
+        dict.fromkeys(
+            [
+                *queue_ids,
+                current_sid,
+                *(sid for c in active_facts for sid in c.get('source_ids', [])),
+                *related_sources,
+            ]
+        )
+    )
+    active_ids = [sid for sid in active_ids if sid in source_map]
+    order = {sid: i for i, sid in enumerate(active_ids)}
+    sources = sorted(
+        sources,
+        key=lambda s: (order.get(s['source_id'], len(order)), not s.get('reviewed', False), s['source_id']),
+    )
+    facts = sorted(
+        checks, key=lambda c: (c['status'] == 'supported', -_score(query, c['question']), c['question'])
+    )
+    if workspace is not None and question_driven(state) and not compact_finish:
+        order_questions = {
+            q['question_id']: i for i, q in enumerate(workspace['frontier'].get('open_questions', []))
+        }
+        deferred_ids = {q['question_id'] for q in workspace['frontier'].get('deferred_questions', [])}
+        # Keep deferred facts in the catalog, but don't prioritize them as work.
+        facts.sort(
+            key=lambda c: (
+                fact_memory_id(c['question']) in deferred_ids,
+                c['status'] == 'supported',
+                order_questions.get(fact_memory_id(c['question']), len(order_questions)),
+            )
+        )
+    return _Catalog(query, checks, source_map, queue_ids, sources, facts, active_ids, active_facts)
+
+
+def _describe(view, state, before, cap, reserve, sources, queued, resetting):
+    from . import structural_memory
+
+    view['memory_view'] = dict(
+        strategy='tiered_v1',
+        base_before_chars=before,
+        base_limit_chars=cap,
+        base_after_chars=0,
+        reserved_chars=reserve,
+        source_total=len(sources),
+        source_visible=0,
+        fact_total=len(state.data.get('fact_checks', [])),
+        fact_visible=0,
+        evidence_total=len(_records(state.data, 'evidence')),
+        fact_status_counts=dict(Counter(c['status'] for c in state.data.get('fact_checks', []))),
+        history_total=len(_records(state.data, 'history')),
+        unpresented_ranges=len(queued),
+        retrieval_mode=(
+            'task_scope_reset'
+            if resetting
+            else 'hybrid_lexical_links'
+            if structural_memory.enabled(state)
+            else 'lexical_v1'
+        ),
+        instruction=(
+            'Sources and fact_checks are lightweight indices, not the complete ledger. '
+            'Omitted detail is saved, not missing or excluded. Use runtime source_id to read; '
+            'memory_id is only for recall; update fact_checks using the exact original question '
+            'and normal fields (not memory_id). To restore saved records: '
+            '{"action":"recall","type":"fact","ids":["Q-..."]}; type can also be source, '
+            'evidence, history, direction, path or gain. Query or no ids/query browses a registry; repeat the same '
+            'selector with next_cursor as cursor for another page. Recall is metadata/annotations, '
+            'NOT a newly shown original or a new fact. It consumes a decision call. '
+            'Full state remains authoritative for retrieval, evidence validation and finish; '
+            'do not exclude unlisted sources or assume unlisted facts were absent. '
+            'In finalize return finish only.'
+        ),
+    )
+    if view.get('phase') != 'finalize' and 'recall' not in view.get('allowed_actions', []):
+        view['allowed_actions'] = list(view.get('allowed_actions', [])) + ['recall']
+    if state.data.get('semantic_memory_status'):
+        view['memory_view']['semantic_memory'] = state.data['semantic_memory_status']
+
+
+class _WorkingView:
+    """Allocate optional rows against one serialized view, in order of admission."""
+
+    def __init__(self, view, serialize, system_chars, cap):
+        self.view = view
+        self.serialize = serialize
+        self.system_chars = system_chars
+        self.cap = cap
+
+    def size(self):
+        return self.system_chars + len(self.serialize(self.view))
+
+    def fits(self):
+        return self.size() <= self.cap - 256
+
+    def reserve_reviews(self, state, context, pending, max_chars, reserve_chars, reserve):
+        view, cap, serialize = self.view, self.cap, self.serialize
+        if pending:
+            # Measure after required feedback, before optional details. Protect
+            # the full shared read allowance even when the feasible share is small.
+            from .semantic_memory import review_reserve
+
+            room = min(max_chars, WORKING_TARGET) - self.size() - 2_048 - reserve_chars
+            cost = review_reserve(state, context, serialize, room)
+            if cost:
+                reserve = reserve_chars + cost
+                view['memory_view']['reserved_chars'] = reserve
+                cap = WORKING_TARGET - reserve
+
+        # The soft target must never displace the latest tool feedback or mandatory
+        # scope. Allow a small catalog headroom above it, only within the hard limit
+        # and the already-reserved read allowance. Oversized mandatory input is
+        # still caught by the original hard guard, not silently truncated.
+        cap = min(max_chars - reserve, max(cap, self.size() + 2_048))
+        view['memory_view']['base_limit_chars'] = cap
+        self.cap = cap
+
+    def append_if(self, key, row):
+        self.view[key].append(row)
+        if self.fits():
+            return True
+        self.view[key].pop()
+        return False
+
+    def index_source(self, s):
+        row = {
+            k: s[k]
+            for k in ('source_id', 'version', 'reviewed', 'status', 'body_available', 'target_match')
+            if k in s
+        }
+        label = s.get('title') or s.get('url') or s['source_id']
+        row['title_preview'] = str(label)[:96]
+        if not self.append_if('sources', row):
+            self.append_if(
+                'sources',
+                {k: row[k] for k in ('source_id', 'version', 'reviewed', 'status', 'target_match') if k in row},
+            )
+
+    def latest(self, state, recent, catalog, resetting):
+        view, sources, queue_ids = self.view, catalog.sources, catalog.queue_ids
+        if recent and view.get('phase') == 'research' and not resetting:
+            # Protect the next queued carrier. A long backlog must not exhaust
+            # the entire budget before the last operation has been admitted.
+            if sources and sources[0]['source_id'] in queue_ids:
+                self.index_source(sources[0])
+                sources = sources[1:]
+            # Keep the existing feedback separate: it may also be an error or a
+            # deferred decision, and must not be attributed to an older action.
+            view['prior_actions'] = []
+            latest = recent[-1]
+            if not self.append_if('prior_actions', deepcopy(latest)):
+                selector = {
+                    k: latest[k]
+                    for k in ('action', 'source', 'query', 'location', 'reading_mode', 'type', 'ids', 'cursor')
+                    if k in latest
+                }
+                if not self.append_if('prior_actions', deepcopy(selector)):
+                    # Never shorten an ID, cursor or query into a different selector.
+                    if latest['action'] == 'recall':
+                        self.append_if('prior_actions', dict(action='recall', type=latest['type']))
+                    elif state.data.get('actions'):
+                        self.append_if(
+                            'prior_actions',
+                            dict(action=latest['action'], memory_id=f'H-{len(state.data["actions"]):06d}'),
+                        )
+        return sources
+
+    def workspace(self, workspace, compact_finish):
+        view = self.view
+        if workspace is not None:
+            # Reuse existing working-set detail limits (not a new character budget).
+            # Full directions, rejections and gain history remain recallable.
+            for section, key, limit in (
+                ('frontier', 'paths', SOURCE_DETAILS),
+                ('frontier', 'open_questions', FACT_DETAILS),
+                ('frontier', 'deferred_questions', FACT_DETAILS),
+                ('frontier', 'other_directions', SOURCE_DETAILS),
+                ('progress', 'supported_questions', FACT_DETAILS),
+            ):
+                if key not in workspace[section] or (
+                    compact_finish and key not in ('open_questions', 'deferred_questions')
+                ):
+                    continue
+                target = view['research_workspace'][section]
+                rows = workspace[section][key]
+                target[key] = []
+                target[key + '_total'] = len(rows)
+                for row in rows[:limit]:
+                    target[key].append(row)
+                    if not self.fits():
+                        target[key].pop()
+                        break
+
+    def indices(self, sources, facts):
+        # Round-robin the two catalogs, admitting compact index entries BEFORE
+        # enriching any record. This avoids paging later facts/sources just because
+        # earlier discovery snippets or metadata were large. The exact source
+        # version stays in every reviewed carrier for the original-preview code.
+        for i in range(max(len(sources), len(facts))):
+            if i < len(sources):
+                self.index_source(sources[i])
+            if i < len(facts):
+                c = facts[i]
+                row = dict(memory_id=fact_memory_id(c['question']), question=c['question'], status=c['status'])
+                if not self.append_if('fact_checks', row):
+                    self.append_if(
+                        'fact_checks',
+                        dict(
+                            memory_id=row['memory_id'],
+                            status=row['status'],
+                            question_preview=row['question'][:96],
+                        ),
+                    )
+
+    def expand(self, state, catalog, compact_finish):
+        view, source_map = self.view, catalog.source_map
+        # Enrich existing index entries only when the bounded view can afford it.
+        # Restore precise cursor, last read, discovered hints and saved marks for
+        # active sources. Otherwise keep the indexed source navigable by ID.
+        active_source_ids = set(catalog.active_ids[:SOURCE_DETAILS])
+        active_fact_ids = {fact_memory_id(c['question']) for c in catalog.active_facts}
+        observation = getattr(state, '_memory_before', None)
+        if observation is not None:
+            observation['requested'] = sorted(
+                active_fact_ids | (set() if compact_finish else active_source_ids)
+            )
+        by_fact_id = {fact_memory_id(c['question']): c for c in catalog.checks}
+        # First add cheap navigation links for as many entries as possible.
+        for key, lookup, convert, identity in (
+            ('sources', source_map, _light_source, 'source_id'),
+            ('fact_checks', by_fact_id, _light_fact, 'memory_id'),
+        ):
+            for i, row in enumerate(view[key]):
+                candidate = convert(lookup[row[identity]])
+                view[key][i] = candidate
+                if not self.fits():
+                    view[key][i] = row
+        for i, row in enumerate(view['sources']):
+            if not compact_finish and row['source_id'] in active_source_ids:
+                source = source_map[row['source_id']]
+                # Full current source projection, not raw acquisition artifacts.
+                candidate = deepcopy(source)
+                view['sources'][i] = candidate
+                if not self.fits():
+                    view['sources'][i] = row
+                elif observation is not None:
+                    observation['expanded'].add(row['source_id'])
+        for i, row in enumerate(view['fact_checks']):
+            if row['memory_id'] in active_fact_ids:
+                c = by_fact_id[row['memory_id']]
+                candidate = dict(
+                    row,
+                    **{
+                        k: deepcopy(c[k])
+                        for k in ('question', 'source_ids', 'detail', 'evidence', 'replaces')
+                        if k in c
+                    },
+                )
+                candidate.pop('question_preview', None)
+                candidate.pop('source_id_preview', None)
+                view['fact_checks'][i] = candidate
+                if not self.fits():
+                    view['fact_checks'][i] = row
+                elif observation is not None:
+                    observation['expanded'].add(row['memory_id'])
+        # A supported question alone may not tell the model what was learned. Use
+        # spare capacity for verbatim short answers (or explicitly labeled previews),
+        # but never trade away an entire index entry to carry a long answer.
+        for i, row in enumerate(view['fact_checks']):
+            if 'detail' in row:
+                continue
+            detail = by_fact_id[row['memory_id']].get('detail', '')
+            if not detail:
+                continue
+            field = 'detail' if len(detail) <= 180 else 'detail_preview'
+            row[field] = detail[:180]
+            if not self.fits():
+                row.pop(field)
+
+    def history(self, context, recent, query, resetting, compact_finish):
+        view = self.view
+        # Only spare space goes to the previous two actions. Keep a contiguous
+        # suffix, in chronological order, before adding historical searches.
+        if 'prior_actions' in view:
+            if view['prior_actions']:
+                for action in reversed(recent[:-1]):
+                    if not self.append_if('prior_actions', deepcopy(action)):
+                        break
+                view['prior_actions'].reverse()
+            recent = []
+        attempts = context.get('search_attempts', [])
+        related = sorted(
+            range(max(0, len(attempts) - 3)), key=lambda i: (-_score(query, _json(attempts[i])), i)
+        )
+        keep_attempts = sorted(
+            set(range(max(0, len(attempts) - 3), len(attempts)))
+            | {i for i in related[:3] if query and _score(query, _json(attempts[i]))}
+        )
+        for key, rows in (
+            ('search_attempts', [attempts[i] for i in keep_attempts]),
+            ('prior_actions', recent),
+            (
+                'provider_observations',
+                [
+                    {
+                        **{k: v for k, v in row.items() if k != 'queries'},
+                        'query_count': len(row.get('queries', [])),
+                        'queries': [] if resetting else row.get('queries', [])[-2:],
+                    }
+                    for row in context.get('provider_observations', [])
+                ],
+            ),
+        ):
+            if resetting and key in ('search_attempts', 'prior_actions'):
+                continue
+            if rows and not compact_finish:
+                view[key] = []
+                for row in rows:
+                    self.append_if(key, deepcopy(row))
+
+    def finish(self, state, workspace, resetting):
+        from .research_direction import question_driven
+
+        view = self.view
+        if (
+            workspace is not None
+            and not resetting
+            and view.get('phase') == 'research'
+            and question_driven(state)
+        ):
+            reason = _decision_reason(workspace, state.data.get('actions', []), view)
+            if reason and _json(reason['reason']) not in self.serialize(view):
+                progress = view['research_workspace']['progress']
+                progress['decision_reason'] = reason
+                if not self.fits():
+                    progress.pop('decision_reason')
+        report = view['memory_view']
+        report.update(source_visible=len(view['sources']), fact_visible=len(view['fact_checks']))
+        for _ in range(8):
+            n = self.size()
+            if n == report['base_after_chars']:
+                break
+            report['base_after_chars'] = n
+        return view
+
+
 def project_memory(context, state, serialize, *, system_chars, max_chars, reserve_chars, queued=()):
     """Project a bounded hot view, preserving exact authoritative state.
 
@@ -271,6 +763,7 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
     review overhead; it does NOT increase max_read_chars or change retrieval.
     """
     from . import reflexion
+
     resetting = reflexion.active(context)
     workspace = context.get('research_workspace')
     if resetting:
@@ -279,26 +772,17 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
     before = system_chars + len(serialize(context))
     # Very small explicitly configured windows cannot promise a full 16k read.
     # Reserve a feasible share without treating the soft target as a hard limit.
-    mandatory = {k: deepcopy(v) for k,v in context.items() if k not in
-                 {'sources','fact_checks','search_attempts','prior_actions','provider_observations',
-                  'context_compaction','feedback','evidence_feedback','research_workspace'}}
-    if workspace is not None:
-        # Keep the decision essentials in Hot Memory. Optional registry rows
-        # compete with other memory in the same projection, not a second cap.
-        core = deepcopy(workspace)
-        for key in ('open_questions','deferred_questions','paths','other_directions'):
-            core['frontier'].pop(key,None)
-        core['progress'].pop('supported_questions',None)
-        mandatory['research_workspace'] = core
+    mandatory = _mandatory_view(context, workspace)
     mandatory_size = system_chars + len(serialize(mandatory))
-    feasible = max(0, (max_chars - mandatory_size - 2_048)//2)
+    feasible = max(0, (max_chars - mandatory_size - 2_048) // 2)
     reserve = min(reserve_chars, feasible)
     # Keep ordinary full context for small histories: compaction is an access
     # policy, not a second schema for every early decision.
     cap = min(max_chars - reserve, max(WORKING_TARGET - reserve, mandatory_size + 2_048))
     feedback = context.get('feedback') or {}
     recalled = feedback.get('kind') == 'memory_recall'
-    if before <= cap and not recalled and workspace is None and not resetting:
+    pending = state.data.get('substantive_progress', {}).get('semantic_pending')
+    if before <= cap and not recalled and workspace is None and not resetting and not pending:
         return context
 
     view = mandatory
@@ -308,234 +792,21 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
     if compact_finish:
         # Preserve the latest review diagnostics but discard tool feedback
         # describing past research actions. Pending originals are added later.
-        view.pop('feedback',None)
+        view.pop('feedback', None)
     # Current feedback is deliberately not summarized or replaced by stale notes.
     # If mandatory data itself is too large, fail honestly at the existing hard
     # guard; we never hide the task, a required evidence decision or an error.
     view['sources'] = []
     view['fact_checks'] = []
-    checks = state.data.get('fact_checks', [])
-    sources = context.get('sources', [])
-    query, last = _active_query(state)
-    if resetting:
-        query, last = context['task']['query_text'], {}
-    source_map = {s['source_id']: s for s in sources}
-    current_sid = None if resetting else feedback.get('source_id') or last.get('source')
-    if not resetting and current_sid not in source_map:
-        current_sid = next((sid for sid, row in source_map.items() if row.get('url') == current_sid), None)
-    queue_ids = list(dict.fromkeys(r['source_id'] for r in queued))
-    related_facts = sorted(checks, key=lambda c: (-_score(query, c['question']),
-                                                   c['status']=='supported', c['question']))
-    active_facts = [c for c in related_facts if query and _score(query, c['question']) > 0][:FACT_DETAILS]
-    if compact_finish:
-        # Only unresolved questions need detailed inspection at finish; the
-        # complete supported ledger remains authoritative on disk.
-        checks = [c for c in checks if c['status'] != 'supported']
-        related_facts = [c for c in related_facts if c['status'] != 'supported']
-    if view.get('phase') == 'finalize':
-        active_facts = [c for c in related_facts if c['status'] != 'supported'][:FACT_DETAILS]
-    # Keep the current/pending carriers navigable; also recall relevant saved
-    # candidate metadata even if no fact check has cited those sources yet.
-    related_sources = sorted(source_map, key=lambda sid: (-_score(query,
-        _searchable('source', state.data['sources'].get(sid, {}))), sid))
-    related_sources = [sid for sid in related_sources if query and _score(query,
-        _searchable('source', state.data['sources'].get(sid, {}))) > 0][:SOURCE_DETAILS]
-    from . import structural_memory
-    if structural_memory.enabled(state) and view.get('phase') != 'finalize' and not resetting:
-        records = _records(state.data,'fact')
-        matches = structural_memory.rank(state,'fact',records,query)
-        active_facts = [records[mid] for mid in matches[:FACT_DETAILS]]
-        records = _records(state.data,'source')
-        related_sources = structural_memory.rank(state,'source',records,query)[:SOURCE_DETAILS]
-    from .research_direction import question_driven
-    if workspace is not None and question_driven(state) and not compact_finish:
-        frontier = workspace['frontier']
-        current_q = workspace['goal'].get('question')
-        open_ids = [q['question_id'] for q in frontier.get('open_questions', [])
-                    if not q.get('needs_alternative')]
-        records = _records(state.data, 'fact')
-        if resetting:
-            # Use the existing global frontier ordering instead of old-query similarity.
-            active_facts = [records[mid] for mid in open_ids if mid in records][:FACT_DETAILS]
-        alternate = next((records[mid] for mid in open_ids if mid in records
-                          and records[mid]['question'] != current_q), None)
-        if alternate:
-            if alternate not in active_facts:
-                active_facts = [*active_facts[:FACT_DETAILS-1], alternate]
-            attempted = {a.get('source_id') for r in state.data.get('research_directions', {}).values()
-                         for a in r.get('attempts', [])}
-            from .research_path import focus
-            words = focus(alternate['question'])
-            candidates = [(len(words & focus(_searchable('source', state.data['sources'][sid]))), sid)
-                          for sid in source_map if sid not in attempted
-                          and state.data['sources'][sid].get('status') != 'fetch_failed']
-            candidates = [(n, sid) for n, sid in candidates if n >= min(2, len(words)) and n]
-            if candidates:
-                sid = max(candidates)[1]
-                if sid not in related_sources:
-                    related_sources = [*related_sources[:SOURCE_DETAILS-1], sid]
-    active_ids = list(dict.fromkeys([*queue_ids, current_sid,
-                                    *(sid for c in active_facts for sid in c.get('source_ids', [])),
-                                    *related_sources]))
-    active_ids = [sid for sid in active_ids if sid in source_map]
-    order = {sid:i for i,sid in enumerate(active_ids)}
-    sources = sorted(sources, key=lambda s: (order.get(s['source_id'], len(order)),
-                     not s.get('reviewed', False), s['source_id']))
-    facts = sorted(checks, key=lambda c: (c['status']=='supported',
-                         -_score(query, c['question']), c['question']))
-    if workspace is not None and question_driven(state) and not compact_finish:
-        order_questions = {q['question_id']:i for i,q in enumerate(workspace['frontier'].get('open_questions', []))}
-        deferred_ids = {q['question_id'] for q in workspace['frontier'].get('deferred_questions', [])}
-        # Keep deferred facts in the catalog, but don't prioritize them as work.
-        facts.sort(key=lambda c: (fact_memory_id(c['question']) in deferred_ids,
-            c['status']=='supported', order_questions.get(fact_memory_id(c['question']), len(order_questions))))
-    view['memory_view'] = dict(strategy='tiered_v1', base_before_chars=before,
-        base_limit_chars=cap, base_after_chars=0, reserved_chars=reserve,
-        source_total=len(sources), source_visible=0, fact_total=len(state.data.get('fact_checks',[])), fact_visible=0,
-        evidence_total=len(_records(state.data, 'evidence')),
-        fact_status_counts=dict(Counter(c['status'] for c in state.data.get('fact_checks',[]))),
-        history_total=len(_records(state.data, 'history')), unpresented_ranges=len(queued),
-        retrieval_mode=('task_scope_reset' if resetting else
-                        'hybrid_lexical_links' if structural_memory.enabled(state) else 'lexical_v1'),
-        instruction=('Sources and fact_checks are lightweight indices, not the complete ledger. '
-            'Omitted detail is saved, not missing or excluded. Use runtime source_id to read; '
-            'memory_id is only for recall; update fact_checks using the exact original question '
-            'and normal fields (not memory_id). To restore saved records: '
-            '{"action":"recall","type":"fact","ids":["Q-..."]}; type can also be source, '
-            'evidence, history, direction, path or gain. Query or no ids/query browses a registry; repeat the same '
-            'selector with next_cursor as cursor for another page. Recall is metadata/annotations, '
-            'NOT a newly shown original or a new fact. It consumes a decision call. '
-            'Full state remains authoritative for retrieval, evidence validation and finish; '
-            'do not exclude unlisted sources or assume unlisted facts were absent. '
-            'In finalize return finish only.'))
-    if view.get('phase') != 'finalize' and 'recall' not in view.get('allowed_actions', []):
-        view['allowed_actions'] = list(view.get('allowed_actions', [])) + ['recall']
+    catalog = _catalog(state, context, view, workspace, feedback, queued, resetting, compact_finish)
+    _describe(view, state, before, cap, reserve, catalog.sources, queued, resetting)
 
-    def size():
-        return system_chars + len(serialize(view))
-
-    # The soft target must never displace the latest tool feedback or mandatory
-    # scope. Allow a small catalog headroom above it, only within the hard limit
-    # and the already-reserved read allowance. Oversized mandatory input is
-    # still caught by the original hard guard, not silently truncated.
-    cap = min(max_chars - reserve, max(cap, size() + 2_048))
-    view['memory_view']['base_limit_chars'] = cap
-
-    def append_if(key, row):
-        view[key].append(row)
-        if size() <= cap - 256:
-            return True
-        view[key].pop()
-        return False
-
-    if workspace is not None:
-        # Reuse existing working-set detail limits (not a new character budget).
-        # Full directions, rejections and gain history remain recallable.
-        for section,key,limit in (('frontier','paths',SOURCE_DETAILS),
-                ('frontier','open_questions',FACT_DETAILS),
-                ('frontier','deferred_questions',FACT_DETAILS),
-                ('frontier','other_directions',SOURCE_DETAILS),
-                ('progress','supported_questions',FACT_DETAILS)):
-            if key not in workspace[section] or (compact_finish and key not in ('open_questions','deferred_questions')):
-                continue
-            target = view['research_workspace'][section]
-            rows = workspace[section][key]
-            target[key] = []
-            target[key+'_total'] = len(rows)
-            for row in rows[:limit]:
-                target[key].append(row)
-                if size() > cap - 256:
-                    target[key].pop()
-                    break
-
-    # Round-robin the two catalogs, admitting compact index entries BEFORE
-    # enriching any record. This avoids paging later facts/sources just because
-    # earlier discovery snippets or metadata were large. The exact source
-    # version stays in every reviewed carrier for the original-preview code.
-    for i in range(max(len(sources), len(facts))):
-        if i < len(sources):
-            s = sources[i]
-            row = {k:s[k] for k in ('source_id','version','reviewed','status','body_available') if k in s}
-            label = s.get('title') or s.get('url') or s['source_id']
-            row['title_preview'] = str(label)[:96]
-            if not append_if('sources', row):
-                append_if('sources', {k: row[k] for k in ('source_id','version','reviewed','status') if k in row})
-        if i < len(facts):
-            c = facts[i]
-            row = dict(memory_id=fact_memory_id(c['question']), question=c['question'], status=c['status'])
-            if not append_if('fact_checks', row):
-                append_if('fact_checks', dict(memory_id=row['memory_id'], status=row['status'],
-                                             question_preview=row['question'][:96]))
-
-    # Enrich existing index entries only when the bounded view can afford it.
-    # Restore precise cursor, last read, discovered hints and saved marks for
-    # active sources. Otherwise keep the indexed source navigable by ID.
-    active_source_ids = set(active_ids[:SOURCE_DETAILS])
-    active_fact_ids = {fact_memory_id(c['question']) for c in active_facts}
-    by_fact_id = {fact_memory_id(c['question']):c for c in checks}
-    # First add cheap navigation links for as many entries as possible.
-    for key, lookup, convert, identity in (
-            ('sources', source_map, _light_source, 'source_id'),
-            ('fact_checks', by_fact_id, _light_fact, 'memory_id')):
-        for i, row in enumerate(view[key]):
-            candidate = convert(lookup[row[identity]])
-            view[key][i] = candidate
-            if size() > cap - 256:
-                view[key][i] = row
-    for i, row in enumerate(view['sources']):
-        if not compact_finish and row['source_id'] in active_source_ids:
-            source = source_map[row['source_id']]
-            # Full current source projection, not raw acquisition artifacts.
-            candidate = deepcopy(source)
-            view['sources'][i] = candidate
-            if size() > cap - 256:
-                view['sources'][i] = row
-    for i, row in enumerate(view['fact_checks']):
-        if row['memory_id'] in active_fact_ids:
-            c = by_fact_id[row['memory_id']]
-            candidate = dict(row, **{k:deepcopy(c[k]) for k in ('question','source_ids','detail','evidence','replaces') if k in c})
-            candidate.pop('question_preview', None)
-            candidate.pop('source_id_preview', None)
-            view['fact_checks'][i] = candidate
-            if size() > cap - 256:
-                view['fact_checks'][i] = row
-    # A supported question alone may not tell the model what was learned. Use
-    # spare capacity for verbatim short answers (or explicitly labeled previews),
-    # but never trade away an entire index entry to carry a long answer.
-    for i, row in enumerate(view['fact_checks']):
-        if 'detail' in row:
-            continue
-        detail = by_fact_id[row['memory_id']].get('detail', '')
-        if not detail:
-            continue
-        field = 'detail' if len(detail) <= 180 else 'detail_preview'
-        row[field] = detail[:180]
-        if size() > cap - 256:
-            row.pop(field)
-    # Retain recent operations and useful provider diagnostics; exact older
-    # search/read attempts remain in the history registry and existing trace.
-    attempts = context.get('search_attempts', [])
-    related = sorted(range(max(0, len(attempts)-3)), key=lambda i: (-_score(query, _json(attempts[i])), i))
-    keep_attempts = sorted(set(range(max(0, len(attempts)-3), len(attempts))) |
-                           {i for i in related[:3] if query and _score(query, _json(attempts[i]))})
-    for key, rows in (('search_attempts', [attempts[i] for i in keep_attempts]),
-                      ('prior_actions', context.get('prior_actions', [])[-3:]),
-                      ('provider_observations', [{**{k:v for k,v in row.items() if k!='queries'},
-                         'query_count':len(row.get('queries', [])), 'queries':[] if resetting else row.get('queries', [])[-2:]}
-                         for row in context.get('provider_observations', [])])):
-        if resetting and key in ('search_attempts', 'prior_actions'):
-            continue
-        if rows and not compact_finish:
-            view[key] = []
-            for row in rows:
-                append_if(key, deepcopy(row))
-    report = view['memory_view']
-    if state.data.get('semantic_memory_status'):
-        report['semantic_memory'] = state.data['semantic_memory_status']
-    report.update(source_visible=len(view['sources']), fact_visible=len(view['fact_checks']))
-    for _ in range(8):
-        n = size()
-        if n == report['base_after_chars']:
-            break
-        report['base_after_chars'] = n
-    return view
+    working = _WorkingView(view, serialize, system_chars, cap)
+    working.reserve_reviews(state, context, pending, max_chars, reserve_chars, reserve)
+    recent = context.get('prior_actions', [])[-3:]
+    sources = working.latest(state, recent, catalog, resetting)
+    working.workspace(workspace, compact_finish)
+    working.indices(sources, catalog.facts)
+    working.expand(state, catalog, compact_finish)
+    working.history(context, recent, catalog.query, resetting, compact_finish)
+    return working.finish(state, workspace, resetting)

@@ -127,7 +127,8 @@ def coverage(state, *, checks=None, selected=None, payload=None):
                     target = requirement.get('target')
                     document = store.document(ref['source_id'], ref['version'])
                     block = document['blocks'][ref['block']]
-                    if target and (canonical_url(state.data['sources'][ref['source_id']]['url']) != canonical_url(target['url'])
+                    if target and (store.target_match(ref['source_id'], ref['version']) != 'matched'
+                            or canonical_url(state.data['sources'][ref['source_id']]['url']) != canonical_url(target['url'])
                             or 'page' in target and block.get('page') != target['page']):
                         raise ValueError('The cited original does not match the required document/page')
                     marks = [m for m in state.data.get('priority_passages', [])

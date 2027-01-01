@@ -159,15 +159,15 @@ span handoffs and explicit programmatic source lists retain their existing seman
 | Location | Responsibility |
 |---|---|
 | `finmy/search/state.py` | Task/config validation, saved state, cumulative usage |
-| `finmy/search/tools.py` | Common Baidu Web Search, Bocha Web Search and Exa Search adapters |
+| `finmy/search/tools.py`, `providers.py` | Common Baidu Web Search, Bocha Web Search and Exa Search adapters |
 | `finmy/search/sources.py` | HTML/PDF/TXT acquisition, original versions, hashes and read locations |
 | `finmy/search/html.py` | HTML decoding, body extraction, quality diagnostics and observed links |
 | `finmy/search/reading.py` | Located query reads, cached rereads and bounded original excerpts |
 | `finmy/search/progress.py` | Provider language observations and persisted research progress |
-| `finmy/search/agent.py` | Shared decision prompt, search/read/finish actions, bounded recovery |
+| [Search architecture](search-architecture.md) | Runtime, planning, decision policy, recovery and checkpoint boundaries |
 | `finmy/search/evidence.py` | Account for inspected sources and exclusions; validate passage priorities against saved originals |
 | `finmy/search/protocol.py` | Search model output settings and single-action JSON decoding |
-| `finmy/search/handoff.py` | Complete manifest, source provenance and existing Builder contract |
+| `finmy/search/handoff.py`, `handoff_manifest.py` | Complete manifest, source provenance and existing Builder contract |
 | `finmy/search/handoff_context.py`, `finmy/search/handoff_units.py` | Allocate remaining characters to original context, complete short passages and bounded gaps between marked passages |
 | `finmy/search/budget.py` | Deterministic whole-block allocation with source quotas and priority passages; no model or network calls |
 | `finmy/search/assembly_windows.py` | Replay compatibility for saved window-policy manifests |
@@ -438,10 +438,12 @@ are established, important personal questions take priority over more repetition
 the same event facts. Interviews, public statements and retrospective accounts can add
 useful evidence alongside official records. Do not require private correspondence,
 exact dates, a minimum number of actions or proof of personal execution of every event.
-At finish the model supplies an advisory `person_evidence` status (`supported`,
-`limited` or `unattempted`) and detail on personal evidence, attempts and remaining gaps.
-Missing/invalid assessments are recorded as `not_assessed`; no automatic semantic
-acceptance is inferred from a successful run or from the presence of annotations.
+When the person Event finish contract is active, a new `finish` proposal requires
+`reason`, `gaps` and `person_evidence`. The assessment includes `status` (`supported`,
+`limited` or `unattempted`), `detail` and `questions`. For `supported`, list at least
+one exact personal question from `fact_checks`. The assessment remains advisory.
+Older records with missing or invalid assessments can still show `not_assessed`.
+See the [action contract](../person-epg/search/2-research-and-reading.md#校验下一步动作).
 
 After inspecting relevant seed material, direct further queries/reading toward important
 unanswered questions. Different questions may require different sections of a long source.

@@ -2,12 +2,12 @@
 import argparse
 from collections import Counter, defaultdict
 import csv
-import fcntl
 import json
 from pathlib import Path
 
 from finmy.dataset import (DatasetCatalog, catalog_event_directory, component, section,
                            table_rows, within)
+from finmy.file_lock import file_lock
 from finmy.search.state import digest
 from finmy.workbench import pr_review
 from finmy.workbench.catalog_actions import folder_files, search_collection
@@ -156,12 +156,11 @@ def _accepted(catalog, entries):
 def _busy(path):
     if not path.is_file():
         return False
-    with path.open('rb') as f:
-        try:
-            fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return True
-    return False
+    try:
+        with file_lock(path, 'rb', shared=True):
+            return False
+    except BlockingIOError:
+        return True
 
 
 def cleanup_preview(root, catalog, meta, handoff):

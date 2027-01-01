@@ -1,5 +1,4 @@
 """Compact finish defaults and a deterministic, mark-only recovery path."""
-import json
 from .research_gain import covered, enabled, pending_gap, close_pending
 from .research_direction import loc
 
@@ -57,7 +56,7 @@ def emergency_handoff(state, reason):
     passage exclusion describes the *unkept remainder*, not withdrawal of a
     committed mark. Never promote cached but unmarked text to evidence.
     """
-    from .handoff import assemble
+    from .handoff import prepare_spans, publish_handoff
     from .review import delivered_checks, check_gaps
     from .inspection import pending_passages
     from .state import write_json
@@ -76,8 +75,7 @@ def emergency_handoff(state, reason):
     for r in pending_passages(state):
         gaps.append(f"Shown but undecided: {r['source_id']} version={r['version']} block={r['block']} chars={r['start']}:{r['end']}.")
     gaps = check_gaps(state.data.get('fact_checks',[]), gaps)
-    payload = assemble(state,merge_ranges(marks),gaps=gaps,reason='low_gain')
-    selection = json.loads((state.run_dir/'selection.json').read_text(encoding='utf-8'))
+    payload, selection = prepare_spans(state, merge_ranges(marks), gaps=gaps, reason='low_gain')
     groups = {}
     for r in selection['selected']:
         row = groups.setdefault(r['source_id'],dict(source_id=r['source_id'],version=r['version'],ranges=[]))
@@ -96,9 +94,7 @@ def emergency_handoff(state, reason):
         selection['gaps'].append('Some marked originals failed validation; see priority_omissions.')
     from .scope import annotate
     annotate(state, selection, payload)
-    revision = state.run_dir/'handoffs'/state.data['handoff_revision']
-    for folder in (state.run_dir,revision):
-        write_json(folder/'selection.json',selection)
+    publish_handoff(state, payload, selection)
     # Keep original research fact ledger; delivered checks describe this handoff.
     sufficient = bool(payload['samples'] and selection.get('reason') != 'insufficient')
     state.data.update(status='finished' if sufficient else 'insufficient',
@@ -118,6 +114,31 @@ def emergency_handoff(state, reason):
     return state.data
 
 
-FINISH_GUIDANCE = ('Finish with only reason, gaps (important remaining limitations), and necessary new evidence review. '
-    'Omit source_ids to inherit all previously kept source IDs; explicit source choices remain supported. '
-    'Existing fact checks and marks are retained; do not repeat them. No new research action in finalization.')
+def finish_guidance(task):
+    fields = 'action=finish, reason and gaps (operational limits only)'
+    if task.get('catalog', {}).get('kind') == 'person_event':
+        fields += ', plus person_evidence with status, detail and exact personal fact_checks questions'
+    return (f'Return {fields}. Complete required evidence reviews and update unresolved facts in fact_checks. '
+            'Omit source_ids to inherit previously kept sources. Send only changed checks and marks.')
+
+
+def add_finish_contract(state, schema):
+    """Constrain model proposals without invalidating legacy actions on resume."""
+    if not enabled(state) or state.data['task'].get('catalog', {}).get('kind') != 'person_event':
+        return
+    person = {
+        'type': 'object', 'required': ['status', 'detail', 'questions'], 'additionalProperties': False,
+        'properties': {
+            'status': {'enum': ['supported', 'limited', 'unattempted']},
+            'detail': {'type': 'string', 'minLength': 1},
+            'questions': {'type': 'array', 'items': {'type': 'string', 'minLength': 1}},
+        },
+        'if': {'properties': {'status': {'const': 'supported'}}},
+        'then': {'properties': {'questions': {'minItems': 1}}},
+    }
+    schema['if'] = {'properties': {'action': {'const': 'finish'}}}
+    schema['then'] = {'required': ['reason', 'gaps', 'person_evidence'], 'properties': {
+        'reason': {'enum': ['supported', 'low_gain', 'insufficient']},
+        'gaps': {'type': 'array', 'items': {'type': 'string'}},
+        'person_evidence': person,
+    }}

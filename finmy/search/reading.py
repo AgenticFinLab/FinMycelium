@@ -44,7 +44,7 @@ def record_presented(state, candidates):
         sid,version = candidate['source_id'],candidate['version']
         if state.data['sources'][sid].get('version') != version:
             raise ValueError('Presented cache version changed')
-        doc = store.document(sid,version)
+        doc = store.document(sid,version,for_evidence=True)
         for span in candidate['spans']:
             block,start,end = (span[k] for k in ('block','start','end'))
             if not (0 <= start < end <= len(doc['blocks'][block]['text'])) or (

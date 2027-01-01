@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="512" viewBox="0 0 1000 512" role="img" aria-labelledby="title desc">
+<title id="title">事件不断追加，回放只在提交时改变</title>
+<desc id="desc">日志从上一提交开始，收到请求、回复和回执。正常路径先写断点再追加提交，回滚分支没有新提交时仍回放到上一份记忆。</desc>
+<defs><marker id="arr684575" markerWidth="8" markerHeight="8" refX="7.3" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#93C9D5"/></marker>
+<marker id="arr475965" markerWidth="8" markerHeight="8" refX="7.3" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#93C9D5"/></marker>
+<marker id="arr1C635B" markerWidth="8" markerHeight="8" refX="7.3" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#E9B949"/></marker>
+<marker id="arr9D452C" markerWidth="8" markerHeight="8" refX="7.3" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#F6EBCB"/></marker></defs>
+<g font-family="Segoe UI, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<rect x="0" y="0" width="1000" height="512" rx="10" fill="#142D4E" stroke="none" stroke-width="1"/>
+<rect x="32" y="27" width="6" height="29" rx="0" fill="#E9B949" stroke="none" stroke-width="1"/>
+<text x="51" y="51" text-anchor="start" font-size="26" fill="#F6EBCB" font-weight="700">事件不断追加，回放只在提交时改变</text>
+<text x="967" y="49" text-anchor="end" font-size="16" fill="#E9B949" font-weight="700">SEARCH    /    07</text>
+<text x="36" y="101" text-anchor="start" font-size="18" fill="#93C9D5" font-weight="700">原始事件</text>
+<text x="966" y="101" text-anchor="end" font-size="17" fill="#93C9D5" font-weight="500">按 raw_events.jsonl 追加顺序阅读</text>
+<path d="M44 155H962" stroke="#93C9D5" stroke-width="2.4" stroke-linejoin="round" fill="none" marker-end="url(#arr684575)"/>
+<circle cx="112" cy="155" r="9" fill="#E9B949" stroke="#E9B949" stroke-width="3"/>
+<text x="112" y="137" text-anchor="middle" font-size="18" fill="#F6EBCB" font-weight="650">上次提交</text>
+<text x="112" y="187" text-anchor="middle" font-size="16" fill="#E9B949" font-weight="500">memory_commit</text>
+<circle cx="295" cy="155" r="6" fill="#142D4E" stroke="#93C9D5" stroke-width="3"/>
+<text x="295" y="137" text-anchor="middle" font-size="18" fill="#F6EBCB" font-weight="650">模型请求</text>
+<text x="295" y="187" text-anchor="middle" font-size="16" fill="#93C9D5" font-weight="500">model_request</text>
+<circle cx="468" cy="155" r="6" fill="#142D4E" stroke="#93C9D5" stroke-width="3"/>
+<text x="468" y="137" text-anchor="middle" font-size="18" fill="#F6EBCB" font-weight="650">模型回复</text>
+<text x="468" y="187" text-anchor="middle" font-size="16" fill="#93C9D5" font-weight="500">model_response</text>
+<circle cx="648" cy="155" r="6" fill="#142D4E" stroke="#93C9D5" stroke-width="3"/>
+<text x="648" y="137" text-anchor="middle" font-size="18" fill="#F6EBCB" font-weight="650">工具结果</text>
+<text x="648" y="187" text-anchor="middle" font-size="16" fill="#93C9D5" font-weight="500">tool_result</text>
+<circle cx="866" cy="155" r="9" fill="#E9B949" stroke="#E9B949" stroke-width="3"/>
+<text x="866" y="137" text-anchor="middle" font-size="18" fill="#F6EBCB" font-weight="650">本次提交</text>
+<text x="866" y="187" text-anchor="middle" font-size="16" fill="#E9B949" font-weight="500">memory_commit</text>
+<path d="M112 198V228H141V278M866 236V279" stroke="#93C9D5" stroke-width="1.6" stroke-linejoin="round" fill="none" stroke-dasharray="5 5"/>
+<path d="M700 155V216H720" stroke="#93C9D5" stroke-width="1.6" stroke-linejoin="round" fill="none" marker-end="url(#arr475965)"/>
+<rect x="721" y="204" width="139" height="35" rx="4" fill="#24558A" stroke="none" stroke-width="1"/>
+<text x="790" y="227" text-anchor="middle" font-size="16" fill="#FFF8DF" font-weight="650">先写运行断点</text>
+<path d="M859 219H866V198" stroke="#93C9D5" stroke-width="1.6" stroke-linejoin="round" fill="none" marker-end="url(#arr684575)"/>
+<text x="35" y="259" text-anchor="start" font-size="18" fill="#E9B949" font-weight="700">离线回放</text>
+<rect x="35" y="279" width="672" height="61" rx="6" fill="#24558A" stroke="none" stroke-width="1"/>
+<text x="54" y="317" text-anchor="start" font-size="23" fill="#E9B949" font-weight="700">M₀</text>
+<text x="391" y="316" text-anchor="middle" font-size="18" fill="#E9B949" font-weight="600">请求、回复、工具结果都不直接改写回放快照</text>
+<rect x="746" y="279" width="219" height="61" rx="6" fill="#E9B949" stroke="none" stroke-width="1"/>
+<text x="855" y="317" text-anchor="middle" font-size="19" fill="#142D4E" font-weight="700">M₁  =  M₀ + 变更</text>
+<path d="M707 310H744" stroke="#E9B949" stroke-width="2" stroke-linejoin="round" fill="none" marker-end="url(#arr1C635B)"/>
+<rect x="35" y="366" width="930" height="60" rx="6" fill="#24558A" stroke="none" stroke-width="1"/>
+<text x="54" y="403" text-anchor="start" font-size="18" fill="#FFF8DF" font-weight="700">回滚分支</text>
+<text x="169" y="403" text-anchor="start" font-size="17" fill="#FFF8DF" font-weight="600">action_rolled_back</text>
+<path d="M343 396H401" stroke="#F6EBCB" stroke-width="1.8" stroke-linejoin="round" fill="none" stroke-dasharray="4 4" marker-end="url(#arr9D452C)"/>
+<text x="426" y="403" text-anchor="start" font-size="18" fill="#FFF8DF" font-weight="500">保留回执和回滚记录</text>
+<path d="M626 396H679" stroke="#F6EBCB" stroke-width="1.8" stroke-linejoin="round" fill="none" stroke-dasharray="4 4" marker-end="url(#arr9D452C)"/>
+<text x="703" y="403" text-anchor="start" font-size="18" fill="#FFF8DF" font-weight="700">无新提交，仍为 M₀</text>
+<path d="M32 458H968" stroke="#467D96" stroke-width="1" stroke-linejoin="round" fill="none"/>
+<text x="34" y="491" text-anchor="start" font-size="17" fill="#93C9D5" font-weight="500">M 表示可回放字段的快照。首次从空记录开始，后续依次应用 set、extend、delete，再核对摘要。</text>
+</g>
+</svg>

@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="550" viewBox="0 0 1000 550" role="img" aria-labelledby="title desc">
+<title id="title">一条事件如何变成一份可核验的原文包</title>
+<desc id="desc">研究模型提出判断和动作，检索程序校验、调度工具并更新任务。结束检查通过后按来源组装，确认后才冻结交付。</desc>
+<defs><marker id="arr202E36" markerWidth="8" markerHeight="8" refX="7.3" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#F6EBCB"/></marker>
+<marker id="arrB13420" markerWidth="8" markerHeight="8" refX="7.3" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#E9B949"/></marker>
+<marker id="arr475965" markerWidth="8" markerHeight="8" refX="7.3" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#93C9D5"/></marker></defs>
+<g font-family="Segoe UI, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<rect x="0" y="0" width="1000" height="550" rx="10" fill="#142D4E" stroke="none" stroke-width="1"/>
+<rect x="32" y="27" width="6" height="29" rx="0" fill="#E9B949" stroke="none" stroke-width="1"/>
+<text x="51" y="51" text-anchor="start" font-size="26" fill="#F6EBCB" font-weight="700">一条事件如何变成一份可核验的原文包</text>
+<text x="967" y="49" text-anchor="end" font-size="16" fill="#E9B949" font-weight="700">SEARCH    /    01</text>
+<rect x="231" y="87" width="538" height="377" rx="10" fill="#24558A" stroke="none" stroke-width="1"/>
+<text x="253" y="118" text-anchor="start" font-size="17" fill="#FFF8DF" font-weight="700">SEARCH   /   单次任务</text>
+<rect x="30" y="165" width="165" height="98" rx="6" fill="#24558A" stroke="#83BCDC" stroke-width="1.4"/>
+<text x="112.5" y="210" text-anchor="middle" font-size="20" fill="#FFF8DF" font-weight="700">范围快照</text>
+<text x="112.5" y="235" text-anchor="middle" font-size="16" fill="#FFF8DF" font-weight="500">人物 · 事件</text>
+<rect x="259" y="165" width="203" height="98" rx="6" fill="#142D4E" stroke="#83BCDC" stroke-width="1.4"/>
+<text x="360.5" y="210" text-anchor="middle" font-size="20" fill="#F6EBCB" font-weight="700">决策上下文</text>
+<text x="360.5" y="235" text-anchor="middle" font-size="16" fill="#F6EBCB" font-weight="500">待核问题与原文</text>
+<rect x="537" y="165" width="203" height="98" rx="6" fill="#E9B949" stroke="#E9B949" stroke-width="1.4"/>
+<text x="638.5" y="210" text-anchor="middle" font-size="20" fill="#142D4E" font-weight="700">研究模型</text>
+<text x="638.5" y="235" text-anchor="middle" font-size="16" fill="#142D4E" font-weight="500">判断与动作提案</text>
+<rect x="537" y="332" width="203" height="97" rx="6" fill="#172D48" stroke="#83BCDC" stroke-width="1.4"/>
+<text x="638.5" y="376.5" text-anchor="middle" font-size="20" fill="#FFF8DF" font-weight="700">程序校验</text>
+<text x="638.5" y="401.5" text-anchor="middle" font-size="16" fill="#FFF8DF" font-weight="500">证据 · 动作 · 额度</text>
+<rect x="259" y="332" width="203" height="97" rx="6" fill="#142D4E" stroke="#83BCDC" stroke-width="1.4"/>
+<text x="360.5" y="376.5" text-anchor="middle" font-size="20" fill="#F6EBCB" font-weight="700">执行与反馈</text>
+<text x="360.5" y="401.5" text-anchor="middle" font-size="16" fill="#F6EBCB" font-weight="500">搜索 · 阅读 · 召回</text>
+<path d="M195 214H257" stroke="#F6EBCB" stroke-width="2" stroke-linejoin="round" fill="none" marker-end="url(#arr202E36)"/>
+<path d="M462 214H535" stroke="#E9B949" stroke-width="2.6" stroke-linejoin="round" fill="none" marker-end="url(#arrB13420)"/>
+<path d="M638 263V330" stroke="#E9B949" stroke-width="2.6" stroke-linejoin="round" fill="none" marker-end="url(#arrB13420)"/>
+<path d="M537 381H464" stroke="#F6EBCB" stroke-width="2" stroke-linejoin="round" fill="none" marker-end="url(#arr202E36)"/>
+<path d="M360 332V265" stroke="#F6EBCB" stroke-width="2" stroke-linejoin="round" fill="none" marker-end="url(#arr202E36)"/>
+<text x="375" y="304" text-anchor="start" font-size="17" fill="#F6EBCB" font-weight="500">下一轮</text>
+<text x="652" y="304" text-anchor="start" font-size="17" fill="#E9B949" font-weight="700">提交</text>
+<path d="M740 381H786V214H805" stroke="#E9B949" stroke-width="2.5" stroke-linejoin="round" fill="none" marker-end="url(#arrB13420)"/>
+<text x="893" y="129" text-anchor="middle" font-size="17" fill="#E9B949" font-weight="700">收尾检查通过</text>
+<rect x="807" y="165" width="162" height="98" rx="6" fill="#24558A" stroke="#E9B949" stroke-width="1.4"/>
+<text x="888" y="210" text-anchor="middle" font-size="20" fill="#F6EBCB" font-weight="700">组装交接</text>
+<text x="888" y="235" text-anchor="middle" font-size="16" fill="#F6EBCB" font-weight="500">核心与上下文</text>
+<path d="M888 263V330" stroke="#F6EBCB" stroke-width="2" stroke-linejoin="round" fill="none" marker-end="url(#arr202E36)"/>
+<text x="900" y="304" text-anchor="start" font-size="16" fill="#93C9D5" font-weight="500">确认</text>
+<rect x="807" y="332" width="162" height="97" rx="6" fill="#24558A" stroke="#83BCDC" stroke-width="1.4"/>
+<text x="888" y="376.5" text-anchor="middle" font-size="20" fill="#FFF8DF" font-weight="700">冻结输入</text>
+<text x="888" y="401.5" text-anchor="middle" font-size="16" fill="#FFF8DF" font-weight="500">交给 Builder</text>
+<rect x="30" y="332" width="165" height="97" rx="6" fill="#24558A" stroke="#83BCDC" stroke-width="1.4"/>
+<text x="112.5" y="376.5" text-anchor="middle" font-size="20" fill="#F6EBCB" font-weight="700">外部来源</text>
+<text x="112.5" y="401.5" text-anchor="middle" font-size="16" fill="#F6EBCB" font-weight="500">渠道与原件</text>
+<path d="M259 366H197" stroke="#93C9D5" stroke-width="2" stroke-linejoin="round" fill="none" marker-end="url(#arr475965)"/>
+<path d="M195 396H257" stroke="#93C9D5" stroke-width="2" stroke-linejoin="round" fill="none" marker-end="url(#arr475965)"/>
+<path d="M360 429V480M638 429V480M888 429V480" stroke="#93C9D5" stroke-width="1.8" stroke-linejoin="round" fill="none" stroke-dasharray="5 5"/>
+<rect x="30" y="480" width="939" height="47" rx="5" fill="#24558A" stroke="none" stroke-width="1"/>
+<text x="55" y="510" text-anchor="start" font-size="19" fill="#FFF8DF" font-weight="700">任务存储</text>
+<text x="387" y="510" text-anchor="middle" font-size="18" fill="#FFF8DF" font-weight="500">版本化原文</text>
+<text x="639" y="510" text-anchor="middle" font-size="18" fill="#FFF8DF" font-weight="500">研究记录与断点</text>
+<text x="887" y="510" text-anchor="middle" font-size="18" fill="#FFF8DF" font-weight="500">交接版本</text>
+</g>
+</svg>

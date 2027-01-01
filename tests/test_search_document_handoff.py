@@ -143,11 +143,33 @@ def test_reassembly_preserves_complete_manifest(tmp_path):
     controller=SearchController(tmp_path);tid=controller.create(TASK,{})
     state=SearchState(tmp_path,tid);sid,_=document(state,'a','Complete body with final outcome.')
     assemble_sources(state,[sid],max_chars=1)
+    first = state.run_dir/'handoffs'/state.data['handoff_revision']
+    names = ('complete_material.json', 'selection.json', 'builder_input.json')
+    frozen = {name: (first/name).read_bytes() for name in names}
+    assert all((first/name).samefile(state.run_dir/name) for name in names)
     original=(state.run_dir/'complete_material.json').read_bytes()
     assert json.loads(original)['material_chars']>1
     assert controller.reassemble(tid,10000)['samples']
     assert (state.run_dir/'complete_material.json').read_bytes()==original
     assert len(list((state.run_dir/'handoffs').iterdir()))==2
+    latest = state.run_dir/'handoffs'/controller.inspect(tid)['handoff_revision']
+    assert latest != first and all((latest/name).samefile(state.run_dir/name) for name in names)
+    assert all((first/name).read_bytes() == frozen[name] for name in names)
+
+
+def test_linked_handoff_detects_in_place_edits(tmp_path):
+    from finmy.search.handoff import matches_handoff
+    controller = SearchController(tmp_path)
+    tid = controller.create(TASK, {})
+    state = SearchState(tmp_path, tid)
+    sid, _ = document(state, 'a', 'Complete body with final outcome.')
+    assemble_sources(state, [sid])
+    folder = state.run_dir/'handoffs'/state.data['handoff_revision']
+    assert matches_handoff(folder, controller.inspect(tid), 'selection')
+    (state.run_dir/'selection.json').write_text('{"reason": "changed"}')
+    assert not matches_handoff(folder, controller.inspect(tid), 'selection')
+    with pytest.raises(ValueError, match='不一致'):
+        controller.reassemble(tid, 10000)
 
 
 def test_complete_manifest_tamper_rejected(tmp_path):

@@ -29,6 +29,7 @@ def source_pool(state, proposed, exclusions=None):
         store.synchronize_ocr_references(sid)
     inspected = {sid:entry['version'] for sid,entry in sources.items()
                  if entry.get('version') and entry.get('status') in {'success','partial'}
+                 and store.target_match(sid) != 'mismatch'
                  and any(r['version']==entry['version'] and r['end']>r['start']
                          for r in entry.get('read_ranges',[]))}
     for sid in set(proposed) | set(exclusions):
@@ -138,7 +139,7 @@ def validate_passage(state, item, *, versions=None, align=False):
     block,start,end = (item.get(k) for k in ('block','start','end'))
     if any(type(v) is not int for v in (block,start,end)):
         raise ValueError('Passage block/start/end must be integers copied from a read')
-    doc = SourceStore(state).document(sid,version)
+    doc = SourceStore(state).document(sid,version,for_evidence=True)
     if not 0<=block<len(doc['blocks']) or not 0<=start<end<=len(doc['blocks'][block]['text']):
         raise ValueError('Passage lies outside the saved original')
     ranges = [r for r in entry.get('read_ranges',[]) if r['version']==version and r['block']==block]

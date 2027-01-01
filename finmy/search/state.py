@@ -19,6 +19,12 @@ def digest(value):
         value, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
+def search_fingerprint():
+    directory = Path(__file__).resolve().parent
+    return digest({p.relative_to(directory).as_posix():digest(p.read_bytes())
+                   for p in directory.rglob('*.py') if not p.name.startswith('eval')})
+
+
 def write_json(path, value):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -231,6 +237,8 @@ class SearchState:
         write_json(self.run_dir / 'run.json', self.data)
 
     def trace(self, event):
+        if getattr(self, '_trace_decision', None) is not None:
+            event = {'decision_call': self._trace_decision, **event}
         with (self.run_dir / 'trace.jsonl').open('a', encoding='utf-8') as stream:
             stream.write(json.dumps({'time': now(), **event}, ensure_ascii=False) + '\n')
 

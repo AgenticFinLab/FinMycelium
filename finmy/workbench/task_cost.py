@@ -6,6 +6,7 @@ from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 
+from finmy.search import raw_log
 from . import pricing
 
 
@@ -78,20 +79,28 @@ def read_json(path):
         return None
 
 
+def _receipt_key(path):
+    # A repaired or missing blob changes the bill even if its pointer never changed.
+    ref = read_json(path)
+    if not isinstance(ref, dict) or not isinstance(ref.get('provider'), str):
+        return None, None, None
+    blob = ref.get('blob')
+    try:
+        return ref['provider'], blob, stamp(raw_log.blob_path(path.parent.parent, blob))
+    except raw_log.RawLogError:
+        return ref['provider'], None, None
+
+
 @lru_cache(maxsize=512)
-def _receipt(path, version):
-    raw = read_json(path)
-    if not isinstance(raw, dict):
-        return None, None
-    provider = raw.get('provider')
-    response = raw.get('response')
-    cost = response.get('costDollars') if provider == 'exa' and isinstance(response, dict) else None
+def _exa_amount(run, blob, version):
+    response = raw_log.load_blob(run, blob)['response']
+    cost = response.get('costDollars')
     dollars = cost.get('total') if isinstance(cost, dict) else None
     if type(dollars) in (int, float):
         amount = Decimal(str(dollars))
         if amount.is_finite() and amount >= 0:
-            return provider, amount
-    return provider, None
+            return amount
+    return None
 
 
 def _model_at(time, current, history):
@@ -168,19 +177,26 @@ def _search_lines(run, stage, trace_version, receipts, model, history, expected_
         book.unknown('模型', '缺少调用记录', expected_model - seen_models)
     # Receipt filenames are the global outgoing search-request number. Cache hits have none.
     amounts = {}
-    for number, version in receipts:
+    for number, provider, blob, version in receipts:
         previous, status = providers.get(number, (None, None))
-        if previous in pricing.SEARCH_PRICES and status in {'success', 'no_results'}:
+        if version is None:
+            providers[number] = (previous or provider, 'damaged')
             continue
-        provider, amount = _receipt(run / 'responses' / f'{number}.json', version)
-        if provider:
-            providers[number] = (provider, status if previous == provider and status else 'received')
+        providers[number] = (provider, status if previous == provider and status else 'received')
+        if provider == 'exa':
+            try:
+                amount = _exa_amount(run, blob, version)
+            except (raw_log.RawLogError, KeyError, TypeError, AttributeError):
+                providers[number] = (provider, 'damaged')
+                continue
             if amount is not None:
                 amounts[number] = amount
     for number, (service, status) in providers.items():
         if number in amounts:
             amount = amounts[number]
             book.add(service, 'reported', 'USD', amount, amount, pricing.EXA)
+        elif status == 'damaged':
+            book.unknown(service or '搜索渠道', '搜索回执或原始响应损坏')
         elif status in {'success', 'no_results', 'received'} and service in pricing.SEARCH_PRICES:
             unit, source = pricing.SEARCH_PRICES[service]
             book.add(service, 'estimated', 'CNY', Decimal(unit), Decimal(unit), source)
@@ -197,7 +213,7 @@ def _search_lines(run, stage, trace_version, receipts, model, history, expected_
 def _from_search(run, data, stage):
     history = tuple((pricing.timestamp(entry['time']), entry['config'].get('lm_name'))
                     for entry in data.get('config_history', []))
-    receipts = tuple(sorted((int(p.stem), stamp(p)) for p in (run / 'responses').glob('*.json')
+    receipts = tuple(sorted((int(p.stem), *_receipt_key(p)) for p in (run / 'responses').glob('*.json')
                             if p.stem.isascii() and p.stem.isdigit()))
     usage = data.get('usage') or {}
     trace = stamp(run / 'trace.jsonl')

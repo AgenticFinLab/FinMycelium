@@ -209,7 +209,7 @@ def _show_person(store, catalog, person):
         eid = row['event_id']
         relative = plan.parent.relative_to(catalog.root) / component(row['storyline_name']) / component(row['event_name'])
         ref = dict(kind='person_event', root=str(catalog.root), person_id=pid, event_id=eid,
-                   storyline_id=row['storyline_id'], event_dir=str(relative))
+                   storyline_id=row['storyline_id'], event_dir=relative.as_posix())
         search, build = searches[eid], builds[(row['storyline_id'], eid)]
         material, material_error = _collection_status(ref, row, 'search', search[0][2] if search else '待检索')
         graph_fallback = _build_label(build[0]) if build else '待构建'

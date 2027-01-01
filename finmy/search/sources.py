@@ -180,6 +180,50 @@ def fetch_failure(exc):
                      'A failed fetch does not establish irrelevance; snippets are not source bodies.')
 
 
+_FILE_PATH = re.compile(r'(?:\.pdf|/document|/download)/?$', re.I)
+_TARGET_RULES = 2
+
+
+def document_match(url, document):
+    """Check the delivered page, independently of transport status and factual support."""
+    if document.get('status') not in {'success', 'partial'}:
+        return None
+    if document.get('kind') != 'html':
+        return 'matched'
+    final = document.get('fetch_metadata', {}).get('final_url') or url
+    origin, dest = urlsplit(url), urlsplit(final)
+    path = dest.path.rstrip('/').lower()
+    moved = (origin.hostname, origin.path.rstrip('/').lower()) != (dest.hostname, path)
+    wants_file = _FILE_PATH.search(origin.path)
+    # A CDN, a signed link or a different host alone says nothing about identity.
+    portal = re.search(r'/(?:search|results|login|sign-in|signin|auth)(?:/|$)', path)
+    title = (document.get('metadata', {}).get('title') or '').strip()
+    opening = ' '.join(b['text'][:128] for b in document['blocks'][:3]).strip()
+    label = re.compile(r'^(?:search(?: results)?|log in|sign in|login|access denied|搜索结果|登录)(?:$|\s*[-–—:|·])', re.I)
+    shell = re.search(r'^(?:search all\b|search results\b|sign in\b|log in\b|access denied\b|搜索结果|请登录)', opening, re.I)
+    if not moved and not wants_file:
+        # A deliberately requested index is valid. An in-place access wall can also return 200.
+        if portal:
+            return 'matched'
+        if re.match(r'^(?:sign in|log in|login|access denied|登录)\b', title, re.I) and shell:
+            return 'mismatch'
+        return 'matched'
+    if (portal and (label.search(title) or shell)) or (label.search(title) and shell):
+        return 'mismatch'
+    # A filing endpoint can redirect to a fully populated service guide (HTTP 200).
+    # Require both the landing route and a page heading. A cross-host redirect,
+    # incidental fee language or a deliberately requested guide is not a mismatch.
+    if moved and wants_file and re.search(r'/(?:about(?:-our-services)?|(?:our-)?services|service-overview)$', path):
+        headings = [title, *(b['text'].strip() for b in document['blocks'][:3])]
+        if any(re.match(r'^(?:about our services|our services|service overview|about us)(?:$|\s*[-–—:|·])',
+                        heading, re.I) for heading in headings):
+            return 'mismatch'
+        return 'uncertain'
+    if portal or label.search(title) or shell or (moved and not path) or origin.path.lower().endswith('.pdf'):
+        return 'uncertain'
+    return 'matched'
+
+
 class SourceStore:
     def __init__(self, state, fetcher=None):
         self.state = state
@@ -259,6 +303,9 @@ class SourceStore:
     @staticmethod
     def _activate(entry, document):
         entry.update(version=document['version'], status=document['status'])
+        entry['target_match'] = document_match(entry['url'], document)
+        if _FILE_PATH.search(urlsplit(entry['url']).path):
+            entry['target_match_revision'] = _TARGET_RULES
         metadata = document.get('metadata', {})
         entry['document_metadata'] = metadata
         if not entry.get('title') and metadata.get('title'):
@@ -290,7 +337,26 @@ class SourceStore:
                 self.register(url, discovery=parent)
         return sid
 
-    def document(self, sid, version=None):
+    def target_match(self, sid, version=None):
+        """Older checkpoints can rebuild this annotation without rewriting raw files."""
+        entry = self.state.data['sources'][sid]
+        version = version or entry.get('version')
+        if not version:
+            return None
+        # Old file endpoints may have cached a service guide as a successful match.
+        if (version == entry.get('version') and 'target_match' in entry
+                and (entry.get('target_match_revision') == _TARGET_RULES
+                     or not _FILE_PATH.search(urlsplit(entry['url']).path))):
+            return entry['target_match']
+        # Projection must not update a saved task just because its checkpoint predates this field.
+        if not hasattr(self.state, '_target_matches'):
+            self.state._target_matches = {}
+        cache = self.state._target_matches
+        if (sid, version) not in cache:
+            cache[sid, version] = document_match(entry['url'], self.document(sid, version))
+        return cache[sid, version]
+
+    def document(self, sid, version=None, *, for_evidence=False):
         import json
         entry = self.state.data['sources'][sid]
         version = version or entry.get('version')
@@ -304,6 +370,8 @@ class SourceStore:
         raw_version = document.get('raw_sha256') if document.get('parent_version') else version
         if digest((folder / 'raw').read_bytes()) != raw_version:
             raise ValueError('Original source integrity mismatch')
+        if for_evidence and document_match(entry['url'], document) == 'mismatch':
+            raise ValueError('Page does not match the requested document. Locate another original.')
         return document
 
     def _pdf_checkpoint(self, sid, version, options):
@@ -509,7 +577,8 @@ class SourceStore:
                     parsed = dict(blocks=[], status='parser_failed', error_type=type(exc).__name__)
             usable = (parsed['status'] == 'success' or
                       (kind == 'pdf' and parsed['status'] == 'partial' and parsed.get('ocr')))
-            if usable and extends_saved_body(old['blocks'], parsed['blocks']):
+            if (usable and document_match(entry['url'], dict(parsed, kind=kind, fetch_metadata=fetch_metadata)) == 'matched'
+                    and extends_saved_body(old['blocks'], parsed['blocks'])):
                 document = self.save_raw(sid, raw, kind, encoding, fetch_metadata=fetch_metadata, parsed=parsed)
                 attempt.update(status='expanded', version=document['version'],
                                saved_chars=sum(len(b['text']) for b in document['blocks']))
@@ -584,136 +653,14 @@ class SourceStore:
             self.recover_empty_pdf(sid)
         self.complete_partial(sid)
         doc = self.document(sid)
-        ocr_feedback = {}
-        if doc.get('ocr'):
-            from .pdf_ocr import pending_pages
-            diagnostic = doc['ocr']
-            for attempt in entry.get('ocr_attempts', {}).values():
-                if (attempt.get('parent_version') == doc['version'] and attempt.get('ocr')
-                        and attempt.get('options') == self.state.config.pdf_ocr):
-                    diagnostic = attempt['ocr']
-            pending = pending_pages(dict(blocks=doc['blocks'], ocr=diagnostic), self.state.config.pdf_ocr)
-            if any(p.get('status') != 'success' for p in diagnostic.get('pages', [])):
-                ocr_feedback['pdf_ocr'] = dict(pending_pages=pending,
-                    hint=('Read this source again to resume only unfinished OCR pages from the cached PDF.'
-                          if pending else 'OCR has unresolved pages; inspect diagnostics or adjust OCR settings before retrying.'))
-        inspected = any(r.get('version') == previous_version and r.get('end', 0) > r.get('start', 0)
-                        for r in entry.get('read_ranges', []))
-        if (block or offset or inspected) and doc['version'] != previous_version:
-            # Completion may change both block boundaries and offsets. Return a
-            # fresh cursor without treating the old location as inspected text.
+        if self.target_match(sid) == 'mismatch':
             return dict(source_id=sid, version=doc['version'], status=doc['status'], spans=[],
-                kind='source_version_changed', operation_deferred=True,
-                previous_version=previous_version, requested_location=dict(block=block, offset=offset),
-                next_location=dict(block=0, offset=0),
-                **ocr_feedback, progress=dict(source_version_changed=True,
-                    hint='The saved body was expanded into a new version. Unchanged inspected originals '
-                         'were synchronized by exact page/text matching; ambiguous or changed references '
-                         'need rechecking. Old cursors are not reusable. Read new text using query or next_location.'))
-        blocks = doc['blocks']
-        if doc['status'] not in {'success', 'partial'}:
-            acquisition_error = dict(stage='parse', category=doc['status'], retryable=False,
-                hint='No usable body acquired. Trace the title, author, quoted lead or an observed '
-                     'link to an accessible original; changing reading keywords cannot fix this.')
-            if doc.get('kind') == 'pdf':
-                from .pdf_ocr import PARSER_VERSION, normalize_options
-                diagnostics = doc.get('ocr')
-                options = normalize_options(getattr(self.state.config, 'pdf_ocr', None))
-                for attempt in entry.get('ocr_attempts', {}).values():
-                    if (attempt.get('parent_version') == doc['version'] and attempt.get('ocr')
-                            and attempt.get('parser_version') == PARSER_VERSION
-                            and attempt.get('options') == options):
-                        diagnostics = attempt['ocr']
-                if diagnostics:
-                    acquisition_error['ocr'] = diagnostics
-                if doc['status'] == 'empty':
-                    acquisition_error['hint'] = (
-                        'No usable PDF text was extracted. For scanned pages, install local Poppler '
-                        'and Tesseract tools if missing, then read this saved source again. '
-                        'After an OCR failure, review its diagnostics and change OCR settings before retrying; '
-                        'changing reading keywords cannot fix extraction.')
-            return dict(source_id=sid, version=doc['version'], status=doc['status'], spans=[], **ocr_feedback,
-                acquisition_error=acquisition_error,
-                navigation=navigation_hints(doc.get('metadata', {})))
-        from .adaptive_reading import select_mode
-        mode = select_mode(self.state.config, doc, reading_mode, query=query,
-                           location=dict(block=block,offset=offset),ranges=entry.get('read_ranges',[]))
-        original_query = query
-        if mode == 'full':
-            query = None  # Use the existing versioned sequential reader.
-        if query is not None:
-            from .reading import targeted_spans, read_coverage
-            if self.state.config.retrieval.get('mode', 'topic') != 'topic':
-                from .retrieval import RetrievalSession, read_retrieved
-                from .metadata import source_metadata
-                if not hasattr(self, '_retrieval_session'):
-                    self._retrieval_session = RetrievalSession(self.state)
-                spans, reading = read_retrieved(self._retrieval_session, doc, query,
-                    self.state.config.max_read_chars, entry.get('read_ranges', []),
-                    source_id=sid, metadata=source_metadata(entry, doc))
-            else:
-                spans, reading = targeted_spans(doc, query, self.state.config.max_read_chars,
-                                                entry.get('read_ranges', []), topic_plan=self.state.data.get('retrieval_plan'))
-            if self.state.config.adaptive_reading.get('enabled',False):
-                from .adaptive_reading import section_spans, auto_section
-                if mode == 'section' or (reading_mode == 'auto' and auto_section(doc,spans)):
-                    spans = section_spans(doc,spans,self.state.config.max_read_chars,entry.get('read_ranges',[]))
-                    mode = 'section'
-                reading['adaptive_mode'] = mode
-            ranges = entry.setdefault('read_ranges', [])
-            for span in spans:
-                record = dict(version=doc['version'], **{k:span[k] for k in ('block','start','end')})
-                if record not in ranges:
-                    ranges.append(record)
-            saved_chars, read_chars = read_coverage(doc, ranges)
-            at_end = bool(saved_chars) and read_chars == saved_chars
-            previous = entry.get('read_progress', {})
-            if ('preview_location' not in reading and previous.get('version') == doc['version']
-                    and previous.get('preview_location')):
-                reading['preview_location'] = previous['preview_location']
-            # Query windows can be disjoint; they do not have a sequential next cursor.
-            entry['read_progress'] = dict(version=doc['version'], next_location=None,
-                                          at_end_of_saved_text=at_end, **reading)
-            self.state.save()
-            for span in spans:
-                span['read_location'] = dict(block=span['block'],offset=span['start'])
-            return dict(source_id=sid, version=doc['version'], status=doc['status'], spans=spans, **ocr_feedback,
-                        next_location=None, at_end_of_saved_text=at_end, reading=reading)
-        if block > len(blocks) or (block == len(blocks) and offset):
-            raise ValueError('Unknown block')
-        if blocks and (block == len(blocks) or
-                       (block == len(blocks)-1 and offset == len(blocks[-1]['text']))):
-            raise ValueError('End of saved text: choose an earlier location to reread, another source, or finish')
-        requested_location = dict(block=block, offset=offset)
-        remaining, spans = self.state.config.max_read_chars, []
-        while block < len(blocks) and remaining:
-            text = blocks[block]['text']
-            if offset > len(text):
-                raise ValueError('Offset exceeds block')
-            end = min(len(text), offset + remaining)
-            spans.append(dict(block=block, start=offset, end=end,
-                              text=text[offset:end], locator={k:v for k,v in blocks[block].items() if k != 'text'}))
-            remaining -= end - offset
-            if end == len(text):
-                block, offset = block + 1, 0
-            else:
-                offset = end
-        result = dict(source_id=sid, version=doc['version'], status=doc['status'], spans=spans, **ocr_feedback,
-                      next_location=dict(block=block, offset=offset) if block < len(blocks) else None)
-        ranges = entry.setdefault('read_ranges', [])
-        for span in spans:
-            record = dict(version=doc['version'], block=span['block'], start=span['start'], end=span['end'])
-            if span['end'] > span['start'] and record not in ranges:
-                ranges.append(record)
-        entry['read_progress'] = dict(version=doc['version'], last_location=requested_location,
-                                     next_location=result['next_location'],
-                                     at_end_of_saved_text=result['next_location'] is None)
-        result['at_end_of_saved_text'] = result['next_location'] is None
-        if mode == 'full':
-            result['reading'] = dict(adaptive_mode='full',query=original_query,
-                note='Sequential saved-body read. Acquisition status is unchanged; partial is not a complete original.')
-            entry['read_progress']['adaptive_mode'] = 'full'
-        for span in spans:
-            span['read_location'] = dict(block=span['block'],offset=span['start'])
-        self.state.save()
-        return result
+                        target_match='mismatch', kind='target_mismatch', next_location=None,
+                        progress=dict(hint='A generic page was returned instead of the requested original. '
+                            'Use a different link or search for the document. Do not retry this saved page.'))
+        from .source_reading import read_saved
+
+        return read_saved(
+            self, sid, entry, doc, previous_version,
+            block=block, offset=offset, query=query, reading_mode=reading_mode,
+        )

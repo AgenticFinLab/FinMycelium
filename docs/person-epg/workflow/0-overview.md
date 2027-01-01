@@ -45,6 +45,41 @@ flowchart TD
 
 主管在研究验收、事件审核和正式收录后[核对版本与用量](supervisor-collection.md#回读版本与登记用量)。失败、退修和待续建也保留已发生的消耗。
 
+## 按交付物选择 Skill
+
+先分清手里的主表。普通事件以独立事件为单位，人物事件还要追踪焦点人物在事件中的行动。两条流程共用部分检索代码，任务入口和交付要求各自独立。
+
+| 工作范围 | Skill | 从哪里开始，交给谁 |
+| --- | --- | --- |
+| 普通事件 · 建库 | [curate-event-dataset](../../../skills/curate-event-dataset/SKILL.md) | 核对入选边界与来源，整理事件主表、来源表和重复事项，供后续按事件检索 |
+| 普通事件 · 检索交接 | [build-event-epg](../../../skills/build-event-epg/SKILL.md) | 从事件主表取一行或一批任务，按脚本检索并核验交接包，再按确认的配置衔接构建 |
+| 人物 · 初稿与修订 | [plan-person-research](../../../skills/plan-person-research/SKILL.md) | 研究会话自行查阅公开原文，交付研究计划、事件目录和来源索引，由主管验收登记 |
+| 人物 · 已登记计划补查 | [supplement-person-research](../../../skills/supplement-person-research/SKILL.md) | 从主管准备的基线和分工开始，交回两轮核查结果与拟议变更，保留已有事件编号 |
+| 人物事件 · 证据与图审核 | [review-person-epg](../../../skills/review-person-epg/SKILL.md) | 构建前交回证据判断或缺口。构建后核对指定版本，交回修订、收尾记录或审核建议 |
+| 人物事件 · 交互图 | [person-epg-visualization](../../../skills/person-epg-visualization/SKILL.md) | 从事件图或布局草图出发，沿用对象编号，检查关系、证据导航和独立网页导出 |
+
+### 技能与工程代码怎样衔接
+
+```mermaid
+flowchart LR
+    A["普通事件检索技能"] --> B["运行脚本"]
+    B --> C["检索控制器 · 简单模式"]
+    C --> D["核验交接包"]
+    E["人物事件主管命令"] --> F["版本信息与审核入口"]
+    F --> G["独立审核会话"]
+    G --> H["报告与版本校验"]
+    classDef ink fill:#203B89,stroke:#13285D,color:#FFFFFF
+    classDef sun fill:#FFDA65,stroke:#B37A13,color:#17254B
+    classDef sky fill:#E8EFFF,stroke:#5574B4,color:#152D64
+    class A,G ink
+    class D,H sun
+    class B,C,E,F sky
+```
+
+上行由技能脚本调用程序。[普通事件检索脚本](../../../skills/build-event-epg/scripts/search_runtime.py)通过 `SearchController` 的 `simple` 模式运行，检索阶段不调用决策模型。下行由程序交出技能入口。[主管命令](../../../finmy/person_epg/supervisor.py)返回审核所需的版本信息、命令和模板路径，主管据此分配审核窗口。[审核脚本](../../../skills/review-person-epg/scripts/review_event.py)再调用图检查与报告校验代码。
+
+查技能和程序的衔接点时，先看谁发起调用。脚本运行失败，查它传给控制器的任务和配置。审核会话拿不到材料，先核对[交接命令与版本绑定](4-review-and-collection.md#从主管交接到版本核验)。
+
 ## Builder 和审核 Skill 的分工
 
 | 工作内容 | Builder | 审核 Skill |

@@ -16,8 +16,9 @@ from .control import task_lock
 from .eval_judge import JUDGE_VERSION, KIMI_MODEL, JudgeSession
 from .eval_metrics import evaluate_metrics, merge_ranges, material_metrics
 from .pipeline import _run_search
+from .raw_log import load_blob
 from .sources import SourceStore, canonical_url
-from .state import DEFAULT_CONFIG_PATH, SearchConfig, SearchState, digest, now, write_json
+from .state import DEFAULT_CONFIG_PATH, SearchConfig, SearchState, digest, now, search_fingerprint, write_json
 from .tools import ENDPOINTS, normalize
 
 
@@ -44,12 +45,6 @@ def read_jsonl(path):
 
 def default_config():
     return SearchConfig.from_profile(DEFAULT_CONFIG_PATH, allow_network=True)
-
-
-def search_fingerprint():
-    directory = Path(__file__).resolve().parent
-    return digest({p.relative_to(directory).as_posix():digest(p.read_bytes())
-                   for p in directory.rglob('*.py') if not p.name.startswith('eval')})
 
 
 def _selected_ranges(state, selection, payload):
@@ -147,8 +142,9 @@ def provider_rankings(state):
     directory = state.run_dir/'responses'
     paths = sorted(directory.glob('*.json'), key=lambda p:int(p.stem))
     for path in paths:
-        record = read_json(path)
-        provider, request = record['provider'], record['request']
+        receipt = read_json(path)
+        record = load_blob(state.run_dir, receipt['blob'])
+        provider, request = receipt['provider'], record['request']
         items = normalize(provider, record['response'])[:state.config.results_for(provider)]
         ids = [digest(canonical_url(item['url']))[:24] for item in items]
         query = request['messages'][0]['content'] if provider == 'baidu' else request['query']
@@ -190,6 +186,8 @@ def search_usage(state):
                (row['action'] == 'action_error' and row.get('usage')
                 and not row.get('usage_recorded_in_response'))))]
     usage = usage_totals(calls)
+    from .token_ledger import summarize
+    usage.update(summarize(attempts, state.data['usage']['model']))
     # Historical traces still count toward costs; new runs have no such stages.
     reranks = [r for r in trace if r['action'] == 'rerank_response']
     if reranks: usage['reranking'] = usage_totals(reranks)

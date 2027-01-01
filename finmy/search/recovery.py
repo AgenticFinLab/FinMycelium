@@ -7,7 +7,7 @@ import tempfile
 import uuid
 
 from .control import task_lock, task_path
-from .handoff import assemble_sources
+from .handoff import assemble_sources, matches_handoff
 from .receipt import cumulative_usage, make_receipt, parent_chain
 from .review import record_checks
 from .sources import SourceStore
@@ -41,7 +41,7 @@ def verify_parent(root, tid, data, expected):
         for key in ('builder_input', 'selection', 'complete_material'):
             file = frozen/(key+'.json')
             if file.is_file() or data[key] is not None:
-                if not file.is_file() or json.loads(file.read_bytes()) != data[key]:
+                if not matches_handoff(frozen, data, key):
                     raise ValueError('原交接版本与当前材料不一致')
     elif data['selection'] is not None or data['builder_input'] is not None:
         raise ValueError('交接版本缺失')

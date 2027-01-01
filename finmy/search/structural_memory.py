@@ -1,4 +1,6 @@
 """Explicit links and lexical retrieval over existing memory, not new facts."""
+from hashlib import sha256
+
 from .retrievers.base import RetrievalRecord, RetrievalQuery
 from .retrievers.grep import GrepRetriever
 from .retrievers.bm25 import BM25Retriever
@@ -46,6 +48,8 @@ def rank(state, kind, records, query, *, linked=True):
         rows.append(RetrievalRecord(mid,text,metadata))
     direct = links(state.data,state.data.get('active_research_direction')).get(kind,[]) if linked else []
     components = [DirectLinkRetriever(rows),GrepRetriever(rows),BM25Retriever(rows)]
+    trace = getattr(state, '_rank_trace', None)
+    channels = dict(direct=[], grep=[], bm25=[], dense=None) if trace is not None else None
     from . import semantic_memory
     if semantic_memory.enabled(state,'memory') and query.strip() and rows:
         from .retrievers.dense import DenseRetriever
@@ -58,7 +62,15 @@ def rank(state, kind, records, query, *, linked=True):
             class RankedDense:
                 def retrieve(self, query): return dense
             components.append(RankedDense())
+            if channels is not None:
+                channels['dense'] = []
     retriever = HybridRetriever(components)
     # Recall pagination must not silently truncate matched records. Auto recall
     # later applies its own small detail and context budgets.
-    return [h.record.id for h in retriever.retrieve(RetrievalQuery(query, max(1,len(rows)),linked_ids=direct))]
+    hits = retriever.retrieve(RetrievalQuery(query, max(1,len(rows)),linked_ids=direct), channels=channels)
+    if trace is not None:
+        trace.append(dict(kind=kind, mode='auto' if linked else 'explicit',
+                          query_sha256=sha256(query.encode('utf-8')).hexdigest(), channels=channels,
+                          fused=[dict(id=h.record.id, rank=i, rrf=h.score, methods=list(h.methods))
+                                 for i, h in enumerate(hits[:10], 1)]))
+    return [h.record.id for h in hits]

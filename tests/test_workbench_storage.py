@@ -1,6 +1,5 @@
 """Dataset-owned storage and portable exports, with no real service calls."""
 import csv
-import fcntl
 import json
 from pathlib import Path
 import socket
@@ -11,7 +10,7 @@ import pytest
 from dataset_fixture import fixture_dataset
 from search_review_fixture import APPOINTMENT, review_appointment
 from finmy.dataset import DatasetCatalog
-from finmy.search.control import SearchController
+from finmy.search.control import SearchController, task_lock
 from finmy.search.state import SearchState
 from finmy.workbench import records
 from finmy.workbench.build_tasks import BuildController
@@ -261,7 +260,29 @@ def test_missing_model_usage_stays_unknown_and_traces_are_not_copied(workspace):
     summary = read(search_record(root, tid) / 'summary.json')
     assert summary['token_usage']['total_tokens'] is None
     assert summary['token_usage']['reported_total_tokens'] == 12
+    assert 'token_ledger' not in summary
     assert 'PRIVATE_MODEL_RESPONSE' not in json.dumps(summary)
+
+
+def test_search_ledger_exports_reported_attempts_once(workspace):
+    _, root, store = workspace
+    c, tid, _ = search(store, root, mode='agent')
+    state = SearchState(c.root, tid)
+    state.data['usage']['model'] = 3  # Last attempt charged before its trace was written.
+    sections = {'system': 4, 'task': 6}
+    usage = {'prompt_tokens': 10, 'completion_tokens': 2, 'total_tokens': 12}
+    state.trace(dict(action='model_attempt', decision_call=1, model_call=1, status='idle_timeout',
+                     attempt_usage=None, token_ledger=dict(method='utf8_bytes', input_tokens=None,
+                                                           estimated_by_section=None)))
+    state.trace(dict(action='model_attempt', decision_call=1, model_call=2, status='success',
+                     attempt_usage=usage, token_ledger=dict(method='utf8_bytes', input_tokens=10,
+                                                            estimated_by_section=sections)))
+    state.trace(dict(action='model_response', decision_call=1, model_call=2, usage=usage))
+    state.save()
+    records.sync_search(c.root, tid)
+    ledger = read(search_record(root, tid) / 'summary.json')['token_ledger']
+    assert (ledger['attempted_calls'], ledger['reported_calls'], ledger['reported_input_tokens']) == (3, 1, 10)
+    assert ledger['estimated_by_section'] == sections
 
 
 def test_committed_edits_and_reviews_export_without_bodies(workspace, monkeypatch):
@@ -392,8 +413,7 @@ def test_person_build_record_links_exact_search_input_and_scope(workspace):
 def test_active_file_lock_blocks_switch_before_status_is_updated(workspace):
     _, root, store = workspace
     c, tid, _ = search(store, root)
-    with (c.root / tid / '.writer.lock').open('r') as stream:
-        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with task_lock(c.root, tid):
         with pytest.raises(ValueError, match='执行'):
             assert_idle(store.root)
     assert_idle(store.root)

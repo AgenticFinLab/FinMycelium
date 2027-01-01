@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="514" viewBox="0 0 1000 514" role="img" aria-labelledby="title desc">
+<title id="title">问题保留，取证路径随研究推进而改变</title>
+<desc id="desc">同一个问题在连续三个阶段的研究状态。路径受限后可以暂缓问题，实际执行相关搜索或阅读后重新打开。问题与路径是逻辑关系，非持久化树。</desc>
+<defs><marker id="arr39538E" markerWidth="8" markerHeight="8" refX="7.3" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#39538E"/></marker></defs>
+<g font-family="Segoe UI, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<rect x="0" y="0" width="1000" height="514" rx="10" fill="#F6F7FA" stroke="none" stroke-width="1"/>
+<rect x="32" y="27" width="6" height="29" rx="0" fill="#39538E" stroke="none" stroke-width="1"/>
+<text x="51" y="51" text-anchor="start" font-size="26" fill="#202E36" font-weight="700">问题保留，取证路径随研究推进而改变</text>
+<text x="967" y="49" text-anchor="end" font-size="16" fill="#39538E" font-weight="700">SEARCH    /    03</text>
+<rect x="32" y="86" width="298" height="342" rx="10" fill="#FFFFFF" stroke="#D6DCE6" stroke-width="1"/>
+<text x="48" y="119" text-anchor="start" font-size="20" fill="#39538E" font-weight="700">01   追查</text>
+<path d="M330 256h19" stroke="#39538E" stroke-width="2" stroke-linejoin="round" fill="none" marker-end="url(#arr39538E)"/>
+<text x="181" y="159" text-anchor="middle" font-size="17" fill="#475965" font-weight="500">已确认范围</text>
+<path d="M181 171v17M181 188H127v16M181 188H268v16" stroke="#475965" stroke-width="1.7" stroke-linejoin="round" fill="none"/>
+<rect x="51" y="204" width="152" height="45" rx="22" fill="#DFE7F9" stroke="none" stroke-width="1"/>
+<text x="127" y="234" text-anchor="middle" font-size="18" fill="#39538E" font-weight="700">待核问题</text>
+<rect x="219" y="204" width="98" height="45" rx="22" fill="#E2EEE9" stroke="none" stroke-width="1"/>
+<text x="268" y="234" text-anchor="middle" font-size="17" fill="#176458" font-weight="600">已支持</text>
+<path d="M127 249V273H78V306" stroke="#475965" stroke-width="1.8" stroke-linejoin="round" fill="none"/>
+<circle cx="78" cy="307" r="7" fill="#39538E" stroke="#39538E" stroke-width="2.5"/>
+<text x="92" y="313" text-anchor="start" font-size="17" fill="#39538E" font-weight="600">路径在查</text>
+<path d="M47 349h268" stroke="#C8D0D1" stroke-width="1" stroke-linejoin="round" fill="none"/>
+<text x="181" y="383" text-anchor="middle" font-size="18" fill="#202E36" font-weight="650">记录本次尝试</text>
+<text x="181" y="409" text-anchor="middle" font-size="16" fill="#475965" font-weight="500">待复核后再归因</text>
+<rect x="351" y="86" width="298" height="342" rx="10" fill="#FFFFFF" stroke="#D6DCE6" stroke-width="1"/>
+<text x="367" y="119" text-anchor="start" font-size="20" fill="#39538E" font-weight="700">02   暂缓</text>
+<path d="M649 256h19" stroke="#39538E" stroke-width="2" stroke-linejoin="round" fill="none" marker-end="url(#arr39538E)"/>
+<text x="500" y="159" text-anchor="middle" font-size="17" fill="#475965" font-weight="500">已确认范围</text>
+<path d="M500 171v17M500 188H446v16M500 188H587v16" stroke="#475965" stroke-width="1.7" stroke-linejoin="round" fill="none"/>
+<rect x="370" y="204" width="152" height="45" rx="22" fill="#FBE8D9" stroke="none" stroke-width="1"/>
+<text x="446" y="234" text-anchor="middle" font-size="18" fill="#AA4825" font-weight="700">问题暂缓</text>
+<rect x="538" y="204" width="98" height="45" rx="22" fill="#E2EEE9" stroke="none" stroke-width="1"/>
+<text x="587" y="234" text-anchor="middle" font-size="17" fill="#176458" font-weight="600">已支持</text>
+<path d="M446 249V273H397V306" stroke="#475965" stroke-width="1.8" stroke-linejoin="round" fill="none"/>
+<circle cx="397" cy="307" r="7" fill="#FFFFFF" stroke="#AA4825" stroke-width="2.5"/>
+<text x="411" y="313" text-anchor="start" font-size="17" fill="#AA4825" font-weight="600">旧路受限</text>
+<path d="M366 349h268" stroke="#C8D0D1" stroke-width="1" stroke-linejoin="round" fill="none"/>
+<text x="500" y="383" text-anchor="middle" font-size="18" fill="#202E36" font-weight="650">写明暂缓理由</text>
+<text x="500" y="409" text-anchor="middle" font-size="16" fill="#475965" font-weight="500">保留原有事实状态</text>
+<rect x="670" y="86" width="298" height="342" rx="10" fill="#FFFFFF" stroke="#D6DCE6" stroke-width="1"/>
+<text x="686" y="119" text-anchor="start" font-size="20" fill="#39538E" font-weight="700">03   重新打开</text>
+<text x="819" y="159" text-anchor="middle" font-size="17" fill="#475965" font-weight="500">已确认范围</text>
+<path d="M819 171v17M819 188H765v16M819 188H906v16" stroke="#475965" stroke-width="1.7" stroke-linejoin="round" fill="none"/>
+<rect x="689" y="204" width="152" height="45" rx="22" fill="#DFE7F9" stroke="none" stroke-width="1"/>
+<text x="765" y="234" text-anchor="middle" font-size="18" fill="#39538E" font-weight="700">恢复追查</text>
+<rect x="857" y="204" width="98" height="45" rx="22" fill="#E2EEE9" stroke="none" stroke-width="1"/>
+<text x="906" y="234" text-anchor="middle" font-size="17" fill="#176458" font-weight="600">已支持</text>
+<path d="M765 249V273H716V306" stroke="#475965" stroke-width="1.8" stroke-linejoin="round" fill="none"/>
+<path d="M765 273H875V306" stroke="#176458" stroke-width="2.4" stroke-linejoin="round" fill="none"/>
+<circle cx="716" cy="307" r="7" fill="#FFFFFF" stroke="#AA4825" stroke-width="2.5"/>
+<text x="730" y="313" text-anchor="start" font-size="17" fill="#AA4825" font-weight="600">旧路受限</text>
+<circle cx="875" cy="307" r="7" fill="#176458" stroke="none" stroke-width="2"/>
+<text x="888" y="313" text-anchor="start" font-size="17" fill="#176458" font-weight="700">新路</text>
+<path d="M685 349h268" stroke="#C8D0D1" stroke-width="1" stroke-linejoin="round" fill="none"/>
+<text x="819" y="383" text-anchor="middle" font-size="18" fill="#202E36" font-weight="650">实际执行关联动作</text>
+<text x="819" y="409" text-anchor="middle" font-size="16" fill="#475965" font-weight="500">重新核对事实依据</text>
+<path d="M32 460H968" stroke="#C8D0D1" stroke-width="1" stroke-linejoin="round" fill="none"/>
+<text x="34" y="493" text-anchor="start" font-size="17" fill="#475965" font-weight="500">树形展示问题与尝试的关系。受限不必然触发暂缓，重新打开也不代表问题已经解决。</text>
+</g>
+</svg>

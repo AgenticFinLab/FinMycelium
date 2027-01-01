@@ -30,11 +30,38 @@ python -m finmy.search.embedding_probe --run-json /path/to/runs/initial/run.json
 
 The second command compares claims at the requested call to *earlier* accepted gains only; omit `--call` for all historical calls. It reports ranked candidates and scores, not semantic equivalence labels. Use it to calibrate the comparison threshold before production evaluation. Model dependencies and actual GPU capacity must be verified on the target machine.
 
-## Retrieval and storage
+<a id="retrieval-and-storage"></a>
 
-A single lazily initialized session per SearchState reuses one provider. Vectors are normalized float32 in the store, exact cosine retrieval over current records. Cached vectors are keyed by model/preprocessing identity, encoding role/instruction and content. The local Qwen3 namespace includes config/tokenizer hashes and shard size/modification times. The Ark namespace records the service, region, pinned model version, text instruction version and dimension. Cache is saved atomically under the run directory, uses no pickle and is rebuildable. Stale record vectors cannot enter a current index. Query and document embeddings use different instructions/cache keys. Disable any feature independently via the nested `research_direction.embedding` options `memory`, `novelty`, `directions`; disable all with `enabled: false`. `on_error: lexical` traces degradation and disables embedding for this invocation; `raise` propagates an error (use preflight for strict evaluation). Do not mix fallback results into a dense experiment without recording the failure.
+## 检索与存储
 
-The existing lexical/direct memory retriever gets a dense candidate list, fused by its existing rank fusion. Gain recall accepts `G-000011-002` (individual proposition) or the existing `G-000011` (entire call ledger). Normal hot-memory projection remains bounded; semantic comparisons are added after evidence presentation selection using the same global context ceiling. Direction association requires high similarity plus lexical anchors and no disjoint explicit years, only when no existing explicit/lexical direction was selected. It does not merge facts, questions, sources, or path identity.
+### 为什么用 NumPy 做精确检索
+
+豆包负责把文本编码成向量，检索在本地完成。每次运行将向量缓存在 `semantic_memory/*.npz`。查询时，系统只用当前符合条件的记录构建矩阵，再用归一化向量的点积计算余弦相似度。即使缓存中还留着已删除记录的向量，它也不会进入候选集。
+
+这种做法适合按任务隔离的小规模检索。设候选数为 N、向量维度为 d，一次查询计算相似度的时间复杂度为 O(Nd)。按默认的 2,048 维单精度浮点数计算，矩阵每行占 8 KiB，另需计入临时副本和元数据。精确检索覆盖当前候选集，但向量这一路最多提交前 12 条参与融合，最终进入上下文的数量还受预算限制。
+
+如果候选规模或并发量增长，先分开测量豆包接口耗时和本地检索耗时，再看候选数、峰值内存和本地检索的第 95 百分位延迟。若本地检索成为瓶颈，再用同一批记录的精确检索前 K 名作为基准，比较近似索引能节省多少时间、损失多少召回率。
+
+### 缓存如何复用
+
+每个检索状态按需初始化一个 [语义会话](../../finmy/search/semantic_memory.py)，复用同一个编码器。缓存键包含模型与预处理标识、编码指令和文本内容。查询与文档使用不同的指令，即使文本相同，也分别缓存。
+
+- 火山方舟的缓存标识包含服务、区域、模型版本、文本指令版本和维度。
+- 本地 Qwen3 的缓存标识包含配置与分词器的哈希、权重分片大小和修改时间。
+- [向量存储](../../finmy/search/vector_store/numpy_store.py)以原子方式保存缓存，不使用 `pickle`。缓存可以重建，原始证据仍需单独保存。
+
+### 排名与复核
+
+自动召回可用当前研究方向的显式关联。按查询主动召回时不使用这一路。[排名融合](../../finmy/search/retrievers/hybrid.py)先将显式关联或字面命中的记录排在前面，再按各路倒数排名之和排列组内记录。每一路从第 1 名开始计数，贡献 `1 / (60 + 名次)` 分。同分时按记录编号排序。参见[四路召回图](../person-epg/search/2-research-and-reading.md#研究记忆如何召回)。
+
+增益召回支持按单条命题编号（`G-000011-002`）或整轮账本编号（`G-000011`）读取。系统先选出要展示的证据，再在同一上下文预算内加入语义比较候选。只有显式关联和词法匹配都未选中研究方向时，才尝试语义关联。候选还须满足相似度和词法锚点要求，双方明确给出的年份不能互不相交。关联不会合并事实、问题、来源或路径。
+
+### 关闭向量与故障回退
+
+在 `research_direction.embedding` 下分别设置 `memory`、`novelty` 和 `directions`，或用 `enabled: false` 关闭全部向量功能。关闭后仍可使用词法检索和显式关联。
+
+- `on_error: lexical` 会记录降级，并在本次执行的剩余阶段停用向量。评测时应单独标记降级结果。
+- `on_error: raise` 会向上抛出错误。严格评测前应先检查模型和运行环境。
 
 ## Substantive gain
 

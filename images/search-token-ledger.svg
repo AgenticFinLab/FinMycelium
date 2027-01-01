@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="558" viewBox="0 0 1000 558" role="img" aria-labelledby="title desc">
+<title id="title">输入 token 的去向</title>
+<desc id="desc">按任务标识摘要排序的四次历史运行。每条长度表示该次运行累计输入，工具说明占四次输入的 5.37%。02237b / 25 次 / 106590, 91839, 84021, 58877, 32869, 26115, 23583, 8115。0646cd / 31 次 / 134673, 114883, 104127, 80447, 44486, 32504, 29674, 10509。4e4b51 / 35 次 / 156072, 130738, 105534, 89640, 77877, 51174, 33872, 12338。8f3466 / 25 次 / 107183, 91925, 76320, 63025, 29445, 43422, 24887, 9298</desc>
+<defs></defs>
+<g font-family="Segoe UI, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<rect x="0" y="0" width="1000" height="558" rx="10" fill="#F5F8F7" stroke="none" stroke-width="1"/>
+<rect x="32" y="27" width="6" height="29" rx="0" fill="#135B56" stroke="none" stroke-width="1"/>
+<text x="51" y="51" text-anchor="start" font-size="26" fill="#202E36" font-weight="700">输入 token 的去向</text>
+<text x="967" y="49" text-anchor="end" font-size="16" fill="#135B56" font-weight="700">SEARCH    /    06</text>
+<rect x="34" y="87" width="17" height="17" rx="3" fill="#174D50" stroke="none" stroke-width="1"/>
+<text x="59" y="102" text-anchor="start" font-size="18" fill="#202E36" font-weight="650">任务</text>
+<text x="34" y="131" text-anchor="start" font-size="17" fill="#475965" font-weight="600">24.19%</text>
+<rect x="152" y="87" width="17" height="17" rx="3" fill="#428586" stroke="none" stroke-width="1"/>
+<text x="177" y="102" text-anchor="start" font-size="18" fill="#202E36" font-weight="650">系统</text>
+<text x="152" y="131" text-anchor="start" font-size="17" fill="#475965" font-weight="600">20.58%</text>
+<rect x="270" y="87" width="17" height="17" rx="3" fill="#8BC6B9" stroke="none" stroke-width="1"/>
+<text x="295" y="102" text-anchor="start" font-size="18" fill="#202E36" font-weight="650">来源</text>
+<text x="270" y="131" text-anchor="start" font-size="17" fill="#475965" font-weight="600">17.74%</text>
+<rect x="388" y="87" width="17" height="17" rx="3" fill="#334D83" stroke="none" stroke-width="1"/>
+<text x="413" y="102" text-anchor="start" font-size="18" fill="#202E36" font-weight="650">进度</text>
+<text x="388" y="131" text-anchor="start" font-size="17" fill="#475965" font-weight="600">14.00%</text>
+<rect x="506" y="87" width="17" height="17" rx="3" fill="#758CC0" stroke="none" stroke-width="1"/>
+<text x="531" y="102" text-anchor="start" font-size="18" fill="#202E36" font-weight="650">证据</text>
+<text x="506" y="131" text-anchor="start" font-size="17" fill="#475965" font-weight="600">8.85%</text>
+<rect x="624" y="87" width="17" height="17" rx="3" fill="#B6C6E4" stroke="none" stroke-width="1"/>
+<text x="649" y="102" text-anchor="start" font-size="18" fill="#202E36" font-weight="650">记忆</text>
+<text x="624" y="131" text-anchor="start" font-size="17" fill="#475965" font-weight="600">7.34%</text>
+<rect x="742" y="87" width="17" height="17" rx="3" fill="#C6572C" stroke="none" stroke-width="1"/>
+<text x="767" y="102" text-anchor="start" font-size="18" fill="#202E36" font-weight="650">工具</text>
+<text x="742" y="131" text-anchor="start" font-size="17" fill="#AD411C" font-weight="600">5.37%</text>
+<rect x="860" y="87" width="17" height="17" rx="3" fill="#D1C5AD" stroke="none" stroke-width="1"/>
+<text x="885" y="102" text-anchor="start" font-size="18" fill="#202E36" font-weight="650">其余</text>
+<text x="860" y="131" text-anchor="start" font-size="17" fill="#475965" font-weight="600">1.93%</text>
+<path d="M189 186V445" stroke="#C8D0D1" stroke-width="1" stroke-linejoin="round" fill="none"/>
+<text x="189" y="176" text-anchor="middle" font-size="16" fill="#475965" font-weight="500">0</text>
+<path d="M283.57142857142856 186V445" stroke="#C8D0D1" stroke-width="1" stroke-linejoin="round" fill="none"/>
+<text x="283.57" y="176" text-anchor="middle" font-size="16" fill="#475965" font-weight="500">100k</text>
+<path d="M378.1428571428571 186V445" stroke="#C8D0D1" stroke-width="1" stroke-linejoin="round" fill="none"/>
+<text x="378.14" y="176" text-anchor="middle" font-size="16" fill="#475965" font-weight="500">200k</text>
+<path d="M472.7142857142857 186V445" stroke="#C8D0D1" stroke-width="1" stroke-linejoin="round" fill="none"/>
+<text x="472.71" y="176" text-anchor="middle" font-size="16" fill="#475965" font-weight="500">300k</text>
+<path d="M567.2857142857142 186V445" stroke="#C8D0D1" stroke-width="1" stroke-linejoin="round" fill="none"/>
+<text x="567.29" y="176" text-anchor="middle" font-size="16" fill="#475965" font-weight="500">400k</text>
+<path d="M661.8571428571429 186V445" stroke="#C8D0D1" stroke-width="1" stroke-linejoin="round" fill="none"/>
+<text x="661.86" y="176" text-anchor="middle" font-size="16" fill="#475965" font-weight="500">500k</text>
+<path d="M756.4285714285714 186V445" stroke="#C8D0D1" stroke-width="1" stroke-linejoin="round" fill="none"/>
+<text x="756.43" y="176" text-anchor="middle" font-size="16" fill="#475965" font-weight="500">600k</text>
+<path d="M851 186V445" stroke="#C8D0D1" stroke-width="1" stroke-linejoin="round" fill="none"/>
+<text x="851" y="176" text-anchor="middle" font-size="16" fill="#475965" font-weight="500">700k</text>
+<text x="34" y="176" text-anchor="start" font-size="16" fill="#475965" font-weight="500">运行  /  请求数</text>
+<text x="968" y="176" text-anchor="end" font-size="16" fill="#475965" font-weight="500">合计</text>
+<text x="34" y="226" text-anchor="start" font-size="17" fill="#202E36" font-weight="700">02237b</text>
+<text x="162" y="226" text-anchor="end" font-size="16" fill="#475965" font-weight="500">25 次</text>
+<rect x="189" y="201" width="100.8" height="35" rx="0" fill="#174D50" stroke="none" stroke-width="1"/>
+<rect x="289.8" y="201" width="86.85" height="35" rx="0" fill="#428586" stroke="none" stroke-width="1"/>
+<rect x="376.66" y="201" width="79.46" height="35" rx="0" fill="#8BC6B9" stroke="none" stroke-width="1"/>
+<rect x="456.12" y="201" width="55.68" height="35" rx="0" fill="#334D83" stroke="none" stroke-width="1"/>
+<rect x="511.8" y="201" width="31.08" height="35" rx="0" fill="#758CC0" stroke="none" stroke-width="1"/>
+<rect x="542.88" y="201" width="24.7" height="35" rx="0" fill="#B6C6E4" stroke="none" stroke-width="1"/>
+<rect x="567.58" y="201" width="22.3" height="35" rx="0" fill="#C6572C" stroke="none" stroke-width="1"/>
+<rect x="589.88" y="201" width="7.67" height="35" rx="0" fill="#D1C5AD" stroke="none" stroke-width="1"/>
+<text x="966" y="226" text-anchor="end" font-size="18" fill="#202E36" font-weight="700">432,009</text>
+<text x="34" y="289" text-anchor="start" font-size="17" fill="#202E36" font-weight="700">0646cd</text>
+<text x="162" y="289" text-anchor="end" font-size="16" fill="#475965" font-weight="500">31 次</text>
+<rect x="189" y="264" width="127.36" height="35" rx="0" fill="#174D50" stroke="none" stroke-width="1"/>
+<rect x="316.36" y="264" width="108.65" height="35" rx="0" fill="#428586" stroke="none" stroke-width="1"/>
+<rect x="425.01" y="264" width="98.47" height="35" rx="0" fill="#8BC6B9" stroke="none" stroke-width="1"/>
+<rect x="523.48" y="264" width="76.08" height="35" rx="0" fill="#334D83" stroke="none" stroke-width="1"/>
+<rect x="599.56" y="264" width="42.07" height="35" rx="0" fill="#758CC0" stroke="none" stroke-width="1"/>
+<rect x="641.63" y="264" width="30.74" height="35" rx="0" fill="#B6C6E4" stroke="none" stroke-width="1"/>
+<rect x="672.37" y="264" width="28.06" height="35" rx="0" fill="#C6572C" stroke="none" stroke-width="1"/>
+<rect x="700.44" y="264" width="9.94" height="35" rx="0" fill="#D1C5AD" stroke="none" stroke-width="1"/>
+<text x="966" y="289" text-anchor="end" font-size="18" fill="#202E36" font-weight="700">551,303</text>
+<text x="34" y="352" text-anchor="start" font-size="17" fill="#202E36" font-weight="700">4e4b51</text>
+<text x="162" y="352" text-anchor="end" font-size="16" fill="#475965" font-weight="500">35 次</text>
+<rect x="189" y="327" width="147.6" height="35" rx="0" fill="#174D50" stroke="none" stroke-width="1"/>
+<rect x="336.6" y="327" width="123.64" height="35" rx="0" fill="#428586" stroke="none" stroke-width="1"/>
+<rect x="460.24" y="327" width="99.81" height="35" rx="0" fill="#8BC6B9" stroke="none" stroke-width="1"/>
+<rect x="560.05" y="327" width="84.77" height="35" rx="0" fill="#334D83" stroke="none" stroke-width="1"/>
+<rect x="644.82" y="327" width="73.65" height="35" rx="0" fill="#758CC0" stroke="none" stroke-width="1"/>
+<rect x="718.47" y="327" width="48.4" height="35" rx="0" fill="#B6C6E4" stroke="none" stroke-width="1"/>
+<rect x="766.86" y="327" width="32.03" height="35" rx="0" fill="#C6572C" stroke="none" stroke-width="1"/>
+<rect x="798.9" y="327" width="11.67" height="35" rx="0" fill="#D1C5AD" stroke="none" stroke-width="1"/>
+<text x="966" y="352" text-anchor="end" font-size="18" fill="#202E36" font-weight="700">657,245</text>
+<text x="34" y="415" text-anchor="start" font-size="17" fill="#202E36" font-weight="700">8f3466</text>
+<text x="162" y="415" text-anchor="end" font-size="16" fill="#475965" font-weight="500">25 次</text>
+<rect x="189" y="390" width="101.36" height="35" rx="0" fill="#174D50" stroke="none" stroke-width="1"/>
+<rect x="290.36" y="390" width="86.93" height="35" rx="0" fill="#428586" stroke="none" stroke-width="1"/>
+<rect x="377.3" y="390" width="72.18" height="35" rx="0" fill="#8BC6B9" stroke="none" stroke-width="1"/>
+<rect x="449.48" y="390" width="59.6" height="35" rx="0" fill="#334D83" stroke="none" stroke-width="1"/>
+<rect x="509.08" y="390" width="27.85" height="35" rx="0" fill="#758CC0" stroke="none" stroke-width="1"/>
+<rect x="536.93" y="390" width="41.06" height="35" rx="0" fill="#B6C6E4" stroke="none" stroke-width="1"/>
+<rect x="577.99" y="390" width="23.54" height="35" rx="0" fill="#C6572C" stroke="none" stroke-width="1"/>
+<rect x="601.53" y="390" width="8.79" height="35" rx="0" fill="#D1C5AD" stroke="none" stroke-width="1"/>
+<text x="966" y="415" text-anchor="end" font-size="18" fill="#202E36" font-weight="700">445,505</text>
+<text x="35" y="477" text-anchor="start" font-size="20" fill="#202E36" font-weight="700">116 次请求合计  2,086,062</text>
+<text x="964" y="477" text-anchor="end" font-size="20" fill="#AD411C" font-weight="700">其中工具说明  112,016</text>
+<path d="M32 504H968" stroke="#C8D0D1" stroke-width="1" stroke-linejoin="round" fill="none"/>
+<text x="34" y="537" text-anchor="start" font-size="17" fill="#475965" font-weight="500">条长为服务商上报的输入总量，含缓存命中。颜色按 UTF-8 字节估算分摊。其余包括操作历史、反馈和其他字段。</text>
+</g>
+</svg>

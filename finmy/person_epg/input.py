@@ -1,8 +1,8 @@
 """Freeze one reviewed search handoff for native person-event reconstruction."""
 from copy import deepcopy
-import json
 
 from finmy.search.control import task_lock
+from finmy.search.handoff import matches_handoff
 from finmy.search.sources import SourceStore
 from finmy.search.metadata import publication_metadata
 from finmy.search.state import SearchState, digest
@@ -73,7 +73,7 @@ def freeze_search_input(controller, task_id, *, confirmed=False):
         state = SearchState(controller.root, task_id)
         folder = state.run_dir / 'handoffs' / revision
         for name in ('builder_input', 'selection'):
-            if json.loads((folder / (name + '.json')).read_text()) != data[name]:
+            if not matches_handoff(folder, data, name):
                 raise ValueError('交接记录与保存版本不一致，请重新检查')
         from finmy.search.scope import require_ready
         scope_coverage = require_ready(state, data['selection'], original)

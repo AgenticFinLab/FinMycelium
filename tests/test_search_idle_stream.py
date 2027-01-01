@@ -75,6 +75,11 @@ def test_timeout_retries_same_context_and_commits_only_completed_response(tmp_pa
         usage = search_usage(state)
         assert usage['calls'] == 2 and usage['reported_usage_calls'] == 1
         assert usage['input_tokens'] == 100 and usage['total_tokens'] == 120
+        ledger = usage['token_ledger']
+        assert ledger['attempted_calls'] == 2 and ledger['reported_calls'] == 1
+        assert attempts[0]['token_ledger']['estimated_by_section'] is None
+        assert attempts[1]['token_ledger']['estimated_by_section'] == ledger['estimated_by_section']
+        assert sum(ledger['estimated_by_section'].values()) == ledger['reported_input_tokens'] == 100
         assert usage['transport_retries'] == 1 and usage['idle_timeout_attempts'] == 1
     finally:
         client.close()
@@ -131,5 +136,6 @@ def test_truncated_completion_is_not_a_silence_retry(tmp_path):
         run_agent(state, tools, model, max_steps=1)
         assert len(requests) == 1 and not state.data.get('passage_reviews')
         assert search_usage(state)['total_tokens'] == 120
+        assert search_usage(state)['token_ledger']['reported_input_tokens'] == 100
     finally:
         client.close()

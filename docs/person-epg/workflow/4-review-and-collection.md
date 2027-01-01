@@ -26,6 +26,14 @@
 
 交回前，从实际送审目录打开报告。对关键事实写明对象、证据 ID、来源或样本 ID 和原文区间。报告随版本归档时目录会变化，避免依赖个人绝对路径或临时工作目录。主管复核文件指纹，保留退修与待续建回执，按[主管手册](supervisor-collection.md#回读版本与登记用量)登记本批消耗。
 
+### 从主管交接到版本核验
+
+`handoff` 返回的 `inspect` 是供审核会话执行的命令，`template` 指向启动说明。收到这两个字段只表示交接入口已准备好。主管还须将 `binding`、`input_directory` 和任务范围一并交给对应事件的审核会话。
+
+审核会话按材料状态选择下一份说明。构建前只核对[检索证据](../../../skills/review-person-epg/references/search-evidence.md)，交回判断后即停。部分图先查[收尾条件](../../../skills/review-person-epg/references/partial-closeout.md)，确认能否离线处理。完整草稿再进入[内容审核](../../../skills/review-person-epg/references/content-review.md)。
+
+**程序能发现版本错配，原文是否支持判断仍由审核人复核。** [报告校验程序](../../../finmy/workbench/review_record.py)逐项比对事件编号、构建任务编号和三份文件摘要，并检查必填章节和决定状态。若工作台和审核脚本对同一报告给出不同结果，先比对两端使用的模板。源码检出可直接读技能目录的[审核模板](../../../skills/review-person-epg/assets/review-template.md)，安装包由[打包配置](../../../setup.py)分发该文件。模板版本一致后，再查报告实际绑定的图、输入和甘特图。
+
 ## 负责人如何决定
 
 负责人看原 PR 的逐事件清单，明确各事件的版本和决定并亲自合并。主管同步 main，逐项办理获准的收录或退修，核对回执并提交正式变更。待续建事件保留其收尾记录。下一任主管可用相同入口查询或重试。初次登记独立归档时，同时保留原始包和数据集包之间的映射。[主管操作手册与命令](supervisor-collection.md)

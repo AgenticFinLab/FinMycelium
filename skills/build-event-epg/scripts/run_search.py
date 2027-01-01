@@ -2,7 +2,6 @@
 
 import argparse
 from collections import Counter
-from contextlib import contextmanager
 from dataclasses import asdict
 from importlib.metadata import PackageNotFoundError, version
 import json
@@ -14,6 +13,7 @@ import sys
 from uuid import uuid4
 
 from date_search import HERE, base, date_window, merge_saved_supplements, read, search_config, suitable_providers
+from finmy.file_lock import file_lock
 from finmy.search.sources import canonical_url
 from finmy.search.state import SearchState, digest, write_json
 from located_seed import archive_entries
@@ -78,15 +78,6 @@ def run(event_id, event, task, config):
     if recovered_delivered:
         return 'seed-recovery', recovered, supplement_issues
     return 'baseline', baseline / 'balanced-input.json', supplement_issues
-
-
-@contextmanager
-def event_lock(path):
-    import fcntl
-
-    with path.open('a', encoding='utf-8') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        yield
 
 
 def workflow_digest():
@@ -199,7 +190,7 @@ def run_batch(tasks, output, config):
                 'master_is_duplicate': task.get('master_is_duplicate', False)}
         manifest = event / 'final-handoff.json'
         try:
-            with event_lock(event / '.search.lock'):
+            with file_lock(event / '.search.lock'):
                 write_json(manifest, {**meta, 'status': 'in_progress'})
                 try:
                     strategy, handoff, issues = run(eid, revision, task, config)

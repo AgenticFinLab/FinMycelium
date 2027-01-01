@@ -5,8 +5,8 @@ question, path and usage ledgers are neither cleared nor rewritten.
 """
 from copy import deepcopy
 
-TRIGGER = 3
-MAX_REFLECTION_CHARS = 500
+from .policy_limits import MAX_REFLECTION_CHARS as MAX_REFLECTION_CHARS
+from .policy_limits import REFLECTION_TRIGGER as TRIGGER
 
 
 def mode(state):

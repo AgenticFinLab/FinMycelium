@@ -430,7 +430,7 @@ def export_search(search_root, task_id):
             rows.append(dict(source_id=sid, title=source.get('title', ''), url=public_url(source.get('url')),
                              published_at=metadata['published_at'], status=source.get('status'),
                              version=source.get('version'), in_input=sid in used))
-        reported, embedding_batches = [], []
+        reported, embedding_batches, attempts = [], [], []
         trace = run / 'trace.jsonl'
         if trace.exists():
             for line in trace.read_text().splitlines():
@@ -440,6 +440,8 @@ def export_search(search_root, task_id):
                     continue
                 if item.get('action') == 'model_response' and isinstance(item.get('usage'), dict):
                     reported.append(item['usage'])
+                elif item.get('action') == 'model_attempt' and item.get('token_ledger'):
+                    attempts.append(item)
                 elif item.get('action') == 'embedding_batch':
                     embedding_batches.append(item)
         token_usage = token_summary(reported, data['usage']['model'])
@@ -462,6 +464,9 @@ def export_search(search_root, task_id):
                    'gaps': selection.get('gaps', []), 'token_usage': token_usage,
                    'monetary_cost': search_cost(run, data), 'content_review': 'not_implied_by_execution',
                    'handoff': input_manifest(payload) if payload else None}
+        if attempts:
+            from finmy.search.token_ledger import summarize
+            summary.update(summarize(attempts, data['usage']['model']))
         if task.get('supersedes_search'):
             from finmy.search.receipt import cumulative_usage, parent_chain
             parents = parent_chain(task)

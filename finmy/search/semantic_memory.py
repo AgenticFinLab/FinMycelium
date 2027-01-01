@@ -256,22 +256,7 @@ def comparisons_valid(item, matches):
              bool(supplied[h['gain_id']].strip()) for h in matches))
 
 
-def enrich_context(state, context, serialize, system_chars):
-    """Late projection over actual forthcoming originals. Same context ceiling.
-
-    Pending gain comparisons take priority over optional neighbors. Nothing
-    here creates an evidence mark or a new presentation record.
-    """
-    from . import research_gain
-    novelty=enabled(state,'novelty')
-    research=context.get('phase')=='research'
-    recall=enabled(state,'memory') and research
-    resetting=research and bool(context.get('context_reset'))
-    pending=research_gain.pending_reviews(state)
-    if not (pending or research and not resetting and (novelty or recall)):
-        return context
-    from .inspection import context_passages
-    from .memory import WORKING_TARGET, _active_query
+def _review_view(state, pending):
     guidance=('Complete EVERY offered pending review in this same response using '
               'semantic_reviews: [{"id":"SR-...","verdict":"new|strengthening|redundant|unsupported|unresolved",'
               '"reason":"concrete material difference or reason for rejection"}]. '
@@ -301,41 +286,111 @@ def enrich_context(state, context, serialize, system_chars):
     view=dict(instruction=guidance,pending=[],pending_total=len(pending),related_knowledge=[],neighbors=[])
     if question_driven(state):
         view['allowed_verdicts'] = ['new','strengthening','redundant','unsupported','unresolved','context']
-    base_size=system_chars+len(serialize(context))
-    context['semantic_gain_review']=view
-    # Keep the existing global ceiling; pending records compete for the same
-    # context allowance as ordinary semantic neighbors, ahead of those neighbors.
-    cap=min(state.config.max_model_context_chars, max(WORKING_TARGET,base_size+2048))
-    def add(key,row):
-        view[key].append(row)
-        if system_chars+len(serialize(context))>cap:
-            view[key].pop(); return False
-        return True
+    return view
+
+
+def _pending_rows(state, pending, unavailable):
+    from . import research_gain
+
+    def full_text(mark):
+        ref = research_gain.loc(mark)
+        text = research_gain._text(state, ref)
+        if not text or len(text) < ref[-1] - ref[-2]:
+            raise ValueError('Incomplete original')
+        return text
+
     for p in pending:
         try:
-            ref=research_gain.loc(p['claim'])
-            original=research_gain._text(state,ref)
+            original = full_text(p['claim'])
             related=[]
             for h in p['related']:
                 # Prior summaries are not truth; include their located originals
                 # when available. Never fabricate missing source text.
                 row=dict(h)
                 try:
-                    row['original_text']=research_gain._text(state,research_gain.loc(h['evidence']))
+                    row['original_text'] = full_text(h['evidence'])
                 except (ValueError,KeyError,TypeError,IndexError,OSError):
+                    row.pop('original_text', None)
                     row['original_unavailable']=True
                 related.append(row)
             row=dict(id=p['id'],claim=p['claim'],related=related,original_text=original)
-            if not add('pending',row):
-                # Prefer a complete candidate original and the historical
-                # propositions over an oversized optional prior excerpt.
-                row['related']=[{k:v for k,v in h.items() if k!='original_text'} for h in related]
-                row['prior_originals_omitted_for_budget']=True
-                add('pending',row)
         except (ValueError,KeyError,TypeError,IndexError,OSError):
-            # A stale/unavailable original cannot be a positive review. Keep the
-            # record in warm memory for diagnostics, without offering its ID.
+            unavailable.add(p['id'])
             continue
+        yield row
+
+
+def _options(row):
+    # Never truncate the candidate. A summary alone cannot certify a duplicate.
+    if any('original_text' in h for h in row['related']):
+        yield row, False
+        row = dict(row, prior_originals_omitted_for_budget=True,
+                   related=[{k:v for k,v in h.items() if k!='original_text'} for h in row['related']])
+    yield row, True
+
+
+def _single_size(context, view, row, serialize):
+    """Count the actual instruction, escaped originals, IDs and schema together."""
+    probe = dict(context, semantic_gain_review=dict(view, pending=[row]))
+    _review_obligation(probe, serialize, 0, float('inf'))
+    return len(serialize(probe))
+
+
+def review_reserve(state, context, serialize, limit):
+    """Reserve one feasible offer before expanding optional memory. No ranking."""
+    from .research_gain import pending_reviews
+    pending = pending_reviews(state)
+    if not pending or limit <= 0:
+        return 0
+    from .inspection import review_context
+    probe = dict(memory_view={}, allowed_actions=context.get('allowed_actions', []))
+    review_context(state, probe, serialize, 0)
+    before = len(serialize(probe))
+    view = _review_view(state, pending)
+    for row in _pending_rows(state, pending, set()):
+        for option, _ in _options(row):
+            cost = _single_size(probe, view, option, serialize) - before
+            if cost <= limit:
+                return cost
+    return 0
+
+
+def enrich_context(state, context, serialize, system_chars):
+    """Project pending comparisons before optional neighbors, without marking evidence."""
+    from . import research_gain
+    novelty=enabled(state,'novelty')
+    research=context.get('phase')=='research'
+    recall=enabled(state,'memory') and research
+    resetting=research and bool(context.get('context_reset'))
+    pending=research_gain.pending_reviews(state)
+    if not (pending or research and not resetting and (novelty or recall)):
+        return context
+    from .inspection import context_passages
+    from .memory import WORKING_TARGET, _active_query
+    view = _review_view(state, pending)
+    base_size=system_chars+len(serialize(context))
+    context['semantic_gain_review']=view
+    hard = state.config.max_model_context_chars
+    cap=min(hard, max(WORKING_TARGET,base_size+2048))
+    def add(key,row):
+        view[key].append(row)
+        if system_chars+len(serialize(context))>cap:
+            view[key].pop(); return False
+        return True
+    unavailable = set()
+    for row in _pending_rows(state, pending, unavailable):
+        for option, essential in _options(row):
+            if not view['pending'] and 'memory_view' in context:
+                # Mandatory input may itself exceed the soft target. Only one
+                # complete offer can extend it, never beyond the hard ceiling.
+                need = system_chars + _single_size(context, view, option, serialize)
+                if need > hard or (not essential and need > cap):
+                    continue
+                cap = max(cap, need)
+            if add('pending',option):
+                break
+    if pending and getattr(state, '_memory_before', None) is not None:
+        state._memory_before['review_unavailable'] = unavailable
     view['pending_unshown']=len(pending)-len(view['pending'])
     if not research or resetting:
         # The reset suppresses optional similarity recall, not pending decisions.
@@ -376,6 +431,15 @@ def _review_obligation(context, serialize, system_chars, cap):
     original=context.get('evidence_review')
     while True:
         ids=offered_review_ids(context)
+        if not ids:
+            # No verdict is due. Keep optional recall cues without the adjudication protocol.
+            if not (view['pending_total'] or view['neighbors'] or view['related_knowledge']):
+                context.pop('semantic_gain_review')
+                if original is not None:
+                    context['evidence_review'] = original
+                return context
+            view.pop('allowed_verdicts', None)
+            view['instruction'] = 'Neighbors are comparison cues, not new evidence. No semantic_reviews due.'
         if original is not None and ids:
             review=deepcopy(original)
             review['required_semantic_review_ids']=list(ids)

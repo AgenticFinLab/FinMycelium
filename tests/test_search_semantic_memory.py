@@ -296,12 +296,24 @@ def test_pairwise_calibration_keeps_related_distinct_as_positive(state):
     assert not out['thresholds'][0]['missed_ids']
 
 
+def test_verdict_instructions_only_appear_with_pending_comparisons(state):
+    ctx = sm.enrich_context(state, {'phase': 'research'}, json.dumps, 0)
+    assert 'semantic_gain_review' not in ctx
+    record_first(state)
+    ctx = sm.enrich_context(state, {'phase': 'research', 'originals': [
+        dict(mark('b'), text='Shares actually received')]}, json.dumps, 0)
+    view = ctx['semantic_gain_review']
+    assert view['neighbors'] and not view['pending']
+    assert 'allowed_verdicts' not in view and 'duplicate_of' not in view['instruction']
+
+
 def test_semantic_review_schema_and_actual_offer(state):
     record_first(state)
     gain.review(state,[claim('b','Shares actually received')],[gain.loc(mark('a'))])
     ctx=sm.enrich_context(state, {'phase':'research','evidence_review':{'response_schema':{'properties':{},'required':['action']}}},json.dumps,0)
     ids=sm.offered_review_ids(ctx)
     assert ids and ctx['evidence_review']['required_semantic_review_ids']==list(ids)
+    assert 'duplicate_of' in ctx['semantic_gain_review']['instruction']
     assert 'semantic_reviews' in ctx['evidence_review']['response_schema']['required']
     state.config.max_model_context_chars=200
     ctx=sm.enrich_context(state, {'phase':'research','task':'x'*170},json.dumps,0)
