@@ -8,7 +8,7 @@ The research agent reads a working view of the persisted `SearchState` and versi
 - **Warm:** logical fact, source, evidence and accepted-operation registries backed by `run.json`. Fact recall IDs derive from the exact question (old IDs resolve through `replaces`); evidence IDs derive from original source/version/block/start/end, grouping all annotations at that location; history IDs address accepted operations. Source IDs are unchanged. Indices show total and visible counts; hidden detail is not missing evidence.
 - **Cold:** versioned documents, raw acquisitions, the append-only event log, traces and checkpoints on disk. Search receipts and model traces reference compressed content in `raw_blobs/`. The latest handoff files are hard links to one revision. See [offline replay and storage](../person-epg/search/4-execution-and-workbench.md#离线重建某轮记忆).
 
-On each decision the projection uses the current authoritative state, including after resume. It reserves the existing original-preview allowance before budgeting memory. `WORKING_TARGET=80000` is a soft serialized character target including the system prompt and original allowance; `max_model_context_chars` remains the hard ceiling. It is not a token guarantee. Current task and required feedback are not discarded to meet the soft target. Extremely small configured windows or oversized mandatory input can still hit the hard limit. When even light indices cannot all fit, the view explicitly reports partial indices and prioritizes current/queued sources and unresolved checks. The whole persisted queue survives; only visible source carriers can receive queued originals in that call.
+On each decision the projection uses the current authoritative state, including after resume. It reserves the existing original-preview allowance before budgeting memory. `WORKING_TARGET=168000` is a soft serialized character target including the system prompt and original allowance; `max_model_context_chars` remains the hard ceiling. It is not a token guarantee. Current task and required feedback are not discarded to meet the soft target. Extremely small configured windows or oversized mandatory input can still hit the hard limit. When even light indices cannot all fit, the view explicitly reports partial indices and prioritizes current/queued sources and unresolved checks. The whole persisted queue survives; only visible source carriers can receive queued originals in that call.
 
 ## 哪些记录会改变下一轮判断
 
@@ -61,11 +61,12 @@ flowchart LR
 | 窗口吃紧时 | 本轮保留什么 | 以后如何找回 |
 | --- | --- | --- |
 | 任务描述与目录重复 | 保留任务原文，仅移除已在规划段完整出现的指定目录字段 | 查任务快照 |
-| 来源和事实过多 | 先放轻量索引，再补活跃条目详情。放不下全部索引时标明缺省，优先照顾待展示来源 | 按编号或查询调用 `recall`，长记录可分页 |
-| 阅读结果过长 | 共享原文展示额度，保留定位信息。工具已返回但模型尚未看到的区间继续排队 | 按版本与位置调用 `read_source`，核对真正展示过的区间 |
+| 来源和事实过多 | 先放轻量索引，活跃事实与引用优先于来源详情。放不下全部索引时标明缺省，优先照顾待展示来源 | 按编号或查询调用 `recall`，长记录可分页 |
+| 连续阅读挤掉搜索历史 | 轻量索引之后，优先放入最近三次搜索的原始查询、渠道统计和最近动作，最多提前使用一页召回额度。剩余空间再补详情和相关旧查询 | 通过 `recall` 的 `history` 查看完整操作 |
+| 阅读结果过长 | 最新读取的原文可以使用工作视图的剩余空间。按输出预算估算本轮可逐段判断的数量，未展示区间继续排队 | 按版本与位置调用 `read_source`，核对真正展示过的区间 |
 | 进入反思或收尾 | 反思时保留错误与显式召回反馈，抑制旧查询的自动预览。收尾时移除普通工具反馈，保留复核诊断 | 查研究记录与[原始事件](../person-epg/search/6-raw-event-log.md) |
 
-**软目标指导取舍，硬上限决定能否发出请求。** 默认 80,000 字符是工作视图的组装目标，包含系统指令和为原文预留的空间。程序可以提前整理，也可为必要内容突破软目标。补入原文和语义复核候选后，再按默认 180,000 字符硬上限核对系统指令与完整用户消息。超限先改用收尾视图，仍超限则停止发送。两者都按字符计算。
+**软目标指导取舍，硬上限决定能否发出请求。** 默认 168,000 字符是工作视图的组装目标，包含系统指令和为原文预留的空间。程序可以提前整理，也可为必要内容突破软目标。补入原文和语义复核候选后，再按默认 240,000 字符硬上限核对系统指令与完整用户消息。超限先改用收尾视图，仍超限则停止发送。两者都按字符计算。
 
 **核对开销时分两步看。** 先比较 `context_size.memory` 中的 `base_before_chars` 和 `base_after_chars`，判断本轮基础视图缩短了多少。短任务增加索引后可能略长。再看实际请求上报的输入与缓存命中量。系统指令和任务前缀可以复用，后续状态每轮重组，不能把视图缩减比例直接当作费用降幅。
 

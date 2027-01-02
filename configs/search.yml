@@ -20,7 +20,7 @@ generation_config:
 timeout: 15  # Source-fetch connect/read timeout; model and PDF/OCR settings are independent.
 search_timeout: 15  # Search-provider connect/read timeout, not a model-stream deadline.
 max_download_bytes: 20000000
-max_model_context_chars: 180000  # Conservative character guard, not a model token guarantee.
+max_model_context_chars: 240000  # Conservative character guard, not a model token guarantee.
 # Select {mode: topic} to use the topic reader explicitly.
 retrieval: {mode: bm25}
 memory_mode: tiered

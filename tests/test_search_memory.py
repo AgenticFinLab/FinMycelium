@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from finmy.search.memory import (evidence_memory_id, fact_memory_id, project_memory,
+from finmy.search.memory import (WORKING_TARGET, evidence_memory_id, fact_memory_id, project_memory,
                                  recall_memory)
 
 
@@ -71,7 +71,7 @@ def test_large_state_keeps_indices_and_full_authoritative_records():
     report = hot['memory_view']
     assert report['base_before_chars'] > 180000
     assert report['base_after_chars'] == len(serialize(hot)) + 14000
-    assert report['base_after_chars'] <= 80000 - 18048
+    assert report['base_after_chars'] <= WORKING_TARGET - report['reserved_chars']
     assert report['reserved_chars'] == 18048
     assert report['source_visible'] == report['source_total'] == 68
     assert report['fact_visible'] == report['fact_total'] == 51
@@ -98,12 +98,15 @@ def test_hybrid_projection_only_scores_the_lexical_fact_index():
     ranked_fact = fact_memory_id(state.data['fact_checks'][7]['question'])
     with patch.object(structural_memory, 'rank', side_effect=[[ranked_fact], ['s-0009']]), \
             patch.object(memory, '_score', wraps=memory._score) as score:
-        hot = project(state)
+        # Keep the fixture large enough to require ranking under a fixed window.
+        hot = project(state, max_chars=126_000)
     assert [s['source_id'] for s in hot['sources'][:2]] == ['s-0007', 's-0009']
     assert [call.args[1] for call in score.call_args_list] == [c['question'] for c in state.data['fact_checks']]
 
 
-def test_oversized_indices_are_explicit_and_queue_is_first():
+def test_oversized_indices_are_explicit_and_queue_is_first(monkeypatch):
+    # Force paging independently of the production soft target.
+    monkeypatch.setattr('finmy.search.memory.WORKING_TARGET', 80_000)
     state = make_state(300,300)
     queued = [dict(source_id='s-0299')]
     hot = project(state, queued=queued)

@@ -7,6 +7,7 @@ import socket
 import pytest
 import yaml
 
+from finmy.search.memory import WORKING_TARGET
 from finmy.search.state import SearchConfig, SearchState
 from finmy.search.control import SearchController
 from finmy.search.summary import render
@@ -33,7 +34,9 @@ def test_evaluation_and_new_form_share_the_repository_search_profile(tmp_path):
         'ark', 'doubao-embedding-vision-251215', 2048)
     assert embedding['on_error'] == 'raise' and expected['max_search_requests'] == 30
     assert expected['providers']==['baidu','bocha','exa']
-    assert (expected['max_read_sources'],expected['max_model_calls'],expected['max_model_context_chars'])==(40,96,180000)
+    assert (expected['max_read_sources'],expected['max_model_calls'],expected['max_model_context_chars'])==(40,96,240000)
+    assert SearchConfig().max_model_context_chars == expected['max_model_context_chars']
+    assert WORKING_TARGET * 10 == 7 * expected['max_model_context_chars']
     assert expected['max_read_chars']==16000 and expected['max_builder_material_chars']==90000
     assert expected['generation_config']=={'max_tokens':16384}
     assert not expected['allow_network']

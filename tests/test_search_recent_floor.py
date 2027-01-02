@@ -3,7 +3,7 @@ from copy import deepcopy
 
 import pytest
 
-from finmy.search.memory import fact_memory_id
+from finmy.search.memory import WORKING_TARGET, fact_memory_id
 from test_search_memory import make_context, make_state, project, serialize
 
 
@@ -65,7 +65,7 @@ def test_roomy_view_restores_three_in_order_once():
 @pytest.mark.parametrize('oversized', [-2, -3])
 def test_fill_keeps_only_the_contiguous_tail(oversized):
     state, context = history_fixture()
-    context['prior_actions'][oversized]['gap'] = 'x' * 100_000
+    context['prior_actions'][oversized]['gap'] = 'x' * WORKING_TARGET
     state.data['actions'] = deepcopy(context['prior_actions'])
     assert project(state, context)['prior_actions'] == context['prior_actions'][oversized+1:]
 
@@ -73,10 +73,10 @@ def test_fill_keeps_only_the_contiguous_tail(oversized):
 def test_oversized_latest_uses_exact_selector_or_history_id():
     state, context = history_fixture()
     selector = context['prior_actions'][-1]
-    context['prior_actions'][-1] = dict(selector, gap='x' * 100_000)
+    context['prior_actions'][-1] = dict(selector, gap='x' * WORKING_TARGET)
     state.data['actions'] = deepcopy(context['prior_actions'])
     assert project(state, context)['prior_actions'][-1] == selector
-    context['prior_actions'][-1] = dict(action='search', query='y' * 100_000)
+    context['prior_actions'][-1] = dict(action='search', query='y' * WORKING_TARGET)
     state.data['actions'] = deepcopy(context['prior_actions'])
     context['feedback'] = dict(error='limit')
     hot = project(state, context)
@@ -131,3 +131,37 @@ def test_deferred_reason_uses_only_spare_space_after_projection():
     tight = project(state, context, max_chars=20_000, reserve_chars=0)
     assert 'decision_reason' not in tight['research_workspace']['progress']
     assert tight['memory_view']['base_after_chars'] <= tight['memory_view']['base_limit_chars']
+
+
+def test_recent_searches_survive_three_reads_and_heavy_source_expansion():
+    state, context = history_fixture(30)
+    searches = [dict(query=f'"Orion" vote {i}', provider_queries={'exa': f'roll call {i}'},
+                     gap='why ' * 700) for i in range(5)]
+    reads = [dict(action='read_source', source=f's-{i:04}', location=dict(block=i)) for i in range(3)]
+    state.data['actions'] = [dict(action='search', **s) for s in searches] + reads
+    context.update(search_attempts=searches, prior_actions=reads,
+                   provider_observations=[dict(provider='exa', queries=[s['query'] for s in searches])])
+    before = deepcopy((state.data, context))
+    hot = project(state, context, max_chars=40_000, reserve_chars=0)
+    keys = ('query', 'provider_queries')
+    assert [[s[k] for k in keys] for s in hot['search_attempts'][-3:]] == [
+        [s[k] for k in keys] for s in searches[-3:]]
+    assert hot['prior_actions'] == reads
+    assert hot['provider_observations'][0]['query_count'] == 5
+    assert len(serialize(hot)) + 14_000 <= 40_000
+    assert serialize(project(state, context, max_chars=40_000, reserve_chars=0)) == serialize(hot)
+    assert (state.data, context) == before
+
+
+def test_oversized_provider_query_keeps_the_primary_query_verbatim():
+    state, context = history_fixture()
+    query = '"Orion" AND "Ada Vale" -draft'
+    context['search_attempts'] = [dict(query=query, provider_queries={'exa': 'x' * 200_000})]
+    assert project(state, context)['search_attempts'] == [dict(query=query)]
+
+
+def test_roomy_view_can_restore_an_operation_larger_than_the_early_history_budget():
+    state, context = history_fixture()
+    context['prior_actions'][-2]['gap'] = 'x' * 10_000
+    state.data['actions'] = deepcopy(context['prior_actions'])
+    assert project(state, context)['prior_actions'] == context['prior_actions'][-3:]

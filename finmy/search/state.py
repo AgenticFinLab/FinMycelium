@@ -52,7 +52,7 @@ class SearchConfig:
     search_timeout: int = 15
     provider_backoff: bool = False
     max_download_bytes: int = 20000000
-    max_model_context_chars: int = 180000
+    max_model_context_chars: int = 240000
     lm_name: str | None = 'ark/deepseek-v4-1-flash-261017'
     retrieval: dict = field(default_factory=lambda: {'mode': 'bm25'})
     generation_config: dict = field(default_factory=lambda: {'max_tokens':8192})

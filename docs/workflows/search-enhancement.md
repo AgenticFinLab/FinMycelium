@@ -235,7 +235,7 @@ CLI reads process environment variables; it does not automatically load `.env`.
 | `max_model_calls` | 96 attempted search-side model requests, including failures |
 | `max_read_chars` | 16,000 per source-read operation |
 | `max_builder_material_chars` | 90,000 across sample contents, including source labels and omission markers |
-| `max_model_context_chars` | 180,000 for the serialized decision context and system prompt |
+| `max_model_context_chars` | 240,000 for the serialized decision context and system prompt |
 | `generation_config.max_tokens` | 16,384 including reasoning on the default Ark DeepSeek model; semantics differ by model |
 | `timeout` | Repository default 15 seconds for source fetches. Partial-body completion also caps this at 20 seconds. |
 | `search_timeout` | 15 seconds per provider request. Model streaming has its own inactivity policy. |

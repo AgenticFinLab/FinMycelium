@@ -89,7 +89,8 @@ def test_request_bytes_and_committed_memory_across_five_checkpoints(tmp_path):
     requests = [row['blob'] for row in events if row['kind'] == 'model_request']
     memory = [row['memory_sha256'] for row in events if row['kind'] == 'memory_commit']
     assert len(requests) == len(memory) == 5
-    assert digest(requests) == '8896d6cd734eb5f772b6cbf6a987b387a058151f0b8edfbf46d16998e2b0fb98'
+    # The 168,000-character target leaves 149,952 after the original-preview reserve.
+    assert digest(requests) == '6510b91b7d55f70cc2de2c0ae6871df8e7f85402b48cb285c22e80b1ae3bb075'
     # From checkpoint 3 on, the reread retains the mark committed before the tool ran.
     direction, = state.data['research_directions'].values()
     reread = direction['attempts'][-1]

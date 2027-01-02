@@ -7,7 +7,7 @@ from . import decision_policy, finalization, memory_trace, reflexion, research_g
 from . import research_direction as directions
 from .context_excerpts import add_excerpts
 from .html import navigation_hints
-from .inspection import presented_ranges, review_context, unpresented_passages
+from .inspection import presentation_queue, presented_ranges, review_context
 from .memory import project_memory
 from .metadata import publication_metadata
 from .policy_limits import finalization_reserve
@@ -174,7 +174,7 @@ def build_context(state, decision: Decision, *, compact=compact_context):
 
     located = state.data.get('retrieval_plan', {}).get('policy') == POLICY
     searches, questions = research_attempts(state)
-    queued = unpresented_passages(state)
+    queued, fresh_count = presentation_queue(state)
 
     sources, documents = _source_catalog(state, questions, queued, located, decision.finalizing)
     context = _base_view(state, decision, searches, sources)
@@ -188,6 +188,7 @@ def build_context(state, decision: Decision, *, compact=compact_context):
         documents=documents,
         questions=questions,
         queued=queued,
+        fresh_count=fresh_count,
         located=located,
     )
 

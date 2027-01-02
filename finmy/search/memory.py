@@ -13,7 +13,7 @@ import re
 
 
 # A soft *working-window* target, not a new provider/model or read budget.
-WORKING_TARGET = 126_000
+WORKING_TARGET = 168_000
 RECALL_LIMIT = 8_000
 SOURCE_DETAILS = 4
 FACT_DETAILS = 6
@@ -667,16 +667,8 @@ class _WorkingView:
                 view[key][i] = candidate
                 if not self.fits():
                     view[key][i] = row
-        for i, row in enumerate(view['sources']):
-            if not compact_finish and row['source_id'] in active_source_ids:
-                source = source_map[row['source_id']]
-                # Full current source projection, not raw acquisition artifacts.
-                candidate = deepcopy(source)
-                view['sources'][i] = candidate
-                if not self.fits():
-                    view['sources'][i] = row
-                elif observation is not None:
-                    observation['expanded'].add(row['source_id'])
+        # Protect the active answers and citations before expanding bulky
+        # source metadata. The navigation indices above are already present.
         for i, row in enumerate(view['fact_checks']):
             if row['memory_id'] in active_fact_ids:
                 c = by_fact_id[row['memory_id']]
@@ -695,6 +687,16 @@ class _WorkingView:
                     view['fact_checks'][i] = row
                 elif observation is not None:
                     observation['expanded'].add(row['memory_id'])
+        for i, row in enumerate(view['sources']):
+            if not compact_finish and row['source_id'] in active_source_ids:
+                source = source_map[row['source_id']]
+                # Full current source projection, not raw acquisition artifacts.
+                candidate = deepcopy(source)
+                view['sources'][i] = candidate
+                if not self.fits():
+                    view['sources'][i] = row
+                elif observation is not None:
+                    observation['expanded'].add(row['source_id'])
         # A supported question alone may not tell the model what was learned. Use
         # spare capacity for verbatim short answers (or explicitly labeled previews),
         # but never trade away an entire index entry to carry a long answer.
@@ -709,46 +711,97 @@ class _WorkingView:
             if not self.fits():
                 row.pop(field)
 
-    def history(self, context, recent, query, resetting, compact_finish):
+    @staticmethod
+    def provider_summary(item):
+        summary = {k: v for k, v in item.items() if k != 'queries'}
+        return dict(summary, query_count=len(item.get('queries', [])), queries=[])
+
+    def recent_history(self, context, recent):
+        """Protect recent searches even when the last three operations were reads."""
+        # Spend at most one existing recall page before optional details. Do
+        # not let a long rationale or provider query displace the whole catalog.
         view = self.view
-        # Only spare space goes to the previous two actions. Keep a contiguous
-        # suffix, in chronological order, before adding historical searches.
-        if 'prior_actions' in view:
-            if view['prior_actions']:
-                for action in reversed(recent[:-1]):
-                    if not self.append_if('prior_actions', deepcopy(action)):
+        floor = _WorkingView(view, self.serialize, self.system_chars, min(self.cap, self.size() + RECALL_LIMIT))
+        upgrades = []
+        searches = context.get('search_attempts', [])[-3:]
+        if searches:
+            rows = view['search_attempts'] = []
+            for attempt in reversed(searches):
+                # Keep the exact selector. A clipped query would describe a different search.
+                selector = {k: attempt[k] for k in ('query', 'provider_queries') if k in attempt}
+                if not selector:
+                    break
+                if not floor.append_if('search_attempts', deepcopy(selector)):
+                    if not attempt.get('query') or not floor.append_if('search_attempts', dict(query=attempt['query'])):
                         break
-                view['prior_actions'].reverse()
-            recent = []
+            rows.reverse()
+            for i, attempt in enumerate(searches[len(searches) - len(rows):]):
+                upgrades.append((rows, i, attempt))
+
+        observations = context.get('provider_observations', [])
+        if observations:
+            rows = view['provider_observations'] = []
+            for item in observations:
+                queries = item.get('queries', [])
+                summary = self.provider_summary(item)
+                if floor.append_if('provider_observations', summary):
+                    upgrades.append((rows, len(rows) - 1, dict(summary, queries=queries[-2:])))
+
+        # latest() admitted the most recent action (or its exact selector).
+        # Preserve a contiguous tail; never silently skip an intervening action.
+        if view.get('prior_actions'):
+            for action in reversed(recent[:-1]):
+                if not floor.append_if('prior_actions', deepcopy(action)):
+                    break
+            view['prior_actions'].reverse()
+        return upgrades
+
+    def fill_tail(self, rows, recent):
+        """Retry a contiguous suffix with any space left after expansion."""
+        for item in reversed(recent[:len(recent) - len(rows)]):
+            rows.insert(0, deepcopy(item))
+            if not self.fits():
+                rows.pop(0)
+                break
+
+    def history(self, context, recent, query, resetting, compact_finish, upgrades):
+        view = self.view
+        if compact_finish:
+            return
+        if resetting:
+            # A reset deliberately withholds old actions and query strings.
+            if context.get('provider_observations'):
+                view['provider_observations'] = []
+                for row in context['provider_observations']:
+                    self.append_if('provider_observations', self.provider_summary(row))
+            return
+
+        for rows, i, full in upgrades:
+            previous = rows[i]
+            rows[i] = deepcopy(full)
+            if not self.fits():
+                rows[i] = previous
+
+        if view.get('prior_actions'):
+            self.fill_tail(view['prior_actions'], recent)
+        elif 'prior_actions' not in view and recent:
+            view['prior_actions'] = []
+            for action in recent:
+                self.append_if('prior_actions', deepcopy(action))
         attempts = context.get('search_attempts', [])
+        if not attempts:
+            return
+        rows = view['search_attempts']
+        # Any remaining recent searches precede optional older lexical matches.
+        self.fill_tail(rows, attempts[-3:])
         related = sorted(
             range(max(0, len(attempts) - 3)), key=lambda i: (-_score(query, _json(attempts[i])), i)
         )
-        keep_attempts = sorted(
-            set(range(max(0, len(attempts) - 3), len(attempts)))
-            | {i for i in related[:3] if query and _score(query, _json(attempts[i]))}
-        )
-        for key, rows in (
-            ('search_attempts', [attempts[i] for i in keep_attempts]),
-            ('prior_actions', recent),
-            (
-                'provider_observations',
-                [
-                    {
-                        **{k: v for k, v in row.items() if k != 'queries'},
-                        'query_count': len(row.get('queries', [])),
-                        'queries': [] if resetting else row.get('queries', [])[-2:],
-                    }
-                    for row in context.get('provider_observations', [])
-                ],
-            ),
-        ):
-            if resetting and key in ('search_attempts', 'prior_actions'):
-                continue
-            if rows and not compact_finish:
-                view[key] = []
-                for row in rows:
-                    self.append_if(key, deepcopy(row))
+        for i in sorted(related[:3], reverse=True):
+            if query and _score(query, _json(attempts[i])):
+                rows.insert(0, deepcopy(attempts[i]))
+                if not self.fits():
+                    rows.pop(0)
 
     def finish(self, state, workspace, resetting):
         from .research_direction import question_driven
@@ -836,6 +889,7 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
     sources = working.latest(state, recent, catalog, resetting)
     working.workspace(workspace, compact_finish)
     working.indices(sources, catalog.facts)
+    upgrades = [] if resetting or compact_finish else working.recent_history(context, recent)
     working.expand(state, catalog, compact_finish)
-    working.history(context, recent, catalog.query, resetting, compact_finish)
+    working.history(context, recent, catalog.query, resetting, compact_finish, upgrades)
     return working.finish(state, workspace, resetting)

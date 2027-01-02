@@ -22,6 +22,12 @@ def context_passages(context):
     yield from context.get('pending_evidence', [])
 
 
+def with_passage_decisions(review):
+    """Include the same required fields when sizing and sending a review."""
+    schema = dict(review['response_schema'], required=['action', 'passage_exclusions'])
+    return dict(review, phase='review_then_act', response_schema=schema)
+
+
 def review_context(state, context, serialize, system_chars):
     """Expose the exact forthcoming review obligation without committing a read."""
     from .topic import POLICY
@@ -36,15 +42,17 @@ def review_context(state, context, serialize, system_chars):
         ids = list(dict.fromkeys(passage_id(r['source_id'], r['version'], r)
                                 for r in context_passages(context)))
         context['evidence_review'] = dict(
-            phase='review_then_act' if ids else 'choose_action', required_passage_ids=ids,
+            phase='choose_action', required_passage_ids=ids,
             instruction='In this response, keep useful ranges and explicitly exclude each remaining '
                         'shown remainder. Submit those decisions WITH the next action. Fully kept '
                         'passages need no exclusion: use passage_exclusions: {} when none remain.',
-            response_schema=dict(type='object', required=['action', 'passage_exclusions'] if ids else ['action'], properties={
+            response_schema=dict(type='object', required=['action'], properties={
                 'action': {'enum': context['allowed_actions']},
                 'fact_checks': {'type': 'array'}, 'priority_passages': {'type': 'array'},
                 'passage_exclusions': {'type': 'object', 'additionalProperties': {
                     'type': 'string', 'minLength': 1, 'maxLength': 300}}}))
+        if ids:
+            context['evidence_review'] = with_passage_decisions(context['evidence_review'])
         add_finish_contract(state, context['evidence_review']['response_schema'])
         if (context.get('phase') == 'research' and
                 context.get('context_reset', {}).get('mode') == 'reflexion'):
@@ -150,14 +158,19 @@ def _uncovered_text(sid, version, row, document, covered):
 
 
 def unpresented_passages(state):
+    return presentation_queue(state)[0]
+
+
+def presentation_queue(state):
     """Derive the presentation queue from existing read locations, never body copies.
 
-    Recent explicit reads go first, body before headings. Unshown tails survive
+    Return the ordered queue and the length of its latest-read prefix. Unshown tails survive
     feedback replacement, context clipping, failed requests and checkpoint resume.
     Marks/exclusions remain authoritative, including on older checkpoints.
     """
     from .topic import heading
     store, result = SourceStore(state), []
+    fresh_count = 0
     recent = state.data.get('feedback') or {}
     for sid, entry in state.data['sources'].items():
         version = entry.get('version')
@@ -168,16 +181,15 @@ def unpresented_passages(state):
         latest = recent.get('spans', []) if (recent.get('source_id') == sid
                    and recent.get('version') == version) else []
         ranges = latest + [r for r in entry['read_ranges'] if r['version'] == version]
-        for r in ranges:
+        for index, r in enumerate(ranges):
             for ref in _uncovered_text(sid, version, r, doc, covered):
                 block = doc['blocks'][r['block']]
                 is_title = heading(block) or block['text'].strip().lstrip('# ') == entry['title']
-                fresh = any(
-                    s['block'] == r['block'] and s['start'] < ref['end'] and s['end'] > ref['start']
-                    for s in latest
-                )
+                # _uncovered_text reserves each interval on first encounter.
+                fresh = index < len(latest)
+                fresh_count += int(fresh)
                 result.append((not fresh, is_title, ref))
-    return [r for _, _, r in sorted(result, key=lambda x:x[:2])]
+    return [r for _, _, r in sorted(result, key=lambda x:x[:2])], fresh_count
 
 
 def pending_passages(state):
@@ -212,10 +224,27 @@ def selected_prefix(state, ref, text):
     return None
 
 
-def pending_preview(state, pending, limit, *, read_metadata=False):
-    """Replay only outstanding originals under the existing serialized text budget."""
+def pending_preview(state, pending, limit, *, read_metadata=False, grouped=False,
+                    fresh_count=0, fresh_limit=0):
+    """Fit exact originals and charge grouped spans as they appear on the wire."""
     result, store, documents = [], SourceStore(state), {}
-    for ref in pending:
+    carriers = set()
+    used = 0 if grouped else 2  # flat list brackets
+
+    def size(row):
+        if not grouped:
+            return used + (2 if result else 0) + len(json.dumps(row, ensure_ascii=False))
+        # Each source already carries the ID and version. Charge a new array
+        # once per carrier, and one entry in the required decision IDs array.
+        span = {k: v for k, v in row.items() if k not in ('source_id', 'version')}
+        envelope = 1 if row['source_id'] in carriers else len(',"read_evidence":[]')
+        return (used + envelope + len(json.dumps(span, ensure_ascii=False, separators=(',', ':')))
+                + int(bool(result)) + len(json.dumps(row['passage_id'])))
+
+    for index, ref in enumerate(pending):
+        budget = max(fresh_limit, limit) if index < fresh_count else limit
+        if used >= budget:
+            break
         key = ref['source_id'], ref['version']
         if key not in documents:
             documents[key] = store.document(*key)
@@ -226,22 +255,29 @@ def pending_preview(state, pending, limit, *, read_metadata=False):
         prefix = selected_prefix(state, ref, text)
         # Undecided text has priority. Add its kept referent only when both fit,
         # charging all context text/coordinates to the same serialized allowance.
-        if prefix and len(json.dumps(prefix, ensure_ascii=False)) <= limit // 4:
+        if prefix and len(json.dumps(prefix, ensure_ascii=False)) <= budget // 4:
             trial = dict(row, text=text[ref['start']:ref['end']], selected_context_before=prefix)
-            if len(json.dumps(result + [trial], ensure_ascii=False)) <= limit:
+            if size(trial) <= budget:
                 row['selected_context_before'] = prefix
-        room = limit - len(json.dumps(result + [row], ensure_ascii=False))
+        room = budget - size(row)
         if room < 1:
             break
         row['text'] = text[ref['start']:min(ref['end'], ref['start'] + room)]
         while row['text']:
             row['end'] = row['start'] + len(row['text'])
-            row['passage_id'] = passage_id(row['source_id'], row['version'], row)
-            excess = len(json.dumps(result + [row], ensure_ascii=False)) - limit
+            row['passage_id'] = passage_id(ref['source_id'], ref['version'], row)
+            excess = size(row) - budget
             if excess <= 0:
+                used = budget + excess
+                carriers.add(ref['source_id'])
                 result.append(row)
                 break
-            row['text'] = row['text'][:-excess]
+            # Escaping may cost several characters per code point. Back off
+            # gradually so an encodable prefix cannot be discarded wholesale.
+            n = len(row['text'])
+            row['text'] = row['text'][:max(n - excess, n // 2)]
+        if grouped and (not row['text'] or row['end'] < ref['end']):
+            break
     return result
 
 
