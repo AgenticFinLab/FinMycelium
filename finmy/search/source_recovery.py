@@ -547,27 +547,21 @@ def _record_search(state, case, action, result) -> bool:
     return True
 
 
-def _matches_read(action, result, candidate, had_targets, spans):
+def _matches_read(action, result, targets, had_targets, spans):
     # A query on the same source can be unrelated to the proposed range.
     at = action.get('location') or {}
-    targets = candidate.get('ranges', [])
     located = not had_targets or any(
-        at.get('block') == r['block'] and r['start'] <= at.get('offset', -1) < r['end'] for r in targets
-    )
-    # A subsequent offered cursor may advance within the same immutable
-    # document. Its returned original, not a repeated query, is the receipt.
-    advanced = any(
-        at.get('block') == s['block'] and s['start'] <= at.get('offset', -1) < s['end'] for s in spans
+        at.get('block') == r['block'] and r['start'] <= at.get('offset', 0) < r['end'] for r in targets
     )
     overlap = any(
         s['block'] == r['block'] and s['start'] < r['end'] and s['end'] > r['start']
         for s in spans
         for r in targets
     )
-    return located or advanced or overlap or result.get('kind') == 'source_version_changed'
+    return located or overlap or result.get('kind') == 'source_version_changed'
 
 
-def _record_read(state, case, sid, action, result) -> bool:
+def _record_read(state, case, sid, action, result, offered) -> bool:
     """A version change or intersecting original can spend the read."""
     matches = [c for c in case['candidates'] if c['source_id'] == sid and c.get('status') != 'failed']
     if not matches or len(case['read_attempts']) >= SOURCE_RECOVERY_READS:
@@ -580,7 +574,12 @@ def _record_read(state, case, sid, action, result) -> bool:
             candidate.update(replacement)
         case['status'] = 'pending'
     spans = result.get('spans', [])
-    if not _matches_read(action, result, candidate, had_targets, spans):
+    targets = list(candidate.get('ranges', []))
+    for step in offered:
+        if (step['case_id'] == case['case_id'] and step.get('source') == sid
+                and step['version'] == candidate.get('version')):
+            targets.extend(step['ranges'])
+    if not _matches_read(action, result, targets, had_targets, spans):
         return False
     case['read_attempts'].append(
         dict(
@@ -618,7 +617,7 @@ def _record_read(state, case, sid, action, result) -> bool:
     return True
 
 
-def record_source_recovery(state, action, result):
+def record_source_recovery(state, action, result, *, offered=()):
     """Record only an executed, associated recovery action, never a suggested step."""
     recovery = state.data.get('source_recovery')
     if not recovery or action.get('action') not in {'search', 'read_source'}:
@@ -638,7 +637,7 @@ def record_source_recovery(state, action, result):
         if kind == 'search':
             consumed = _record_search(state, case, action, result)
         else:
-            consumed = _record_read(state, case, sid, action, result)
+            consumed = _record_read(state, case, sid, action, result, offered)
         if consumed:
             state.save()
             break

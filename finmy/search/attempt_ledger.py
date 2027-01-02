@@ -12,7 +12,12 @@ def loc(row):
 
 
 def intersects(a, b):
-    return a[:3] == b[:3] and all(isinstance(x, int) for x in (*a[3:], *b[3:])) and a[3] < b[4] and b[3] < a[4]
+    # Live marks are tuples, while attempt ranges are JSON lists.
+    return (
+        tuple(a[:3]) == tuple(b[:3])
+        and all(isinstance(x, int) for x in (*a[3:], *b[3:]))
+        and a[3] < b[4] and b[3] < a[4]
+    )
 
 
 def ledger(state):

@@ -90,7 +90,11 @@ def test_request_bytes_and_committed_memory_across_five_checkpoints(tmp_path):
     memory = [row['memory_sha256'] for row in events if row['kind'] == 'memory_commit']
     assert len(requests) == len(memory) == 5
     assert digest(requests) == '8896d6cd734eb5f772b6cbf6a987b387a058151f0b8edfbf46d16998e2b0fb98'
-    assert digest(memory) == '127f3ee8b15bed7fcd149ae32d8c6b3f1137f95dd052a2099ccb8603300827b2'
+    # From checkpoint 3 on, the reread retains the mark committed before the tool ran.
+    direction, = state.data['research_directions'].values()
+    reread = direction['attempts'][-1]
+    assert reread['marks_before'] == [[sid, result['version'], 0, 0, len(TEXT)]]
+    assert digest(memory) == 'fc1098df1fbb08b5d6a80ac85d3279660868484e37b41909f34cc5cfe348e355'
     for filename, expected in {
         'builder_input.json': 'eab2c8b5f95999f1fc21527b2297227c5d83ac0fa57918d3ab7f499e8dd0ea68',
         'complete_material.json': '6b7ddbcf46a047220be95d2309e65f7027b03df54dca1aca82e999729697e1f4',

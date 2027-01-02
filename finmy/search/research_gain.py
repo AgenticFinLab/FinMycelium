@@ -182,6 +182,7 @@ def review(
     offered_targets=None,
     classification_offer=(),
     repair_only=False,
+    gain_recall=False,
 ):
     """Evidence commit precedes gain review. Reviews reference only offered IDs.
 
@@ -202,7 +203,7 @@ def review(
     batch = _GainReview(state, call, ledger, comparison_configured, offered_ids, offered_targets)
     batch.review_pending(semantic_reviews)
     batch.review_claims(claims)
-    return batch.commit(before, classification_offer, repair_only)
+    return batch.commit(before, classification_offer, repair_only, gain_recall)
 
 
 class _GainReview:
@@ -506,7 +507,7 @@ class _GainReview:
         pending_rounds = 0 if self.credited else self.ledger.get('pending_rounds', 0) + int(attempted)
         return outcome, count, pending_rounds
 
-    def commit(self, before, classification_offer, repair_only):
+    def commit(self, before, classification_offer, repair_only, gain_recall):
         from . import classification
 
         # Only validated results or a real handoff to semantic review cover a mark.
@@ -530,6 +531,12 @@ class _GainReview:
         )
         if repair_only:
             row['repair_only'] = True
+        # Keep the paid call and its streak, but don't let paging grow its own result set.
+        if gain_recall and not (
+            self.credited or self.contextual or self.redundant or self.rejected
+            or self.decisions or row['new_mark_ranges']
+        ):
+            row['recall_only'] = True
         if self.materiality:
             row['context_only'] = self.contextual
         if self.comparison_configured or self.pending or 'semantic_pending' in self.ledger or self.decisions:

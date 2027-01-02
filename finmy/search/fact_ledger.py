@@ -48,7 +48,8 @@ def _validate_fields(check):
         or not isinstance(check['source_ids'], list)
     ):
         raise ValueError('Each fact check needs question, status, inspected source_ids, detail')
-    if 'evidence' in check and not isinstance(check['evidence'], list):
+    evidence = check.get('evidence', [])
+    if not isinstance(evidence, list) or any(not isinstance(ref, dict) for ref in evidence):
         raise ValueError('Fact-check evidence must be a list of original passage locations')
 
 
@@ -93,12 +94,14 @@ def _validate_check(state, check, previous, updated):
 
 
 def _review_updates(state, checks, previous):
-    """Independently validate each proposal against the same previous snapshot."""
+    """Validate individual proposals, reserving aliases only for accepted updates."""
     accepted, rejected, selections = [], [], []
     if not isinstance(checks, list):
         rejected.append(dict(index=None, reason='fact_checks must be a list'))
     else:
         updated = {c['question'] for c in checks if isinstance(c, dict) and isinstance(c.get('question'), str)}
+        owners = {old: q for q, row in previous.items() for old in row.get('replaces', [])}
+        names = dict(previous)
         for index, check in enumerate(checks):
             try:
                 check = _normalize_check_annotations(check)
@@ -106,7 +109,24 @@ def _review_updates(state, checks, previous):
                 # question/status/rename can be committed to the fact ledger.
                 if isinstance(check, dict):
                     selections.append(check)
-                _validate_check(state, check, previous, updated)
+                _validate_check(state, check, names, updated)
+                # Only valid updates can claim an alias. A retry by its owner is safe.
+                question = check['question']
+                replaces = check.get('replaces', [])
+                if question in owners and owners[question] not in replaces:
+                    raise ValueError('This question was replaced. Update its current question instead.')
+                if any(old in owners and owners[old] != question for old in replaces):
+                    raise ValueError('A saved question cannot be replaced by two different questions')
+                # Include transitive aliases in later scope checks. Renaming back
+                # to an older name makes that name canonical again.
+                inherited = names.get(question, {}).get('replaces', []) + replaces
+                inherited += [q for old in replaces for q in previous.get(old, {}).get('replaces', [])]
+                if inherited:
+                    aliases = list(dict.fromkeys(q for q in inherited if q != question))
+                    check['replaces'] = aliases
+                    names[question] = check
+                    owners.pop(question, None)
+                    owners.update(dict.fromkeys(aliases, question))
                 accepted.append(check)
             except (ValueError, TypeError, KeyError) as exc:
                 rejected.append(
@@ -142,14 +162,7 @@ def _merge_updates(state, previous, accepted, mark_support):
     for check in accepted:
         check = dict(check)
         check.pop('citation_status', None)  # Delivery status is computed, never model supplied.
-        # Keep explicit merge history for idempotent retries and checkpoint replay.
-        replaces = previous.get(check['question'], {}).get('replaces', []) + check.get('replaces', [])
-        replaces = list(
-            dict.fromkeys(replaces + [q for old in replaces for q in previous.get(old, {}).get('replaces', [])])
-        )
-        if replaces:
-            check['replaces'] = replaces
-        for question in replaces:
+        for question in check.get('replaces', []):
             merged.pop(question, None)
         _bind_evidence(state, previous, check, mark_support)
         merged[check['question']] = check

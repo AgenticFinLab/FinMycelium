@@ -167,6 +167,9 @@ def recall_memory(state, action):
     validate(arguments(state.config, 'recall'), dict(action, action='recall'))
     kind = action['type']
     records = _records(state.data, kind)
+    if kind == 'gain' and 'ids' not in action:
+        # A page request remains addressable by call ID, like any other decision.
+        records = {mid: row for mid, row in records.items() if not row.get('recall_only')}
     keys = _recall_keys(state, action, kind, records)
     return _recall_page(state, action, kind, records, keys)
 

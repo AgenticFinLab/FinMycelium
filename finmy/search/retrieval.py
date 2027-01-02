@@ -261,7 +261,7 @@ def _index_cache(state, store, plan, action, selected, unread_only) -> _CacheInd
     from .reading import unread_ranges
 
     candidates = []
-    candidate_texts, inspected_texts = set(), set()
+    candidate_texts, inspected_texts = {}, set()
     marks, known, known_texts = _known_passages(state, store, action, selected)
     for sid, entry in state.data['sources'].items():
         version = entry.get('version')
@@ -303,12 +303,19 @@ def _index_cache(state, store, plan, action, selected, unread_only) -> _CacheInd
                         or len(text) > min(1600,state.config.max_read_chars)):
                     continue
                 fingerprint = normalized(text)
-                if fingerprint in candidate_texts or any(fingerprint in old for old in known_texts):
+                if any(fingerprint in old for old in known_texts):
                     continue
-                candidate_texts.add(fingerprint)
-                candidates.append(dict(source_id=sid,version=version,block=window['block'],start=a,end=b,
-                    text=text, continuation=continuations.get(wi),
-                    unread=bool(list(unread_ranges(window['block'],a,b,current)))))
+                row = dict(source_id=sid, version=version, block=window['block'], start=a, end=b,
+                           text=text, continuation=continuations.get(wi),
+                           unread=bool(list(unread_ranges(window['block'], a, b, current))))
+                # Rank the wording once. Source slots can run out between offers.
+                if fingerprint in candidate_texts:
+                    first = candidate_texts[fingerprint]
+                    if first['source_id'] != sid:
+                        first.setdefault('copies', {}).setdefault(sid, row)
+                    continue
+                candidate_texts[fingerprint] = row
+                candidates.append(row)
     if unread_only:
         candidates = [c for c in candidates if normalized(c['text']) not in inspected_texts]
     return _CacheIndex(candidates, marks, known, known_texts, inspected_texts)
@@ -463,10 +470,15 @@ def _allocate_previews(state, store, plan, cache, pools, max_chars):
 
     def offer(slot, groups, allowance):
         nonlocal remaining
+        reserved = set(state.data['read_sources']) | new_sources
         for query, ranking in groups:
             ordered = _preview_order(ranking, candidates, originals, chosen, recent_sources)
             for index, _ in ordered:
                 row = candidates[index]
+                if len(reserved) >= state.config.max_read_sources and row['source_id'] not in reserved:
+                    row = next((copy for sid, copy in row.get('copies', {}).items() if sid in reserved), None)
+                    if row is None:
+                        continue
                 sid = row['source_id']
                 location = (sid,row['block'],row['start'],row['end'])
                 if (location in locations or len(row['text']) > min(allowance,remaining)
@@ -474,9 +486,6 @@ def _allocate_previews(state, store, plan, cache, pools, max_chars):
                                and s['start']<row['end'] and s['end']>row['start']
                                for c in chosen for s in c['spans'])
                         or any(normalized(row['text']) in old for old in known_texts)):
-                    continue
-                if (sid not in state.data['read_sources'] and sid not in new_sources
-                        and len(state.data['read_sources'])+len(new_sources) >= state.config.max_read_sources):
                     continue
                 candidate = _preview(state, store, plan, cache.marks, row, chosen, slot, query,
                                      min(allowance,remaining))

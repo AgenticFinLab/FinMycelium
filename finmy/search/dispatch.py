@@ -6,7 +6,7 @@ from .finish_action import finish
 from .inspection import pending_passages, require_decisions, unpresented_passages
 from .memory import recall_memory
 from .protocol import normalize_read_cursor
-from .source_recovery import record_source_recovery
+from .source_recovery import record_source_recovery, recovery_steps
 
 
 def execute(
@@ -38,7 +38,6 @@ def execute(
     if decision_policy.v2(state) and research:
         return _research(state, tools, action, derive_input, proposals)
     feedback = dispatch(state, tools, action, derive_input=derive_input)
-    record_source_recovery(state, action, feedback)
     if gain_enabled and state.data.get('status') in ('finished', 'insufficient'):
         research_gain.close_pending(state)
     return feedback
@@ -81,6 +80,7 @@ def _review(
             offered_targets=semantic_review_targets,
             classification_offer=classification_offer,
             repair_only=proposals is not None and proposals.repair_only,
+            gain_recall=action.get('action') == 'recall' and action.get('type') == 'gain',
         )
         action = finalization.prepare_finish(state, action)
     if pending is not None:
@@ -107,7 +107,6 @@ def _research(state, tools, action, derive_input, proposals):
     else:
         action = decision_policy.resolve_question(state, action)
     feedback = dispatch(state, tools, action, derive_input=derive_input)
-    record_source_recovery(state, action, feedback)
     if not feedback.get('operation_deferred'):
         decision_policy.reopen_question(state, action)
     if decision_policy.enabled(state) and not feedback.get('operation_deferred'):
@@ -196,15 +195,19 @@ def dispatch(state, tools, action, *, derive_input):
                 )
             )
     if kind == 'search':
-        return directions.execute_research(
+        result = directions.execute_research(
             state,
             action,
             lambda: tools.search(action['query'], provider_queries=action.get('provider_queries')),
         )
+        record_source_recovery(state, action, result)
+        return result
     if kind == 'read_source':
         mode = action.get('reading_mode', 'auto')
         options = {'reading_mode': mode} if state.config.adaptive_reading.get('enabled', False) else {}
-        return directions.execute_research(
+        # The read changes which cursor is offered next. Keep the pre-read targets.
+        offered = recovery_steps(state) if state.data.get('source_recovery') else ()
+        result = directions.execute_research(
             state,
             action,
             lambda: tools.read_source(
@@ -216,5 +219,7 @@ def dispatch(state, tools, action, *, derive_input):
                 **options,
             ),
         )
+        record_source_recovery(state, action, result, offered=offered)
+        return result
 
     return finish(state, action, derive_input=derive_input)
