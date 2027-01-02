@@ -252,6 +252,28 @@ def _known_passages(state, store, action, selected):
     return marks, known, known_texts
 
 
+_YEAR = re.compile(r'\b(?:19|20)\d{2}\b')
+_YEAR_RANGE = re.compile(r'\b((?:19|20)\d{2})[-–/](\d{2}|\d{4})\b(?![-/]\d)')
+
+
+def _reporting_year(phrase):
+    """Map a single consecutive fiscal range to the year on the closing report."""
+    ranges = _YEAR_RANGE.findall(phrase)
+    if len(ranges) == 1:
+        start, end = ranges[0]
+        closing = str(int(start) + 1)
+        if closing.endswith(end):
+            return closing
+    return None
+
+
+def _identifiers(text):
+    """Preserve complete codes and grouped amounts instead of matching their suffixes."""
+    refs = re.findall(r'\b(?:[a-z]+[-/]?)?\d{1,3}(?:,\d{3})+\b|\b(?:[a-z]+[-/]?)?\d{3,}\b',
+                      text.casefold())
+    return {r.replace(',', '') for r in refs if not _YEAR.fullmatch(r)}
+
+
 def _index_cache(state, store, plan, action, selected, unread_only) -> _CacheIndex:
     """Collect eligible windows in catalog order, keeping offsets on immutable versions."""
     from .coverage import normalized
@@ -262,6 +284,8 @@ def _index_cache(state, store, plan, action, selected, unread_only) -> _CacheInd
 
     candidates = []
     candidate_texts, inspected_texts = {}, set()
+    expected = state.data['task'].get('retrieval_constraints', {})
+    subjects = plan['entities'] or plan['focal_people']
     marks, known, known_texts = _known_passages(state, store, action, selected)
     for sid, entry in state.data['sources'].items():
         version = entry.get('version')
@@ -275,18 +299,43 @@ def _index_cache(state, store, plan, action, selected, unread_only) -> _CacheInd
         scope = dict(doc.get('metadata', {}).get('evidence_scope', {}))
         if metadata.get('published_at'):
             scope['published_at'] = metadata['published_at']
+        # Identify a report by its title and short front matter. Publication
+        # dates are not reporting periods and incidental body mentions stay local.
+        blocks = doc['blocks']
+        title = normalized(entry.get('title') or '')
+        front = [b['text'] for b in blocks[:4] if len(b['text']) <= 160
+                 and not b['text'].rstrip().endswith(('.', '?', '!', '。'))]
+        cover = ' '.join([title, doc.get('metadata', {}).get('title') or '', *front])
+        linked = any(mentions(cover, name) for name in subjects)
+        cover_years = frozenset(_YEAR.findall(cover))
         windows = list(passage_windows(doc,min(1600,state.config.max_read_chars)))
         continuations = continuation_links(doc, windows, [m for m in marks if m['source_id']==sid],
                                            excluded_ranges(state,sid,version), plan)
         for wi, window in enumerate(windows):
             plain=normalized(window['text'].lstrip('#> '))
-            title=normalized(entry['title'])
             if window['heading'] or (plain and title and plain in title):
                 continue
-            if metadata_conflict(state.data['task'].get('retrieval_constraints', {}),
-                    dict(scope, **doc['blocks'][window['block']].get('evidence_scope', {})),
-                    state.config.publication_start, state.config.publication_end):
+            block = blocks[window['block']]
+            if block.get('cells') and all(c.get('header') for c in block['cells']):
                 continue
+            actual = dict(scope, **block.get('evidence_scope', {}))
+            if metadata_conflict(expected, actual, state.config.publication_start, state.config.publication_end):
+                continue
+            identified = linked or any(expected.get(k) and expected[k] == actual.get(k)
+                                       for k in ('entity_id', 'event_id'))
+            years = cover_years.union(str(actual[k])[:4] for k in ('activity_start', 'activity_end')
+                                      if _day(actual.get(k)))
+            # Local context is searchable, never spliced into the returned original.
+            headers = [blocks[h]['text'] for h in window['headers']
+                       if window['table'] is not None and h != window['block']]
+            # A section can last hundreds of blocks. Only a direct heading,
+            # an interview question or this table's headers can stand in for
+            # missing words in the row itself.
+            previous = blocks[window['block'] - 1]['text'].strip() if window['block'] else ''
+            if len(previous) <= 400 and previous.endswith(('?', '？')):
+                headers.append(previous)
+            adjacent = bool(headers) or previous == window['section']
+            local = ' '.join([window['section'], *headers]).strip()
             # Subtract selected marks, not the whole source's visited flag.
             for a,b in unread_ranges(window['block'],window['start'],window['end'],
                                      own_marks + (current if unread_only else [])):
@@ -302,11 +351,18 @@ def _index_cache(state, store, plan, action, selected, unread_only) -> _CacheInd
                 if (not text.strip() or text.rstrip().rstrip('\"”’').endswith(('?', '？'))
                         or len(text) > min(1600,state.config.max_read_chars)):
                     continue
-                fingerprint = normalized(text)
-                if any(fingerprint in old for old in known_texts):
+                plain = normalized(text)
+                if any(plain in old for old in known_texts):
                     continue
+                passage = text + ' ' + local
+                subject = any(mentions(passage, n) for n in subjects)
+                person = any(mentions(passage, n) for n in plan['focal_people'])
+                # Do not let an anonymous mirror hide the same words under a
+                # relevant heading. Identical text still gets only one preview.
+                fingerprint = (plain, local, adjacent, identified, years)
                 row = dict(source_id=sid, version=version, block=window['block'], start=a, end=b,
-                           text=text, continuation=continuations.get(wi),
+                           text=text, continuation=continuations.get(wi), local=local, adjacent=adjacent,
+                           subject=subject, identified=identified, person=person, years=years,
                            unread=bool(list(unread_ranges(window['block'], a, b, current))))
                 # Rank the wording once. Source slots can run out between offers.
                 if fingerprint in candidate_texts:
@@ -343,52 +399,185 @@ def _gap_queries(state, topics, variants, index, focus):
     return directions
 
 
+# Each family represents one concept, regardless of how many variants match.
+_QUERY_ALIASES = (
+    'condition conditions conditional consent require required stipulated unless',
+    'decision decisions decide decided approve approved',
+    'outcome outcomes completed completion impact result results',
+)
+
+
+def _cache_query_terms(state, plan, names):
+    """Separate the requested attributes from task names and generated question text."""
+    from functools import cache
+    from .budget import tokens
+    from .topic import SYNONYMS
+
+    name_terms = set(tokens(' '.join(names)))
+    # A generated scope question repeats the whole event title. Keep just
+    # the requested facet. Descriptive labels must not replace explicit queries.
+    requirements = (state.data.get('scope_contract') or {}).get('requirements', [])
+    bases = {r['question']: r['basis'] for r in requirements
+             if r['question'].startswith('What original evidence establishes ')
+             and r.get('basis') and r['basis'] in r['question']}
+    families = [*SYNONYMS, *(set(a.split()) for a in _QUERY_ALIASES)]
+    aliases = {}
+    for family in families:
+        group = frozenset(family).union(*(aliases.get(t, ()) for t in family))
+        aliases.update(dict.fromkeys(group, group))
+
+    task = state.data['task']
+    title = task.get('catalog', {}).get('event_name') or task.get('target_name', '')
+    person = task.get('catalog', {}).get('person_name')
+    personal = f'What actions or statements by {person} are evidenced in {title}?' if person else None
+    task_query = task['query_text']
+    if requirements and title:
+        # Do not retrieve against instructions, excluded subjects or URLs in the brief.
+        bases[task_query] = ' '.join([title, *plan['facets']])
+        if personal:
+            bases[personal] = title
+
+    @cache
+    def concepts(query):
+        phrase = bases.get(query, query.removeprefix('What original evidence establishes '))
+        phrase = re.sub(r"['’]s\b", " ", phrase, flags=re.I)
+        # The suffix of a fiscal year (e.g. 2007-08) is not an attribute.
+        if closing := _reporting_year(phrase):
+            phrase = _YEAR_RANGE.sub(closing, phrase)
+        terms = set(tokens(phrase)) - name_terms
+        return {aliases.get(t, frozenset([t])) for t in terms}
+
+    return concepts, bases, personal
+
+
+def _local_pair(row, attributes):
+    """A report can mention two parts of a scope clause in unrelated sentences."""
+    from .budget import tokens
+    from .evidence import closed_sentences
+
+    text = row['text']
+    context = set(tokens(row['local'])) if row['adjacent'] else set()
+    left = 0
+    for right in [*(end for _, end in closed_sentences(text)), len(text)]:
+        if right > left:
+            words = context.union(tokens(text[left:right]))
+            if sum(not group.isdisjoint(words) for group in attributes) >= 2:
+                return True
+        left = right
+    return False
+
+
 def _rank_pools(state, action, plan, names, index):
-    """Rank per query. Preserve the task's persisted rotation and slot order."""
+    """Combine topic and attribution before pruning. Keep weak leads out of directed reads."""
     from .budget import rank_blocks, tokens
-    from .topic import words
+    from .topic import GENERIC
 
     candidates = index.candidates
-    all_indexes = list(range(len(candidates)))
     checks = action.get('fact_checks', state.data.get('fact_checks', []))
     questions = [c['question'] for c in checks if c['status'] != 'supported']
-    # A rendered ledger gap is the same question, not a second retrieval request.
     questions += [g for g in action.get('gaps', []) if not any(
         g == c['question'] or g.startswith(c['question']+':') for c in checks)]
     active = action.get('question') or action.get('query')
     variants = list(dict.fromkeys(([active] if active else []) + list(action.get('provider_queries',{}).values())))
-    name_terms = set(tokens(' '.join(names)))
-    def focus(query):
-        terms = words(query) - name_terms
-        # Task-triggered vocabulary expansion, with equal treatment of aspects.
-        for group in ('condition conditions conditional consent require required stipulated unless',
-                      'decision decisions decide decided approve approved',
-                      'outcome outcomes completed completion impact result results'):
-            aliases = set(group.split())
-            if terms & aliases:
-                terms |= aliases
-        return terms
-    def ranked(query):
-        ranks = rank_blocks({'blocks':all_indexes}, {'blocks':candidates},
-                            [' '.join(sorted(focus(query)))], focused=True, query_coverage=True)
-        return ranks[0]['ranking'] if ranks else []
+    concepts, bases, personal = _cache_query_terms(state, plan, names)
+    task = state.data['task']
+    task_query = task['query_text']
+    # A single-word counterparty can be present in the event title but
+    # absent from the saved name list. Require another topical hit with it.
+    title = task.get('catalog', {}).get('event_name') or task.get('target_name', '')
+    title_terms = set() if plan['entities'] else set(tokens(title)) - GENERIC - set(tokens(' '.join(names)))
 
-    topics = questions + plan['facets'] + [state.data['task']['query_text']]
-    directions = _gap_queries(state, topics, variants, index, focus)
+    def focus(query):
+        return set().union(*concepts(query))
+
+    # Batch queries to tokenize the corpus only once in BM25. rank_blocks
+    # collapses identical term sets, so map by terms rather than list position.
+    directed = bool(action.get('question'))
+    # Keep confirmed clauses intact. Splitting them again at conjunctions
+    # can turn a qualification into an independent one-word reading request.
+    scoped = [q for q in bases if q not in (task_query, personal)]
+    topics = questions + (scoped or [*plan['facets'], task_query])
+    directions = [] if directed else _gap_queries(state, topics, variants, index, focus)
+    queries = variants + directions + ([] if directed else [task_query])
+    blocks = [dict(text=c['text'] + ' ' + c['local']) for c in candidates]
+    bags = [set(tokens(b['text'])) for b in blocks]
+    content = [bag if c['adjacent'] or not c['local'] else set(tokens(c['text']))
+               for c, bag in zip(candidates, bags)]
+    # A single report date is a soft document signal. Comparisons across
+    # multiple years also need lexical coverage of the individual dates.
+    periods = {q: {t for t in focus(q) if _YEAR.fullmatch(t)} for q in queries}
+    texts = {q: ' '.join(sorted(focus(q) - years if len(years) == 1 else focus(q)))
+             for q, years in periods.items()}
+    ranks = rank_blocks({'blocks': list(range(len(blocks)))}, {'blocks': blocks},
+                        texts.values(), query_coverage=True)
+    scores = {row['query']: row['ranking'] for row in ranks}
+    weak = []
+
+    def ranked(query):
+        years = periods[query]
+        attributes = [g for g in concepts(query) if not g <= years]
+        scope_clause = query in scoped and len(attributes) > 1
+        phrase = bases.get(query, query)
+        closing = _reporting_year(phrase)
+        identifiers = _identifiers(phrase)
+        translated = query in action.get('provider_queries', {}).values() and not query.isascii()
+        result, hints = [], []
+        lexical = scores.get(texts[query], [])
+        exact = set()
+        if identifiers:
+            # Grouped and ungrouped amounts can tokenize differently. Keep
+            # strong topic matches even when the amount itself is absent.
+            exact = {i for i, c in enumerate(candidates) if not identifiers.isdisjoint(_identifiers(c['text']))}
+            lexical = (dict.fromkeys(sorted(exact), 0) | dict(lexical)).items()
+        elif query == personal:
+            # The event title can omit the action. A co-mention is still a
+            # useful lead, unlike "statements" in a financial report heading.
+            by_index = dict(lexical)
+            lexical = [(i, by_index.get(i, 0)) for i, row in enumerate(candidates) if row['person']]
+        for i, score in lexical:
+            row, bag = candidates[i], bags[i]
+            hits = sum(not group.isdisjoint(bag) for group in attributes)
+            linked = row['subject'] or row['identified']
+            personal_match = query == personal and linked and row['person']
+            if identifiers and i not in exact and (hits < 2 or _identifiers(row['text'])):
+                continue
+            if not (i in exact or personal_match or any(not g.isdisjoint(content[i]) for g in attributes)):
+                continue
+            # Unknown identity is not a veto: retain exact references and
+            # strong multi-term matches, including source-language variants.
+            specific = hits >= 2 and (hits == len(attributes) or translated or bool(title_terms & bag))
+            topical = hits >= 2 or len(attributes) == 1 or row['subject']
+            # Count a matching period once, at most one average topic term.
+            # A calendar year alone must not make a window topical.
+            if len(years) == 1 and (years & bag or years & row['years']):
+                score += score / max(1, len(attributes))
+            report_match = hits >= 2 and closing in row['years']
+            relevance = (i in exact, linked, hits >= 2, report_match, score,
+                         row['subject'], row['identified'], row['person'])
+            strong = specific or (linked and topical)
+            if scope_clause and strong:
+                strong = hits >= 2 and _local_pair(row, attributes)
+            if i in exact or personal_match or strong:
+                result.append((i, relevance))
+            elif linked:
+                hints.append((i, relevance))
+        if hints:
+            weak.append((query, hints))
+        return result
+
     current = [(q, ranked(q)) for q in variants]
+    if directed:
+        return [('current', current)]
     breadth = [(q, ranked(q)) for q in directions]
     exploration = [('Related continuation', [(i,1) for i,c in enumerate(candidates) if c['continuation']])]
-    exploration += [(state.data['task']['query_text'], ranked(state.data['task']['query_text']))]
+    exploration += [(task_query, ranked(task_query)), *weak]
     # Broad source-local leads are a fallback in the exploration slot, never a
     # fixed person/statement priority. Both corporate and individual acts qualify.
     predicates = re.compile(r'\b(?:said|says|told|explained|approved|announced|required|stipulated|'
                             r'received|completed|paid|delivered|signed|subject to)\b|表示|批准|完成|支付|要求|同意', re.I)
     exploration += [('Task-linked original', [(i,1) for i,c in enumerate(candidates)
                       if any(mentions(c['text'],n) for n in names) and predicates.search(c['text'])])]
-    pools = [('current',current), ('task_gap',breadth), ('exploration',exploration)]
-    if action.get('question'):
-        pools = [('current',current)]
-    return pools
+    return [('current',current), ('task_gap',breadth), ('exploration',exploration)]
 
 
 def _preview(state, store, plan, marks, row, chosen, slot, query, limit):
@@ -435,24 +624,26 @@ def _preview(state, store, plan, marks, row, chosen, slot, query, limit):
 
 def _preview_order(ranking, candidates, originals, chosen, recent_sources):
     """Reuse novelty against saved originals, but compare with this offer on every pass."""
+    from itertools import groupby
+    from operator import itemgetter
     from .coverage import overlap
 
-    for index, _ in ranking:
+    def secondary(item):
+        index, _ = item
         row = candidates[index]
         if 'novelty' not in row:
             row['novelty'] = 1 - overlap(row['text'], originals)
-
-    def order(item):
-        index, score = item
-        row = candidates[index]
-        duplicate = row['novelty'] < .5
         similar = overlap(row['text'], [s['text'] for c in chosen for s in c['spans']]) > .7
         return (
-            duplicate, similar, row['source_id'] in {c['source_id'] for c in chosen},
-            row['source_id'] in recent_sources, not row['unread'], -score, -row['novelty'], index,
+            row['novelty'] < .5, similar, row['source_id'] in {c['source_id'] for c in chosen},
+            row['source_id'] in recent_sources, not row['unread'], -row['novelty'], index,
         )
 
-    return sorted(ranking, key=order)
+    # Expensive overlap comparisons are only needed to break relevance ties.
+    score = itemgetter(1)
+    for _, items in groupby(sorted(ranking, key=score, reverse=True), score):
+        tied = list(items)
+        yield from (sorted(tied, key=secondary) if len(tied) > 1 else tied)
 
 
 def _allocate_previews(state, store, plan, cache, pools, max_chars):
