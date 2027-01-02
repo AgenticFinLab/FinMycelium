@@ -243,6 +243,12 @@ def _path_feedback(state, action, rid, row):
 def execute_research(state, action, operation):
     if not getattr(state.config, 'research_direction', {}).get('enabled', False):
         return operation()
+    from .scope_schedule import schedule
+
+    # Also protect direct dispatch and runs with optional fallback selection off.
+    plan = schedule(state)
+    if plan and (reason := plan.check(action)):
+        return dict(kind='scope_schedule', operation_deferred=True, hint=reason)
     rid, row = find_direction(state, action)
     feedback = _path_feedback(state, action, rid, row)
     if feedback:
@@ -251,6 +257,8 @@ def execute_research(state, action, operation):
     marks_before = [loc(m) for m in state.data.get('priority_passages', [])]
     sources_before = set(state.data['sources'])
     result = operation()
+    if plan and not result.get('operation_deferred'):
+        result = dict(result, requirement_id=plan.names[action['question']])
     record_attempt(state, action, rid, row, result, marks_before=marks_before, sources_before=sources_before)
     # Never settle returned text until the next evidence review. Empty returns
     # and discovery-only operations were classified above.

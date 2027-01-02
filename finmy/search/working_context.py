@@ -393,6 +393,7 @@ def _add_workspace(state, context, decision):
     if state.data.get('scope_contract'):
         from .question_plan import research_steps
         from .scope import coverage, targets
+        from .scope_schedule import schedule
 
         report = coverage(state)
         context['core_scope'] = dict(
@@ -411,10 +412,20 @@ def _add_workspace(state, context, decision):
                 'Use insufficient if a required question still lacks original support. Secondary gaps alone allow delivery.'
             ),
         )
+        plan = schedule(state, report)
+        if plan:
+            core = context['core_scope']
+            core['schedule'] = plan.project(core['requirements'], finalizing=finalizing)
         if not finalizing:
-            context['next_research_steps'] = research_steps(state)
+            context['next_research_steps'] = research_steps(state, report=report, plan=plan)
     if gain_enabled:
         context['research_workspace'] = decision_policy.workspace_view(state, finalizing=finalizing)
+        scheduling = context.get('core_scope', {}).get('schedule')
+        if scheduling and not finalizing:
+            workspace = context['research_workspace']
+            workspace['goal'] = dict(
+                question=scheduling['assigned_question'], objective='Use the eligible questions in core_scope.'
+            )
         context['information_gain_guidance'] = research_gain.guidance(state)
         reset = reflexion.offer(state, finalizing=finalizing)
         if reset:

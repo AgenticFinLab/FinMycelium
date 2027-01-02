@@ -56,6 +56,26 @@ def test_review_links_only_new_intersections_to_the_original_read(state):
     assert 'gain_ids' not in attempt and 'question_id' not in attempt
 
 
+@pytest.mark.parametrize('outcome', ['gain', 'no_gain'])
+def test_first_classification_settles_the_original_read_once(state, outcome):
+    rid = read(state, 'Who signed?')
+    row = state.data['research_directions'][rid]
+    claim = mark(3, 5)
+    progress = dict(history=[], unclassified_ranges=[claim])
+    state.data['substantive_progress'] = progress
+    state.data['usage']['model'] = 3
+    directions.reconcile(state)
+    assert row['attempts'][0]['outcome'] is None and row['consecutive_no_gain'] == 0
+
+    state.data['usage']['model'] = 4
+    progress['unclassified_ranges'] = []
+    progress['history'].append(dict(call=4, accepted=[claim] if outcome == 'gain' else []))
+    directions.reconcile(state)
+    directions.reconcile(state)
+    reviews = [e for e in state.events if e['action'] == 'direction_review']
+    assert [(e['origin_call'], e['resolved_call'], e['outcome']) for e in reviews] == [(2, 4, outcome)]
+
+
 def test_immediate_search_does_not_invent_a_question_from_query(state):
     action = dict(action='search', query='filing date')
     rid, row = directions.find_direction(state, action)

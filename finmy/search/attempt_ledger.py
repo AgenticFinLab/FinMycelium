@@ -127,6 +127,11 @@ def reconcile(state, pending=()):
         else [loc(m) for m in state.data.get('priority_passages', [])]
     )
     waiting = [loc(p) for p in pending]
+    # A kept passage can receive its first gain classification on a later call.
+    if research_gain.enabled(state):
+        waiting.extend(
+            loc(p) for p in state.data.get('substantive_progress', {}).get('unclassified_ranges', [])
+        )
     # A located gain awaiting semantic comparison must be attributed back to
     # its original read after comparison, not marked no_gain prematurely.
     waiting.extend(
@@ -189,6 +194,8 @@ def record_attempt(state, action, rid, row, result, *, marks_before, sources_bef
     if getattr(state.config, 'research_direction', {}).get('version') == 'v2':
         a['question'] = action.get('question')
         a['direction_id'] = rid
+        if 'requirement_id' in result:
+            a['requirement_id'] = result['requirement_id']
     if op == 'read_source':
         a['ranges'] = [
             list(loc(dict(source_id=sid, version=version, **{k: r[k] for k in ('block', 'start', 'end')})))
@@ -229,6 +236,7 @@ def record_attempt(state, action, rid, row, result, *, marks_before, sources_bef
             operation=op,
             outcome=a['outcome'],
             origin_call=a['call'],
+            **({'requirement_id': a['requirement_id']} if 'requirement_id' in a else {}),
             question_id=fact_memory_id(action['question']) if action.get('question') else None,
             consecutive_no_gain=row['consecutive_no_gain'],
         )

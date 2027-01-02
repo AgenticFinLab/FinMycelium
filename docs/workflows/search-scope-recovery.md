@@ -24,6 +24,25 @@ originals. PDF pages are one-based parser pages, not printed page labels. Normal
 seed fragments remain navigation clues. Compare archive number, reporting year,
 title and target passage before recording support.
 
+## Question scheduling
+
+In question-driven v2 searches, each original confirmed requirement has a hard
+limit of eight executed actions per run. A search and a read each cost one.
+Provider requests, model calls and distinct sources retain their own limits.
+Renames, alternate paths, new direction IDs, gains, recovery and checkpoint
+resumes keep the original count. Rejected proposals and deferred operations
+do not consume a slot. Only the executed choice counts when using a fallback.
+
+Start with uncovered, untried questions. One immediate read of a search result
+may stay with the same question. Use the original question or its fact ID for
+each action and put narrower intent in the query or gap. After this first pass
+the agent can choose among remaining gaps. A passage can support several
+questions while its acquisition is charged once. The final read still receives
+evidence review. Even the last open question cannot receive a ninth action.
+
+An untried secondary question may use the same bounded recovery window as a
+core gap. Its delivery status remains optional.
+
 ## One recovery path
 
 The existing question-linked `source_recovery` ledger is shared by normal finish

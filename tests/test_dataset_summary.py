@@ -169,9 +169,10 @@ def test_agent_mode_completion_uses_same_summary_path(tmp_path):
         sid = context['sources'][0]['source_id']
         if len(steps) == 2: return {'action':'read_source','source':sid}
         review = review_sources(context, [sid])
+        # The same notice answers the explicit "Appointment" scope item too.
         checks = [dict(question=r['question'], status='supported', source_ids=[sid],
                        evidence=review['priority_passages'], detail=APPOINTMENT)
-                  for r in context['core_scope']['requirements'] if r['required']]
+                  for r in context['core_scope']['requirements']]
         gains = [dict(ref, kind='new', detail=APPOINTMENT) for ref in review['priority_passages']]
         return {'action':'finish','source_ids':[sid],'gaps':['Exact date unverified'],'reason':'supported',
                 **({'fact_checks': checks, 'information_gain': gains} if gains else {}), **review}

@@ -375,6 +375,8 @@ def _request(state, model, context):
 
 def _persist_decision(state, model, context, raw, presented_chars):
     """A paid decision survives a crash before its action is committed."""
+    from .scope_schedule import bind_assignment
+
     try:
         action = parse_action(raw)
         if classification.batch(context) and action.get('action') not in (
@@ -390,6 +392,7 @@ def _persist_decision(state, model, context, raw, presented_chars):
     reflection = action.pop('strategy_reflection', None) if isinstance(action, dict) else None
 
     action = stopping.adjust_finish(state, context, action)
+    action = bind_assignment(state, context, action)
     pending = dict(
         action=deepcopy(action),
         reflection=reflection,

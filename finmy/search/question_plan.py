@@ -241,7 +241,7 @@ def _question_step(state, check, checks, cached_candidates, query_read_feedback)
     return None
 
 
-def research_steps(state, checks=None):
+def research_steps(state, checks=None, *, report=None, plan=None):
     """One question-driven route for ordinary decisions and a proposed finish.
 
     These are navigation suggestions, never evidence judgments or tool execution.
@@ -250,17 +250,21 @@ def research_steps(state, checks=None):
     from .progress import query_read_feedback
     from .retrieval import cached_candidates
     from .scope import coverage, ordered_checks
+    from .scope_schedule import schedule
 
     checks = ordered_checks(state, checks)
-    report = coverage(state, checks=checks)
+    report = report or coverage(state, checks=checks)
+    plan = plan or schedule(state, report)
     missing = {
         q
         for r in (report or {}).get('requirements', [])
-        if r['required'] and r['status'] != 'supported'
+        if (plan or r['required']) and r['status'] != 'supported'
         for q in [r['question'], *r['questions']]
     }
     steps = []
     for check in checks:
+        if plan and plan.owner(check) not in plan.eligible:
+            continue
         if check['status'] == 'supported' and not missing.intersection(
             {check['question'], *check.get('replaces', [])}
         ):

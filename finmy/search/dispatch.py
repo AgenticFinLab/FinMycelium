@@ -108,6 +108,8 @@ def _research(state, tools, action, derive_input, proposals):
         action = decision_policy.resolve_question(state, action)
     feedback = dispatch(state, tools, action, derive_input=derive_input)
     if not feedback.get('operation_deferred'):
+        if 'requirement_id' in feedback:
+            action['requirement_id'] = feedback.pop('requirement_id')
         decision_policy.reopen_question(state, action)
     if decision_policy.enabled(state) and not feedback.get('operation_deferred'):
         state.data['research_policy_rejections'] = 0

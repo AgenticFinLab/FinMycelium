@@ -99,6 +99,7 @@ FIELDS = (
     'finish_gap_review',
     'finish_delivery_review',
     'scope_contract',
+    'question_deferrals',
     'person_evidence',
     'source_lead_review',
     'proposed_gap_notes',

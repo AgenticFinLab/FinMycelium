@@ -364,11 +364,12 @@ def _lead_cases(state, checks, core):
     return cases
 
 
-def _add_gap_cases(state, checks, core, cases):
+def _add_gap_cases(state, checks, core, cases, untried=()):
     """Reuse lead cases first, then look for outstanding requirements in cache."""
     for check in checks:
-        if len(cases) >= SOURCE_RECOVERY_CASES and check['question'] not in core:
-            break
+        fresh = check['question'] in untried
+        if len(cases) >= SOURCE_RECOVERY_CASES and check['question'] not in core and not fresh:
+            continue
         if any(check['question'] in _recovery_names(state, c) for c in cases):
             continue
         candidates = _recovery_cached(state, check['question'])
@@ -380,11 +381,11 @@ def _add_gap_cases(state, checks, core, cases):
                 candidate = _recovery_source_candidate(state, sid, check['question'])
                 if candidate and sid not in {c['source_id'] for c in candidates}:
                     candidates.append(candidate)
-        if candidates or check['question'] in core:
+        if candidates or check['question'] in core or fresh:
             cases.append(
                 dict(
                     case_id='source-recovery-' + digest(check['question'])[:16],
-                    kind='core_gap' if check['question'] in core else 'cached_gap',
+                    kind='core_gap' if check['question'] in core else 'untried_gap' if fresh else 'cached_gap',
                     status='pending',
                     question=check['question'],
                     question_aliases=[check['question'], *check.get('replaces', [])],
@@ -406,8 +407,10 @@ def prepare_source_recovery(state):
     ):
         return saved_recovery
     from .scope import coverage, ordered_checks
+    from .scope_schedule import schedule
 
     report = coverage(state)
+    plan = schedule(state, report)
     core = {
         q
         for r in (report or {}).get('requirements', [])
@@ -420,7 +423,11 @@ def prepare_source_recovery(state):
         if c['status'] != 'supported' or core.intersection({c['question'], *c.get('replaces', [])})
     ]
     cases = _lead_cases(state, checks, core)
-    _add_gap_cases(state, checks, core, cases)
+    untried = set()
+    if plan:
+        checks = [c for c in checks if plan.owner(c) in plan.eligible]
+        untried = {c['question'] for c in checks if plan.owner(c) in plan.untried}
+    _add_gap_cases(state, checks, core, cases, untried)
     cases.sort(key=lambda c: not bool(core & _recovery_names(state, c)))
     recovery = saved_recovery or dict(started_call=state.data['usage']['model'], cases=[])
     for case in cases:
@@ -489,7 +496,7 @@ def _case_step(state, case):
     if step:
         return step
     if (
-        case['kind'] in {'unavailable_source', 'core_gap', 'cached_gap', 'unread_seed'}
+        case['kind'] in {'unavailable_source', 'core_gap', 'cached_gap', 'unread_seed', 'untried_gap'}
         and not case['search_attempts']
         and state.data['usage']['search'] < state.config.max_search_requests
         and len(state.data['read_sources']) < state.config.max_read_sources
@@ -516,11 +523,23 @@ def recovery_steps(state):
         or call - recovery['started_call'] >= SOURCE_RECOVERY_CALLS
     ):
         return []
+    from .scope_schedule import schedule
+
+    plan = schedule(state)
+    if plan and not plan.eligible:
+        return []
     steps = []
     for case in recovery['cases']:
         if _recovery_skipped(state, case) or _recovery_complete(state, case):
             continue
         step = _case_step(state, case)
+        if step and plan:
+            if not step.get('question'):
+                step['question'] = plan.questions[plan.eligible[0]]
+            if plan.owner(step) not in plan.eligible and plan.owner(step) != plan.follow_up:
+                continue
+            if plan.check(dict(step, action=step['remedy'])):
+                continue
         if step is not None:
             steps.append(step)
     return steps

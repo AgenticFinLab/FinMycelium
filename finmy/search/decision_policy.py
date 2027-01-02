@@ -15,6 +15,7 @@ from .question_plan import reopen_question as reopen_question
 from .question_plan import research_steps as research_steps
 from .question_plan import resolve_question as resolve_question
 from .research_direction import question_driven, source_id
+from .scope_schedule import schedule
 from .structural_memory import links
 
 REVIEW_FIELDS = {'priority_passages', 'fact_checks', 'passage_exclusions'}
@@ -124,7 +125,12 @@ def choose(state, action, *, proposals=None):
     proposals = proposals or Proposals(state, action)
     rejected = proposals.rejected
     path_rejected = False
+    plan = schedule(state)
     for which, chosen in proposals.valid:
+        # A change of assignment is not an exhausted evidentiary path.
+        if plan and (reason := plan.check(chosen)):
+            rejected.append(dict(candidate=which, reason=reason, kind='scope_schedule'))
+            continue
         blocked = research_path.guard(state, chosen)
         if blocked:
             path_rejected = True
@@ -169,6 +175,8 @@ def _reject_proposals(state, proposals, rejected, path_rejected):
                 'send query without location/block/offset. For a cursor send location without '
                 'query. Put the factual question in question. This was not a failed source.'
             )
+    elif any(r.get('kind') == 'scope_schedule' for r in rejected):
+        feedback['hint'] = 'Use an eligible original question from core_scope for the action and fallback, or finish.'
     elif not path_rejected:
         feedback['hint'] = 'Check the remaining tool budgets. Choose an available action or finish with gaps.'
     state.trace(dict(action='research_actions_rejected', **{k: v for k, v in feedback.items() if k != 'kind'}))

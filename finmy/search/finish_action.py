@@ -55,13 +55,22 @@ def finish(state, action, *, derive_input):
             hint='Settle offered semantic reviews before finishing. '
             'Pending work has a bounded review allowance; it is not substantive gain.',
         )
-    feedback = require_source_leads(state)
-    if feedback:
-        return feedback
     from .scope import coverage
+    from .scope_schedule import schedule
 
     scoped = coverage(state)
-    steps = [] if scoped and scoped['ready'] else source_recovery_steps(state, prepare=True)
+    plan = schedule(state, scoped)
+    if not plan or plan.eligible:
+        feedback = require_source_leads(state)
+        if feedback:
+            if plan:
+                for step in feedback['next_steps']:
+                    step['question'] = plan.questions[plan.eligible[0]]
+            return feedback
+    # An untried secondary question can use the single existing recovery window.
+    # It does not change which requirements are mandatory for publication.
+    ready = scoped and scoped['ready'] and not (plan and plan.untried)
+    steps = [] if ready or (plan and not plan.eligible) else source_recovery_steps(state, prepare=True)
     if steps:
         return dict(
             kind='source_recovery_pending',

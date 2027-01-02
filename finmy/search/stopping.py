@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from . import decision_policy, research_gain
 from .policy_limits import NO_PROGRESS_LIMIT, SOFT_FINALIZATION, finalization_reserve
+from .scope_schedule import schedule
 
 
 def pending_review_available(state):
@@ -73,6 +74,12 @@ def evaluate(state, *, finalize=False) -> Decision:
     remaining_model = state.config.max_model_calls - state.data['usage']['model']
     gain_enabled = research_gain.enabled(state)
     finalization_reason = _stop_reason(state, remaining_model, gain_enabled, finalize)
+    if not finalization_reason or finalization_reason in SOFT_FINALIZATION:
+        plan = schedule(state)
+        if plan and plan.closed and not pending_review_available(state):
+            # A finish call still sees and classifies the last acquired passages.
+            # Neither a soft recovery nor a renamed gap can renew the allowance.
+            return Decision(remaining_model, gain_enabled, 'scope_research_closed', [])
     recovery_steps = source_recovery_steps(state)
     if finalization_reason in SOFT_FINALIZATION and (recovery_steps or pending_review_available(state)):
         finalization_reason = 'context_limit' if finalize else None
@@ -81,6 +88,8 @@ def evaluate(state, *, finalize=False) -> Decision:
 
 
 def resume_research(state, context) -> bool:
+    if context.get('finalization_reason') == 'scope_research_closed':
+        return False
     if (
         context.get('finalization_reason') in SOFT_FINALIZATION
         or state.data.get('finalization_trigger') in SOFT_FINALIZATION
