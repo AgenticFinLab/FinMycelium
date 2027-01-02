@@ -195,3 +195,19 @@ def test_weak_matches_do_not_fill_read_budget_or_reappear_after_strong_matches(t
     # Filtering is navigation only: the original weak matches remain explicitly readable.
     index=next(i for i,b in enumerate(document['blocks']) if 'Seasonal financing' in b['text'])
     assert 'Seasonal financing' in store.read(sid,block=index)['spans'][0]['text']
+
+
+def test_query_without_hits_keeps_preview_until_an_explicit_cursor_read(tmp_path):
+    state, store, sid, doc = saved(tmp_path, 'Aster financing approved on Tuesday.', max_read_chars=12)
+    hit = store.read(sid, query='financing')
+    first = deepcopy(state.data['sources'][sid]['read_ranges'])
+    miss = store.read(sid, query='zebra')
+    entry = state.data['sources'][sid]
+    assert not miss['spans'] and miss['reading']['match_status'] == 'no_match'
+    assert entry['read_progress']['preview_location'] == hit['reading']['preview_location']
+    assert entry['read_ranges'] == first
+    cursor = store.read(sid, block=0, offset=2)
+    assert 'preview_location' not in entry['read_progress']
+    assert entry['read_progress']['last_location'] == dict(block=0, offset=2)
+    assert entry['read_progress']['next_location'] == cursor['next_location'] == dict(block=0, offset=14)
+    assert entry['read_ranges'][-1] == dict(version=doc['version'], block=0, start=2, end=14)

@@ -130,6 +130,25 @@ def presented_ranges(state, source_id, version):
              if r['source_id'] == source_id and r['version'] == version])
 
 
+def _decided_ranges(state, sid, version):
+    marks = [
+        m for m in state.data.get('priority_passages', [])
+        if m['source_id'] == sid and m['version'] == version
+    ]
+    return marks + excluded_ranges(state, sid, version)
+
+
+def _uncovered_text(sid, version, row, document, covered):
+    """Reserve each gap once, including whitespace, before yielding nonempty text."""
+    block = row['block']
+    gaps = list(unread_ranges(block, row['start'], row['end'], covered))
+    for start, end in gaps:
+        ref = dict(source_id=sid, version=version, block=block, start=start, end=end)
+        covered.append(ref)
+        if document['blocks'][block]['text'][start:end].strip():
+            yield ref
+
+
 def unpresented_passages(state):
     """Derive the presentation queue from existing read locations, never body copies.
 
@@ -145,23 +164,19 @@ def unpresented_passages(state):
         if not version or not entry.get('read_ranges') or store.target_match(sid) == 'mismatch':
             continue
         doc = store.document(sid, version)
-        covered = presented_ranges(state, sid, version) + [
-            m for m in state.data.get('priority_passages', [])
-            if m['source_id'] == sid and m['version'] == version]
-        covered += excluded_ranges(state, sid, version)
+        covered = presented_ranges(state, sid, version) + _decided_ranges(state, sid, version)
         latest = recent.get('spans', []) if (recent.get('source_id') == sid
                    and recent.get('version') == version) else []
         ranges = latest + [r for r in entry['read_ranges'] if r['version'] == version]
         for r in ranges:
-            for start, end in list(unread_ranges(r['block'], r['start'], r['end'], covered)):
-                ref = dict(source_id=sid, version=version, block=r['block'], start=start, end=end)
-                covered.append(ref)
+            for ref in _uncovered_text(sid, version, r, doc, covered):
                 block = doc['blocks'][r['block']]
-                if block['text'][start:end].strip():
-                    is_title = (heading(block) or block['text'].strip().lstrip('# ') == entry['title'])
-                    fresh = any(s['block'] == r['block'] and s['start'] < end and s['end'] > start
-                                for s in latest)
-                    result.append((not fresh, is_title, ref))
+                is_title = heading(block) or block['text'].strip().lstrip('# ') == entry['title']
+                fresh = any(
+                    s['block'] == r['block'] and s['start'] < ref['end'] and s['end'] > ref['start']
+                    for s in latest
+                )
+                result.append((not fresh, is_title, ref))
     return [r for _, _, r in sorted(result, key=lambda x:x[:2])]
 
 
@@ -175,14 +190,8 @@ def pending_passages(state):
         key = (sid, version)
         if key not in covered:
             documents[key] = store.document(sid, version)
-            covered[key] = [m for m in state.data.get('priority_passages', [])
-                            if m['source_id'] == sid and m['version'] == version]
-            covered[key] += excluded_ranges(state, sid, version)
-        for start, end in list(unread_ranges(row['block'], row['start'], row['end'], covered[key])):
-            ref = dict(source_id=sid, version=version, block=row['block'], start=start, end=end)
-            covered[key].append(ref)
-            if documents[key]['blocks'][row['block']]['text'][start:end].strip():
-                result.append(ref)
+            covered[key] = _decided_ranges(state, sid, version)
+        result.extend(_uncovered_text(sid, version, row, documents[key], covered[key]))
     return result
 
 
@@ -259,6 +268,30 @@ def _uncommitted_selection(state, action, shown):
     return False
 
 
+def _record_exclusions(state, action):
+    """Apply exclusions only after the independent selections have been recorded."""
+    items = action['passage_exclusions']
+    accepted, rejected = 0, []
+    if not isinstance(items, dict):
+        rejected.append(dict(reason='passage_exclusions must map shown passage IDs to reasons'))
+    else:
+        ledger = state.data.get('passage_reviews', {})
+        for key, reason in items.items():
+            if (key not in ledger or not isinstance(reason, str)
+                    or not reason.strip() or len(reason) > 300):
+                rejected.append(dict(passage_id=key, reason='Use a shown passage ID and a brief nonempty reason'))
+                continue
+            if _uncommitted_selection(state, action, ledger[key]):
+                ledger[key].pop('excluded_reason', None)
+                rejected.append(dict(passage_id=key, reason=
+                    'Selected original was not saved; correct its evidence fields before '
+                    'excluding the remainder. This passage remains pending; no reread is needed.'))
+                continue
+            ledger[key]['excluded_reason'] = reason
+            accepted += 1
+    return dict(accepted=accepted, rejected=rejected)
+
+
 def commit_evidence(state, action):
     """Commit independent evidence before validating or executing the next tool."""
     if not {'priority_passages', 'fact_checks', 'passage_exclusions'} & action.keys():
@@ -270,26 +303,7 @@ def commit_evidence(state, action):
         report['priority_passages'] = record_passages(state, action['priority_passages'])
     record_checks(state, action.get('fact_checks', []), mark_support=True)
     if 'passage_exclusions' in action:
-        items = action['passage_exclusions']
-        accepted, rejected = 0, []
-        if not isinstance(items, dict):
-            rejected.append(dict(reason='passage_exclusions must map shown passage IDs to reasons'))
-        else:
-            ledger = state.data.get('passage_reviews', {})
-            for key, reason in items.items():
-                if (key not in ledger or not isinstance(reason, str)
-                        or not reason.strip() or len(reason) > 300):
-                    rejected.append(dict(passage_id=key, reason='Use a shown passage ID and a brief nonempty reason'))
-                    continue
-                if _uncommitted_selection(state, action, ledger[key]):
-                    ledger[key].pop('excluded_reason', None)
-                    rejected.append(dict(passage_id=key, reason=
-                        'Selected original was not saved; correct its evidence fields before '
-                        'excluding the remainder. This passage remains pending; no reread is needed.'))
-                    continue
-                ledger[key]['excluded_reason'] = reason
-                accepted += 1
-        report['passage_exclusions'] = dict(accepted=accepted, rejected=rejected)
+        report['passage_exclusions'] = _record_exclusions(state, action)
     state.save()
 
 

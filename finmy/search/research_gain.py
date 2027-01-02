@@ -285,89 +285,103 @@ class _GainReview:
         self.pending.pop(rid, None)
         self.decisions.append(decision)
 
+    def _record_exact_duplicate(self, row, target):
+        from . import redundant_sources
+
+        reason = 'Identical original and proposition'
+        redundant_sources.remember(
+            self.state, row['claim'], self.credited, target=target,
+            match='exact_original', reason=reason, review_id=row['id'],
+        )
+        self.redundant += 1
+        self.finish_review(row, 'redundant', reason, target)
+
+    def _settle_credit(self, row, ref, verdict, reason):
+        """A comparison may have acquired new neighbors since it was offered."""
+        from . import redundant_sources
+
+        rid, claim = row['id'], row['claim']
+        exact = redundant_sources.exact_match(self.state, claim, self.credited)
+        if exact is not None:
+            self._record_exact_duplicate(row, exact)
+            return
+        # Preserve the original one-credit-per-located-span convention.
+        # Do not label a different proposition redundant merely because its
+        # coordinates were already credited; it needs a distinct support span.
+        if ref in gains(self.state) + [loc(c) for c in self.credited]:
+            self.finish_review(
+                row,
+                'unresolved',
+                'Previously credited exact span; use a distinct support range for a different proposition',
+            )
+            return
+        # Preserve the existing recheck for newly accepted related knowledge.
+        known = {h['gain_id']: h for h in row['related']}
+        fresh = self.candidates(claim)
+        additions = [h for h in fresh if h['gain_id'] not in known]
+        if additions:
+            row['related'] = list(known.values()) + additions
+            self.pending[rid] = row
+            self.decisions.append(
+                dict(id=rid, status='pending', reason='New related knowledge needs comparison')
+            )
+            return
+        self.credited.append(
+            dict(
+                claim,
+                kind=verdict,
+                semantic_review_id=rid,
+                compared_to={h['gain_id']: reason[:300] for h in row['related']},
+            )
+        )
+        self.finish_review(row, verdict, reason)
+
+    def _settle_redundancy(self, row, reason, target, whole_span_redundant):
+        from . import redundant_sources
+
+        rid, claim = row['id'], row['claim']
+        allowed = {h['gain_id'] for h in row['related']}
+        if (
+            not isinstance(target, str)
+            or target not in allowed
+            or target not in self.offered_targets.get(rid, ())
+        ):
+            # No verified target pair was visible. Do not claim equivalence
+            # or remove evidence. Resolve as unknown rather than force extra calls.
+            self.finish_review(
+                row, 'unresolved', 'Redundancy requires duplicate_of and both offered originals'
+            )
+            return
+        redundant_sources.remember(
+            self.state,
+            claim,
+            self.credited,
+            target=target,
+            match='reviewed_equivalence',
+            reason=reason,
+            review_id=rid,
+            whole_span_redundant=whole_span_redundant,
+        )
+        self.redundant += 1
+        self.finish_review(row, 'redundant', reason, target)
+
     def settle(self, row, verdict, reason, target=None, whole_span_redundant=False):
         from . import redundant_sources
 
-        rid = row['id']
-        claim = row['claim']
+        rid, claim = row['id'], row['claim']
+        # Positive and context decisions need a retained mark. All remaining
+        # verdicts still require a presented original, including unresolved.
         if verdict in ('new', 'strengthening', 'context'):
-            # A source-only duplicate proposal may turn out to contain new
-            # information. The model can mark its inspected original normally
-            # in this response before a positive/context verdict is committed.
             ref = _grounded(self.state, claim, self.marks)
         else:
-            ref = redundant_sources.presented_ref(self.state, claim)
+            redundant_sources.presented_ref(self.state, claim)
         if verdict in ('new', 'strengthening'):
-            exact = redundant_sources.exact_match(self.state, claim, self.credited)
-            if exact is not None:
-                redundant_sources.remember(
-                    self.state,
-                    claim,
-                    self.credited,
-                    target=exact,
-                    match='exact_original',
-                    reason='Identical original and proposition',
-                    review_id=rid,
-                )
-                self.redundant += 1
-                self.finish_review(row, 'redundant', 'Identical original and proposition', exact)
-                return
-            # Preserve the original one-credit-per-located-span convention.
-            # Do not label a different proposition redundant merely because its
-            # coordinates were already credited; it needs a distinct support span.
-            if ref in gains(self.state) + [loc(c) for c in self.credited]:
-                self.finish_review(
-                    row,
-                    'unresolved',
-                    'Previously credited exact span; use a distinct support range for a different proposition',
-                )
-                return
-            # Preserve the existing recheck for newly accepted related knowledge.
-            known = {h['gain_id']: h for h in row['related']}
-            fresh = self.candidates(claim)
-            additions = [h for h in fresh if h['gain_id'] not in known]
-            if additions:
-                row['related'] = list(known.values()) + additions
-                self.pending[rid] = row
-                self.decisions.append(
-                    dict(id=rid, status='pending', reason='New related knowledge needs comparison')
-                )
-                return
-            self.credited.append(
-                dict(
-                    claim,
-                    kind=verdict,
-                    semantic_review_id=rid,
-                    compared_to={h['gain_id']: reason[:300] for h in row['related']},
-                )
-            )
-        elif verdict == 'redundant':
-            allowed = {h['gain_id'] for h in row['related']}
-            if (
-                not isinstance(target, str)
-                or target not in allowed
-                or target not in self.offered_targets.get(rid, ())
-            ):
-                # No verified target pair was visible. Do not claim equivalence
-                # or remove evidence. Resolve as unknown rather than force extra calls.
-                self.finish_review(
-                    row, 'unresolved', 'Redundancy requires duplicate_of and both offered originals'
-                )
-                return
-            redundant_sources.remember(
-                self.state,
-                claim,
-                self.credited,
-                target=target,
-                match='reviewed_equivalence',
-                reason=reason,
-                review_id=rid,
-                whole_span_redundant=whole_span_redundant,
-            )
-            self.redundant += 1
-        elif verdict == 'context':
+            return self._settle_credit(row, ref, verdict, reason)
+        if verdict == 'redundant':
+            return self._settle_redundancy(row, reason, target, whole_span_redundant)
+        if verdict == 'context':
             self.contextual.append(dict(claim, kind='context', semantic_review_id=rid, reason=reason[:300]))
-        self.finish_review(row, verdict, reason, target if verdict == 'redundant' else None)
+        self.finish_review(row, verdict, reason)
 
     def review_pending(self, semantic_reviews):
         if semantic_reviews is None:
@@ -407,92 +421,78 @@ class _GainReview:
             except (ValueError, KeyError, TypeError, IndexError, OSError) as exc:
                 self.rejected.append(str(exc)[:180])
 
-    def review_claims(self, claims):
+    def _validate_claim(self, item):
         from . import redundant_sources
 
+        required = (set(FIELDS) - {'version'}) | {'kind', 'detail'}
+        if (
+            not isinstance(item, dict)
+            or not required <= set(item)
+            or set(item)
+            - required
+            - {'version', 'duplicate_of'}
+            - ({'comparison'} if self.comparison_configured else set())
+        ):
+            raise ValueError(
+                'Use kind, detail, source_id, block, start, end; version is optional when unambiguous'
+            )
+        kind, detail = item['kind'], item['detail']
+        if kind not in self.kinds or not isinstance(detail, str) or not detail.strip():
+            raise ValueError('Provide a gain kind and a concrete knowledge delta')
+        ref = (
+            redundant_sources.presented_ref(self.state, item)
+            if kind == 'redundant'
+            else _grounded(self.state, item, self.marks)
+        )
+        return ref, kind, detail
+
+    def _review_claim(self, item):
+        from . import redundant_sources
+
+        ref, kind, detail = self._validate_claim(item)
+        if ref in self.handled:
+            return  # Repeated submission is not a semantic judgment.
+        self.handled.add(ref)
+        claim = dict(**dict(zip(FIELDS, ref)), kind=kind, detail=detail[:300])
+        rid = review_id(claim)
+        if rid in self.pending or rid in self.resolved:
+            # Keep stable review IDs and do not bypass a previous review.
+            return
+        if kind == 'context':
+            self.contextual.append(claim)
+            return
+        exact = redundant_sources.exact_match(self.state, claim, self.credited)
+        if exact is not None:
+            self._record_exact_duplicate(dict(id=rid, claim=claim, related=[], created_call=self.call), exact)
+            return
+        matches = self.candidates(claim, item.get('duplicate_of') if kind == 'redundant' else None)
+        if matches:
+            # Same ordinary review pipeline; no independent Judge or tool action.
+            self.pending[rid] = dict(
+                id=rid, status='pending', claim=claim, related=matches, created_call=self.call
+            )
+            return
+        if kind == 'redundant':
+            self.finish_review(
+                dict(id=rid, claim=claim, related=[], created_call=self.call),
+                'unresolved',
+                'No prior proposition available for redundancy comparison',
+            )
+            return
+        self.credited.append(claim)
+
+    def review_claims(self, claims):
         if not isinstance(claims, list):
-            claims = []
             self.rejected.append('information_gain must be a list')
+            return
         for item in claims:
             try:
-                required = (set(FIELDS) - {'version'}) | {'kind', 'detail'}
-                if (
-                    not isinstance(item, dict)
-                    or not required <= set(item)
-                    or set(item)
-                    - required
-                    - {'version', 'duplicate_of'}
-                    - ({'comparison'} if self.comparison_configured else set())
-                ):
-                    raise ValueError(
-                        'Use kind, detail, source_id, block, start, end; version is optional when unambiguous'
-                    )
-                kind, detail = item['kind'], item['detail']
-                if kind not in self.kinds or not isinstance(detail, str) or not detail.strip():
-                    raise ValueError('Provide a gain kind and a concrete knowledge delta')
-                ref = (
-                    redundant_sources.presented_ref(self.state, item)
-                    if kind == 'redundant'
-                    else _grounded(self.state, item, self.marks)
-                )
-                if ref in self.handled:
-                    continue  # Repeated submission is not a semantic judgment.
-                self.handled.add(ref)
-                claim = dict(**dict(zip(FIELDS, ref)), kind=kind, detail=detail[:300])
-                rid = review_id(claim)
-                if rid in self.pending or rid in self.resolved:
-                    # Keep stable review IDs and do not bypass a previous review.
-                    continue
-                if kind == 'context':
-                    self.contextual.append(claim)
-                    continue
-                exact = redundant_sources.exact_match(self.state, claim, self.credited)
-                if exact is not None:
-                    reason = 'Identical original and proposition'
-                    redundant_sources.remember(
-                        self.state,
-                        claim,
-                        self.credited,
-                        target=exact,
-                        match='exact_original',
-                        reason=reason,
-                        review_id=rid,
-                    )
-                    self.redundant += 1
-                    self.finish_review(
-                        dict(id=rid, claim=claim, related=[], created_call=self.call),
-                        'redundant',
-                        reason,
-                        exact,
-                    )
-                    continue
-                matches = self.candidates(claim, item.get('duplicate_of') if kind == 'redundant' else None)
-                if matches:
-                    # Same ordinary review pipeline; no independent Judge or tool action.
-                    self.pending[rid] = dict(
-                        id=rid, status='pending', claim=claim, related=matches, created_call=self.call
-                    )
-                    continue
-                if kind == 'redundant':
-                    self.finish_review(
-                        dict(id=rid, claim=claim, related=[], created_call=self.call),
-                        'unresolved',
-                        'No prior proposition available for redundancy comparison',
-                    )
-                    continue
-                self.credited.append(claim)
+                self._review_claim(item)
             except (ValueError, KeyError, TypeError, IndexError, OSError) as exc:
                 self.rejected.append(str(exc)[:180])
 
-    def commit(self, before, classification_offer, repair_only):
-        from . import classification
-
-        # Only validated results or a real handoff to semantic review cover a mark.
-        # A malformed proposal may already be in "handled" for duplicate filtering.
-        classified = self.credited + self.contextual + [v['claim'] for v in self.pending.values()]
-        classified += [v['claim'] for v in self.resolved.values() if v.get('claim')]
-        classification.settle(self.state, classification_offer, classified=classified)
-        unclassified = self.ledger['unclassified_ranges']
+    def _progress_counts(self, classification_offer, repair_only):
+        """Compute both streaks before replacing the previous pending queue."""
         attempted = bool(classification_offer or self.offered)
         # A newly requested comparison or one actually shown and still pending
         # has its own allowance. A skipped classification is a settled no-gain.
@@ -504,6 +504,18 @@ class _GainReview:
         # With no executable candidate it cannot add a failed exploration.
         count = 0 if self.credited else self.ledger['consecutive_no_gain'] + int(not waiting and not repair_only)
         pending_rounds = 0 if self.credited else self.ledger.get('pending_rounds', 0) + int(attempted)
+        return outcome, count, pending_rounds
+
+    def commit(self, before, classification_offer, repair_only):
+        from . import classification
+
+        # Only validated results or a real handoff to semantic review cover a mark.
+        # A malformed proposal may already be in "handled" for duplicate filtering.
+        classified = self.credited + self.contextual + [v['claim'] for v in self.pending.values()]
+        classified += [v['claim'] for v in self.resolved.values() if v.get('claim')]
+        classification.settle(self.state, classification_offer, classified=classified)
+        unclassified = self.ledger['unclassified_ranges']
+        outcome, count, pending_rounds = self._progress_counts(classification_offer, repair_only)
         row = dict(
             call=self.call,
             accepted=self.credited,

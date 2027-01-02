@@ -62,6 +62,51 @@ def _new_part(mark, refs):
     return cursor < mark[4]
 
 
+def _gain_ids_by_location(state):
+    """Keep the first gain ID for tracing, even if only a subrange earns credit."""
+    from .semantic_memory import gain_records
+
+    gain_by_mark = {}
+    try:
+        for gid, claim in gain_records(state).items():
+            gain_by_mark.setdefault(loc(claim), gid)
+    except (KeyError, TypeError, ValueError):
+        pass  # Legacy histories can lack call numbers.
+    return gain_by_mark
+
+
+def _fresh_intersections(attempt, ranges, marks, credited, gain_by_mark):
+    """Return the intersections in mark order, without mutating either ledger."""
+    before = [tuple(r) for r in attempt.get('marks_before', [])]
+    # Credit the new intersection, not an unrelated extension elsewhere in
+    # a long mark. This also handles sentence-aligned marks and split ranges.
+    fresh = []
+    gain_ids = []
+    for m in marks:
+        for r in ranges:
+            if intersects(m, r):
+                part = (*m[:3], max(m[3], r[3]), min(m[4], r[4]))
+                if _new_part(part, before + credited + fresh):
+                    fresh.append(part)
+                    if m in gain_by_mark:
+                        gain_ids.append(gain_by_mark[m])
+    return fresh, gain_ids
+
+
+def _recount_streaks(state):
+    """Late decisions affect the streak in read order, not review order."""
+    for row in ledger(state).values():
+        count = 0
+        for attempt in sorted(row['attempts'], key=lambda a: a['call']):
+            if attempt.get('outcome') == 'gain':
+                count = 0
+            elif attempt.get('outcome') == 'no_gain':
+                count += 1
+        row['consecutive_no_gain'] = count
+        if count >= DIRECTION_DEFERRAL:
+            row['status'] = 'deferred'
+
+
 def reconcile(state, pending=()):
     """Credit later evidence decisions to the originating read, never other directions.
 
@@ -92,31 +137,12 @@ def reconcile(state, pending=()):
         for a in row['attempts']
         if a.get('outcome') is None
     ]
-    # Trace the accepted claim, even when the credited intersection is smaller.
     gain_by_mark = {}
     if outstanding and marks and research_gain.enabled(state):
-        from .semantic_memory import gain_records
-
-        try:
-            for gid, claim in gain_records(state).items():
-                gain_by_mark.setdefault(loc(claim), gid)
-        except (KeyError, TypeError, ValueError):
-            pass  # A legacy history without call numbers can still be reconciled.
+        gain_by_mark = _gain_ids_by_location(state)
     for _, rid, row, attempt in sorted(outstanding, key=lambda x: x[0]):
         ranges = [tuple(r) for r in attempt.get('ranges', [])]
-        before = [tuple(r) for r in attempt.get('marks_before', [])]
-        # Credit the new intersection, not an unrelated extension elsewhere in
-        # a long mark. This also handles sentence-aligned marks and split ranges.
-        fresh = []
-        gain_ids = []
-        for m in marks:
-            for r in ranges:
-                if intersects(m, r):
-                    part = (*m[:3], max(m[3], r[3]), min(m[4], r[4]))
-                    if _new_part(part, before + credited + fresh):
-                        fresh.append(part)
-                        if m in gain_by_mark:
-                            gain_ids.append(gain_by_mark[m])
+        fresh, gain_ids = _fresh_intersections(attempt, ranges, marks, credited, gain_by_mark)
         if fresh:
             attempt['credited'] = [list(m) for m in fresh]
             credited.extend(fresh)
@@ -136,16 +162,7 @@ def reconcile(state, pending=()):
             )
         )
     if research_gain.enabled(state):
-        for row in ledger(state).values():
-            count = 0
-            for attempt in sorted(row['attempts'], key=lambda a: a['call']):
-                if attempt.get('outcome') == 'gain':
-                    count = 0
-                elif attempt.get('outcome') == 'no_gain':
-                    count += 1
-            row['consecutive_no_gain'] = count
-            if count >= DIRECTION_DEFERRAL:
-                row['status'] = 'deferred'
+        _recount_streaks(state)
 
 
 def record_attempt(state, action, rid, row, result, *, marks_before, sources_before):

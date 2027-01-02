@@ -58,6 +58,39 @@ def section_spans(document, spans, limit, ranges=()):
     return sorted(result,key=lambda s:(s['block'],s['start'],s['end']))
 
 
+def _completion_span(row, block, text, start, end, max_chars):
+    """Fit an exact unread prefix including its coordinates, ID and JSON envelope."""
+    from .inspection import passage_id
+    import json
+
+    def candidate(stop):
+        span = dict(
+            block=block, start=start, end=stop, text=text[start:stop],
+            read_location=dict(block=block, offset=start),
+        )
+        span['passage_id'] = passage_id(row['source_id'], row['version'], span)
+        return span
+
+    def fits(span):
+        trial = dict(row, spans=row['spans'] + [span])
+        return len(json.dumps([trial], ensure_ascii=False)) + 32 <= max_chars
+
+    span = candidate(end)
+    if fits(span):
+        return span, False
+    lo, hi, best = start + 1, end, start
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        if fits(candidate(mid)):
+            best = mid
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    if best > start and text[start:best].strip():
+        return candidate(best), True
+    return None, True
+
+
 def short_completion_candidates(state, max_chars, *, exclude_sources=()):
     """Offer one already-selected short source's unread original, not all cache hits.
 
@@ -67,8 +100,6 @@ def short_completion_candidates(state, max_chars, *, exclude_sources=()):
     if not getattr(state.config,'adaptive_reading',{}).get('enabled', False) or max_chars < 400:
         return []
     from .sources import SourceStore
-    from .inspection import passage_id
-    import json
     marks = state.data.get('priority_passages', [])
     ids = list(dict.fromkeys(m['source_id'] for m in reversed(marks)))
     store = SourceStore(state)
@@ -91,28 +122,11 @@ def short_completion_candidates(state, max_chars, *, exclude_sources=()):
             for a,b in unread_ranges(i,0,len(text),covered):
                 if not text[a:b].strip():
                     continue
-                def candidate(end):
-                    span=dict(block=i,start=a,end=end,text=text[a:end],read_location=dict(block=i,offset=a))
-                    span['passage_id']=passage_id(sid,version,span)
-                    return span
-                def fits(span):
-                    return len(json.dumps([dict(row,spans=row['spans']+[span])],ensure_ascii=False))+32 <= max_chars
-                span=candidate(b)
-                if not fits(span):
-                    lo,hi,best=a+1,b,a
-                    while lo<=hi:
-                        mid=(lo+hi)//2
-                        if fits(candidate(mid)):
-                            best=mid;lo=mid+1
-                        else: hi=mid-1
-                    # A clipped original stays an exact range; the remainder is
-                    # still unread and remains eligible on the next decision.
-                    if best>a and text[a:best].strip():
-                        row['spans'].append(candidate(best))
-                    if row['spans']:
-                        return [row]
-                    continue
-                row['spans'].append(span)
+                span, clipped = _completion_span(row, i, text, a, b, max_chars)
+                if span is not None:
+                    row['spans'].append(span)
+                if clipped and row['spans']:
+                    return [row]
         if row['spans']:
             return [row]
     return []

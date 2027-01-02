@@ -112,3 +112,35 @@ def test_no_extra_model_call_and_identical_delivered_original(tmp_path):
     assert state.data['priority_passages'] == original_marks
     payload = json.loads((state.run_dir/'builder_input.json').read_text())
     assert text in encoded(payload)
+
+
+def test_compaction_includes_reserve_at_exact_threshold_without_mutating_source():
+    source = dict(source_id='s', version='v', read_progress=dict(version='v', ranking=['x' * 2000]))
+    original = dict(sources=[source])
+    before = deepcopy(original)
+    size = 13 + len(encoded(original))
+    limit = 4 * size
+    reserve = 2 * size
+    below = compact_context(original, encoded, system_chars=13, max_chars=limit, reserve_chars=reserve - 1)
+    assert below is original
+    compact = compact_context(original, encoded, system_chars=13, max_chars=limit, reserve_chars=reserve)
+    assert original == before
+    assert compact['sources'][0]['read_progress'] == {}
+    report = compact['context_compaction']
+    assert report['before_chars'] == size
+    assert report['after_chars'] == 13 + len(encoded(compact))
+    assert report['saved_chars'] == size - report['after_chars']
+
+
+def test_uncertain_match_keeps_local_coverage_but_not_reviewed_label(tmp_path, monkeypatch):
+    from finmy.search import working_context
+
+    state, tools = setup(tmp_path)
+    sid, doc = saved(tools, 'source', 'Orion requires an independent review.', read=True)
+    monkeypatch.setattr(working_context.SourceStore, 'target_match', lambda self, key: 'uncertain')
+    sources, documents = working_context._source_catalog(state, {}, [], False, True)
+    source, = sources
+    assert not source['reviewed'] and source['body_available']
+    assert source['read_chars'] == source['saved_chars'] > 0
+    assert source['version'] == doc['version'] == documents[sid]['version']
+    assert source['priority_passages'] and 'read_progress' not in source

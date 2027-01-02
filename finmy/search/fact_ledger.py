@@ -24,8 +24,7 @@ def _normalize_check_annotations(check):
     return check
 
 
-def _validate_check(state, check, previous, updated):
-    """Validate one update and its rename dependencies before changing the ledger."""
+def _validate_fields(check):
     if isinstance(check, dict):
         unknown = set(check) - {
             'question',
@@ -51,6 +50,9 @@ def _validate_check(state, check, previous, updated):
         raise ValueError('Each fact check needs question, status, inspected source_ids, detail')
     if 'evidence' in check and not isinstance(check['evidence'], list):
         raise ValueError('Fact-check evidence must be a list of original passage locations')
+
+
+def _validate_replacements(state, check, previous, updated):
     replaces = check.get('replaces', [])
     if (
         not isinstance(replaces, list)
@@ -74,6 +76,12 @@ def _validate_check(state, check, previous, updated):
             raise ValueError(
                 'Assess each core question separately; cite the same original twice if it supports both.'
             )
+
+
+def _validate_check(state, check, previous, updated):
+    """Validate one update and its rename dependencies before changing the ledger."""
+    _validate_fields(check)
+    _validate_replacements(state, check, previous, updated)
     for sid in check['source_ids']:
         entry = state.data['sources'].get(sid, {}) if isinstance(sid, str) else {}
         if not any(
@@ -111,6 +119,24 @@ def _review_updates(state, checks, previous):
     return accepted, rejected, selections
 
 
+def _bind_evidence(state, previous, check, mark_support):
+    """Preserve omitted support only for the same question and ordered source IDs."""
+    if mark_support and 'evidence' not in check:
+        prior = previous.get(check['question'], {})
+        check['evidence'] = (
+            prior.get('evidence', []) if prior.get('source_ids') == check['source_ids'] else []
+        )
+    if 'evidence' in check:
+        check['evidence'] = [
+            dict(ref, version=ref.get('version') or state.data['sources'][ref['source_id']].get('version'))
+            if isinstance(ref, dict)
+            and isinstance(ref.get('source_id'), str)
+            and ref['source_id'] in state.data['sources']
+            else ref
+            for ref in check['evidence']
+        ]
+
+
 def _merge_updates(state, previous, accepted, mark_support):
     merged = dict(previous)
     for check in accepted:
@@ -125,22 +151,24 @@ def _merge_updates(state, previous, accepted, mark_support):
             check['replaces'] = replaces
         for question in replaces:
             merged.pop(question, None)
-        if mark_support and 'evidence' not in check:
-            prior = previous.get(check['question'], {})
-            check['evidence'] = (
-                prior.get('evidence', []) if prior.get('source_ids') == check['source_ids'] else []
-            )
-        if 'evidence' in check:
-            check['evidence'] = [
-                dict(ref, version=ref.get('version') or state.data['sources'][ref['source_id']].get('version'))
-                if isinstance(ref, dict)
-                and isinstance(ref.get('source_id'), str)
-                and ref['source_id'] in state.data['sources']
-                else ref
-                for ref in check['evidence']
-            ]
+        _bind_evidence(state, previous, check, mark_support)
         merged[check['question']] = check
     state.data['fact_checks'] = list(merged.values())
+
+
+def _support_mark(state, question, ref):
+    """Derive mark defaults without rewriting the fact or its explicit metadata."""
+    ref = dict(ref)
+    sid = ref.get('source_id')
+    if isinstance(sid, str) and sid in state.data['sources']:
+        ref.setdefault('version', state.data['sources'][sid].get('version'))
+    if isinstance(question, str) and question.strip():
+        if 'fact_id' not in ref:
+            ref.setdefault(
+                'fact_ids', [question if len(question) <= 120 else 'question:' + digest(question)]
+            )
+        ref.setdefault('reason', question)
+    return ref
 
 
 def _retain_support(state, selections):
@@ -151,7 +179,6 @@ def _retain_support(state, selections):
     from .reading import unread_ranges
 
     marks = state.data.get('priority_passages', [])
-    # Preserve short keys; hash the full long question to avoid truncation collisions.
     refs = []
     for check in state.data['fact_checks'] + selections:
         evidence = check.get('evidence', [])
@@ -161,16 +188,8 @@ def _retain_support(state, selections):
         for ref in evidence:
             if not isinstance(ref, dict):
                 continue
-            ref = dict(ref)
+            ref = _support_mark(state, question, ref)
             sid = ref.get('source_id')
-            if isinstance(sid, str) and sid in state.data['sources']:
-                ref.setdefault('version', state.data['sources'][sid].get('version'))
-            if isinstance(question, str) and question.strip():
-                if 'fact_id' not in ref:
-                    ref.setdefault(
-                        'fact_ids', [question if len(question) <= 120 else 'question:' + digest(question)]
-                    )
-                ref.setdefault('reason', question)
             if not all(type(ref.get(k)) is int for k in ('block', 'start', 'end')) or any(
                 unread_ranges(
                     ref['block'],

@@ -192,3 +192,37 @@ def test_history_pagination_does_not_include_recall_actions():
 def test_invalid_recall_is_rejected(recall_request):
     with pytest.raises(ValueError):
         recall_memory(make_state(1,1),recall_request)
+
+
+def test_alias_recall_pages_keep_order_and_validate_the_entire_result_set():
+    state = make_state(2, 2)
+    first, second = state.data['fact_checks']
+    first.update(replaces=['old'], detail='报价 "A"\n' * 240)
+    state.config.max_model_context_chars = 6144
+    before = deepcopy(state.data)
+    ids = [fact_memory_id(q) for q in ('old', first['question'], second['question'])]
+    request = dict(type='fact', ids=ids)
+    page = recall_memory(state, request)
+    assert page['total'] == 2
+    fragments = {}
+    cursor = page['next_cursor']
+    seen = set()
+    while True:
+        assert page['next_cursor'] not in seen
+        seen.add(page['next_cursor'])
+        assert len(json.dumps(page, ensure_ascii=False, separators=(',', ':'))) <= 512
+        for row in page['records']:
+            mid = row['memory_id']
+            prefix = fragments.get(mid, '')
+            assert row['start'] == len(prefix)
+            fragments[mid] = prefix + row['json_fragment']
+            assert row['end'] == len(fragments[mid])
+        if page['next_cursor'] is None:
+            break
+        page = recall_memory(state, dict(request, cursor=page['next_cursor']))
+    assert list(fragments) == ids[1:]
+    assert list(map(json.loads, fragments.values())) == [first, second]
+    assert state.data == before
+    second['detail'] += 'Changed after the first page'
+    with pytest.raises(ValueError, match='records changed'):
+        recall_memory(state, dict(request, cursor=cursor))

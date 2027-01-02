@@ -28,6 +28,38 @@ def add_excerpts(state, context, decision: Decision, *, sources, documents, ques
     return review_context(state, context, model_context, len(SYSTEM_PROMPT))
 
 
+def _excerpt_cost(value):
+    """Charge the JSON representation and the existing envelope allowance."""
+    return len(json.dumps(value, ensure_ascii=False)) + 32
+
+
+def _offer_gap_evidence(state, context, queued, outstanding, available):
+    from .review import saved_gap_evidence
+
+    queries = state.data.get('proposed_gap_notes', []) + [
+        c['question'] for c in state.data.get('fact_checks', []) if c['status'] != 'supported'
+    ]
+    scoped_review = state.data.get('scope_contract', {}).get('version') == 2
+    if scoped_review:
+        disputed = [
+            c['question'] for c in state.data.get('fact_checks', []) if c['status'] == 'conflicting'
+        ]
+        core = [r['question'] for r in state.data['scope_contract']['requirements'] if r['required']]
+        queries = list(dict.fromkeys(disputed + core + queries))
+    if not queries:
+        queries = [c['question'] for c in state.data.get('fact_checks', [])]
+    # A long presentation queue used to leave zero room to compare the
+    # actual evidence at a person-event stop. Share the same excerpt limit.
+    allowance = 0 if queued else available
+    if outstanding or (queued and scoped_review):
+        allowance = available // 2
+    excerpts = saved_gap_evidence(state, queries, max_chars=allowance)
+    if excerpts:
+        context['saved_gap_evidence'] = excerpts
+        available -= _excerpt_cost(excerpts)
+    return available
+
+
 def _offer_reviews(state, context, queued, decision):
     """Outstanding decisions take precedence over every optional preview."""
     finalizing, finalization_reason = decision.finalizing, decision.reason
@@ -46,29 +78,7 @@ def _offer_reviews(state, context, queued, decision):
             state, context, model_context, available // 2 if outstanding or queued else available
         )
     if finalizing or state.data.get('finish_gap_review'):
-        from .review import saved_gap_evidence
-
-        queries = state.data.get('proposed_gap_notes', []) + [
-            c['question'] for c in state.data.get('fact_checks', []) if c['status'] != 'supported'
-        ]
-        scoped_review = state.data.get('scope_contract', {}).get('version') == 2
-        if scoped_review:
-            disputed = [
-                c['question'] for c in state.data.get('fact_checks', []) if c['status'] == 'conflicting'
-            ]
-            core = [r['question'] for r in state.data['scope_contract']['requirements'] if r['required']]
-            queries = list(dict.fromkeys(disputed + core + queries))
-        if not queries:
-            queries = [c['question'] for c in state.data.get('fact_checks', [])]
-        # A long presentation queue used to leave zero room to compare the
-        # actual evidence at a person-event stop. Share the same excerpt limit.
-        allowance = 0 if queued else available
-        if outstanding or (queued and scoped_review):
-            allowance = available // 2
-        excerpts = saved_gap_evidence(state, queries, max_chars=allowance)
-        if excerpts:
-            context['saved_gap_evidence'] = excerpts
-            available -= len(json.dumps(excerpts, ensure_ascii=False)) + 32
+        available = _offer_gap_evidence(state, context, queued, outstanding, available)
     if outstanding:
         context['pending_evidence'] = pending_preview(state, outstanding, max(0, available - 32))
         context['pending_evidence_count'] = len(outstanding)
@@ -95,7 +105,7 @@ def _offer_queue(state, context, queued, available):
     for preview in pending_preview(state, visible_queue, max(0, available - 32), read_metadata=True):
         sid = preview.pop('source_id')
         preview.pop('version')  # Inherited from the enclosing source.
-        cost = len(json.dumps(preview, ensure_ascii=False)) + 32
+        cost = _excerpt_cost(preview)
         if cost > available:
             continue
         by_id[sid].setdefault('read_evidence', []).append(preview)
@@ -120,7 +130,7 @@ def _offer_cached(state, context, queued, documents, finalizing, available):
         # Keep the same aggregate candidate allowance and reserve at least half
         # for ordinary task-gap/current/exploration candidates.
         completing = short_completion_candidates(state, quota // 2) if not queued else []
-        rest = max(0, quota - (len(json.dumps(completing, ensure_ascii=False)) + 32 if completing else 0))
+        rest = max(0, quota - (_excerpt_cost(completing) if completing else 0))
         candidates = cached_candidates(state, action, unread_only=True, max_chars=min(2400, rest))
         if completing:
             candidates = [c for c in candidates if c['source_id'] != completing[0]['source_id']]
@@ -129,12 +139,12 @@ def _offer_cached(state, context, queued, documents, finalizing, available):
             for span in candidate['spans']:
                 span['passage_id'] = passage_id(candidate['source_id'], candidate['version'], span)
             trial = shown + [candidate]
-            cost = len(json.dumps(trial, ensure_ascii=False)) + 32
+            cost = _excerpt_cost(trial)
             if cost <= quota:
                 shown = trial
         if shown:
             context['cached_evidence'] = shown
-            available -= len(json.dumps(shown, ensure_ascii=False)) + 32
+            available -= _excerpt_cost(shown)
 
     return available
 
@@ -169,7 +179,7 @@ def _offer_previews(state, context, sources, documents, questions, located, avai
         )
         for preview in excerpts:
             preview['passage_id'] = passage_id(sid, source['version'], preview)
-            cost = len(json.dumps(preview, ensure_ascii=False)) + 32
+            cost = _excerpt_cost(preview)
             if cost <= quota and cost <= available:
                 by_id[sid].setdefault('read_evidence', []).append(preview)
                 available -= cost

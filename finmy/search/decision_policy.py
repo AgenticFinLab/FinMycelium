@@ -34,11 +34,7 @@ class _BudgetExhausted(ValueError):
     """Valid arguments for an operation with no remaining allowance."""
 
 
-def _validate(state, a):
-    if not isinstance(a, dict) or a.get('action') not in ('search', 'read_source'):
-        raise ValueError('Research fallback must be a flat search/read_source action')
-    a = resolve_question(state, dict(a))
-    kind = a['action']
+def _validate_fields(state, a, kind):
     common = {'action', 'question', 'gap', 'direction_id', 'direction_label'} | REVIEW_FIELDS
     allowed = common | (
         {'query', 'provider_queries'}
@@ -58,10 +54,9 @@ def _validate(state, a):
         or a['direction_id'] not in state.data.get('research_directions', {})
     ):
         raise ValueError('Unknown direction_id')
-    if kind == 'read_source':
-        a = normalize_read_cursor(state, a)
-    rule = tool_contract.arguments(state.config, kind, follow_up=bool(state.data['usage']['search']))
-    tool_contract.validate(rule, a)
+
+
+def _check_budget_and_source(state, a, kind):
     if kind == 'search':
         if state.data['usage']['search'] >= state.config.max_search_requests:
             raise _BudgetExhausted('Search request budget exhausted')
@@ -76,6 +71,19 @@ def _validate(state, a):
             and len(state.data['read_sources']) >= state.config.max_read_sources
         ):
             raise _BudgetExhausted('Source reading budget exhausted')
+
+
+def _validate(state, a):
+    if not isinstance(a, dict) or a.get('action') not in ('search', 'read_source'):
+        raise ValueError('Research fallback must be a flat search/read_source action')
+    a = resolve_question(state, dict(a))
+    kind = a['action']
+    _validate_fields(state, a, kind)
+    if kind == 'read_source':
+        a = normalize_read_cursor(state, a)
+    rule = tool_contract.arguments(state.config, kind, follow_up=bool(state.data['usage']['search']))
+    tool_contract.validate(rule, a)
+    _check_budget_and_source(state, a, kind)
     return a
 
 
@@ -131,6 +139,11 @@ def choose(state, action, *, proposals=None):
         if rejected:
             state.trace(dict(action='research_action_selected', selected=which, rejected=rejected))
         return chosen, None
+    return _reject_proposals(state, proposals, rejected, path_rejected)
+
+
+def _reject_proposals(state, proposals, rejected, path_rejected):
+    """Count a blocked decision once, regardless of the number of rejected paths."""
     count = state.data.get('research_policy_rejections', 0) + int(path_rejected)
     state.data['research_policy_rejections'] = count
     feedback = dict(
@@ -165,6 +178,45 @@ def choose(state, action, *, proposals=None):
 
 def stop(state):
     return enabled(state) and state.data.get('research_policy_rejections', 0) >= LIMIT
+
+
+def _alternative_questions(state, data, checks, active):
+    # Offer grounded alternatives from existing candidate metadata and unresolved
+    # checks, not benchmark questions or program-invented web queries.
+    from .research_path import focus
+
+    attempted = {a.get('source_id') for _, a in research_path.attempts(state)}
+    available = []
+    open_checks = [(i, c) for i, c in checks.items() if c['status'] != 'supported']
+    open_checks.sort(key=lambda x: (x[0] in links(data, active)['fact'], x[0]))
+    for qid, c in open_checks[:6]:
+        q = focus(c['question'])
+        candidates = []
+        for sid, entry in data['sources'].items():
+            if sid in attempted or entry.get('status') == 'fetch_failed':
+                continue
+            clues = ' '.join(
+                [
+                    entry.get('title') or '',
+                    *[
+                        str(d.get(k) or '')
+                        for d in entry.get('discoveries', [])[-2:]
+                        for k in ('snippet', 'summary', 'query')
+                    ],
+                ]
+            )
+            overlap = len(q & focus(clues))
+            if overlap >= min(2, len(q)) and overlap:
+                candidates.append((overlap, sid))
+        available.append(
+            dict(
+                question_id=qid,
+                question=c['question'][:160],
+                untried_source_ids=[sid for _, sid in sorted(candidates, key=lambda x: (-x[0], x[1]))[:2]],
+                note='Candidate leads only; verify relevance and evidence independently.',
+            )
+        )
+    return available
 
 
 def view(state):
@@ -204,41 +256,7 @@ def view(state):
                 paths=[p['path_id'] for p in paths['paths'] if rid in p['direction_ids']],
             )
         )
-    # Offer grounded alternatives from existing candidate metadata and unresolved
-    # checks, not benchmark questions or program-invented web queries.
-    from .research_path import focus
-
-    attempted = {a.get('source_id') for _, a in research_path.attempts(state)}
-    available = []
-    open_checks = [(i, c) for i, c in checks.items() if c['status'] != 'supported']
-    open_checks.sort(key=lambda x: (x[0] in links(data, active)['fact'], x[0]))
-    for qid, c in open_checks[:6]:
-        q = focus(c['question'])
-        candidates = []
-        for sid, entry in data['sources'].items():
-            if sid in attempted or entry.get('status') == 'fetch_failed':
-                continue
-            clues = ' '.join(
-                [
-                    entry.get('title') or '',
-                    *[
-                        str(d.get(k) or '')
-                        for d in entry.get('discoveries', [])[-2:]
-                        for k in ('snippet', 'summary', 'query')
-                    ],
-                ]
-            )
-            overlap = len(q & focus(clues))
-            if overlap >= min(2, len(q)) and overlap:
-                candidates.append((overlap, sid))
-        available.append(
-            dict(
-                question_id=qid,
-                question=c['question'][:160],
-                untried_source_ids=[sid for _, sid in sorted(candidates, key=lambda x: (-x[0], x[1]))[:2]],
-                note='Candidate leads only; verify relevance and evidence independently.',
-            )
-        )
+    available = _alternative_questions(state, data, checks, active)
     return dict(
         active=active,
         directions=rows,
@@ -295,19 +313,7 @@ def workspace_view(state, *, finalizing=False):
     )
     frontier = dict(open_questions=opened)
     if not finalizing:
-        paths = research_path.workspace(state, limit=None)['paths']
-        frontier['paths'] = [
-            dict(
-                path_id=p['path_id'],
-                source_ids=p['source_ids'],
-                query=p['query'],
-                status=p['status'],
-                consecutive_no_gain=p['consecutive_no_gain'],
-                cumulative_rejections=p.get('cumulative_rejections', 0),
-            )
-            for p in paths
-            if rid in p['direction_ids'] or p['status'] == 'exhausted'
-        ]
+        frontier['paths'] = research_path.frontier_paths(state, rid)
         frontier['other_directions'] = [
             dict(direction_id=k, objective=v['label']) for k, v in directions.items() if k != rid
         ]

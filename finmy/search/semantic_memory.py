@@ -355,6 +355,23 @@ def review_reserve(state, context, serialize, limit):
     return 0
 
 
+def _add_neighbors(state, spans, active, recall, view, add):
+    """Rank the optional query and original passages together, in that order."""
+    focus = [active] if active.strip() and recall else []
+    texts = focus + [r['text'] for r in spans]
+    hits = _rank_gains(state, texts) if texts else []
+    if focus and hits:
+        for hit in hits[0]:
+            add('related_knowledge', hit)
+    seen = {hit['gain_id'] for hit in view['related_knowledge']}
+    for span, group in zip(spans, hits[len(focus):]):
+        for hit in group[:2]:
+            if hit['gain_id'] in seen:
+                continue
+            if add('neighbors', dict(original={k: span[k] for k in FIELDS}, **hit)):
+                seen.add(hit['gain_id'])
+
+
 def enrich_context(state, context, serialize, system_chars):
     """Project pending comparisons before optional neighbors, without marking evidence."""
     from . import research_gain
@@ -395,20 +412,10 @@ def enrich_context(state, context, serialize, system_chars):
     if not research or resetting:
         # The reset suppresses optional similarity recall, not pending decisions.
         return _review_obligation(context, serialize, system_chars, cap)
-    originals=list(context_passages(context)) if novelty else []
-    spans=list({tuple(r.get(k) for k in FIELDS):r for r in originals if r.get('text')}.values())[:12]
-    active,_=_active_query(state)
-    focus=[active] if active.strip() and recall else []
-    texts=focus+[r['text'] for r in spans]
-    hits=_rank_gains(state,texts) if texts else []
-    if focus and hits:
-        for h in hits[0]: add('related_knowledge',h)
-    seen={h['gain_id'] for h in view['related_knowledge']}
-    for span,group in zip(spans,hits[len(focus):]):
-        for h in group[:2]:
-            if h['gain_id'] in seen: continue
-            if add('neighbors',dict(original={k:span[k] for k in FIELDS}, **h)):
-                seen.add(h['gain_id'])
+    originals = list(context_passages(context)) if novelty else []
+    spans = list({tuple(r.get(k) for k in FIELDS): r for r in originals if r.get('text')}.values())[:12]
+    active, _ = _active_query(state)
+    _add_neighbors(state, spans, active, recall, view, add)
     return _review_obligation(context, serialize, system_chars, cap)
 
 

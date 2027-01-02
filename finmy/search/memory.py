@@ -117,6 +117,45 @@ def _searchable(kind, record):
     return _json(record)
 
 
+def _recall_keys(state, action, kind, records):
+    """Resolve aliases and rank the complete result before pagination."""
+    ids, query = action.get('ids'), action.get('query')
+    if ids is not None:
+        aliases = {}
+        if kind == 'fact':
+            aliases = {
+                fact_memory_id(old): mid for mid, row in records.items() for old in row.get('replaces', [])
+            }
+        resolved = []
+        for mid in ids:
+            canonical = mid if mid in records else aliases.get(mid)
+            if canonical is None:
+                raise ValueError('Unknown memory ID: ' + mid)
+            resolved.append(canonical)
+        return list(dict.fromkeys(resolved))
+    if query is None:
+        return list(records)  # Browse the entire registry in insertion order.
+
+    from . import structural_memory
+
+    if structural_memory.enabled(state):
+        return structural_memory.rank(state, kind, records, query, linked=False)
+    scored = [(mid, _score(query, _searchable(kind, row))) for mid, row in records.items()]
+    return [mid for mid, score in sorted(scored, key=lambda item: (-item[1], item[0])) if score]
+
+
+def _recall_position(cursor, fingerprint, total):
+    index = offset = 0
+    if cursor is not None:
+        match = re.fullmatch(r'(R-[0-9a-f]{24}):(\d+):(\d+)', cursor) if isinstance(cursor, str) else None
+        if not match or match[1] != fingerprint:
+            raise ValueError('Memory cursor is invalid or records changed; restart this recall')
+        index, offset = int(match[2]), int(match[3])
+        if index >= total:
+            raise ValueError('Memory cursor is outside the result set')
+    return index, offset
+
+
 def recall_memory(state, action):
     """Read a bounded page from local memory. No read/search counter is consumed.
 
@@ -128,36 +167,13 @@ def recall_memory(state, action):
     validate(arguments(state.config, 'recall'), dict(action, action='recall'))
     kind = action['type']
     records = _records(state.data, kind)
-    ids, query = action.get('ids'), action.get('query')
-    if ids is not None:
-        aliases = {fact_memory_id(old): mid for mid, row in records.items()
-                   for old in row.get('replaces', [])} if kind == 'fact' else {}
-        resolved = []
-        for mid in ids:
-            canonical = mid if mid in records else aliases.get(mid)
-            if canonical is None:
-                raise ValueError('Unknown memory ID: ' + mid)
-            resolved.append(canonical)
-        keys = list(dict.fromkeys(resolved))
-    elif query is not None:
-        from . import structural_memory
-        if structural_memory.enabled(state):
-            keys = structural_memory.rank(state,kind,records,query,linked=False)
-        else:
-            scored = [(mid, _score(query, _searchable(kind, row))) for mid, row in records.items()]
-            keys = [mid for mid, score in sorted(scored, key=lambda item: (-item[1], item[0])) if score]
-    else:
-        keys = list(records)  # Browse the entire registry; deterministic pagination.
+    keys = _recall_keys(state, action, kind, records)
+    return _recall_page(state, action, kind, records, keys)
+
+
+def _recall_page(state, action, kind, records, keys):
     fingerprint = _key('R', [kind, [(mid, records[mid]) for mid in keys]])
-    cursor = action.get('cursor')
-    index = offset = 0
-    if cursor is not None:
-        match = re.fullmatch(r'(R-[0-9a-f]{24}):(\d+):(\d+)', cursor) if isinstance(cursor, str) else None
-        if not match or match[1] != fingerprint:
-            raise ValueError('Memory cursor is invalid or records changed; restart this recall')
-        index, offset = int(match[2]), int(match[3])
-        if index >= len(keys):
-            raise ValueError('Memory cursor is outside the result set')
+    index, offset = _recall_position(action.get('cursor'), fingerprint, len(keys))
     # Leave room for task/rules, feedback envelope and original evidence, even
     # with unusually small configured windows. All accounting is in characters.
     limit = min(RECALL_LIMIT, max(512, state.config.max_model_context_chars // 12))
@@ -358,21 +374,8 @@ def _include_alternate(state, workspace, resetting, source_map, active_facts, re
     return active_facts, related_sources
 
 
-def _catalog(state, context, view, workspace, feedback, queued, resetting, compact_finish):
-    checks = state.data.get('fact_checks', [])
-    sources = context.get('sources', [])
-    query, last = _active_query(state)
-    if resetting:
-        query, last = context['task']['query_text'], {}
-    source_map = {s['source_id']: s for s in sources}
-    current_sid = None if resetting else feedback.get('source_id') or last.get('source')
-    if not resetting and current_sid not in source_map:
-        current_sid = next((sid for sid, row in source_map.items() if row.get('url') == current_sid), None)
-    queue_ids = list(dict.fromkeys(r['source_id'] for r in queued))
-    if compact_finish:
-        # Only unresolved questions need detailed inspection at finish; the
-        # complete supported ledger remains authoritative on disk.
-        checks = [c for c in checks if c['status'] != 'supported']
+def _active_details(state, view, checks, source_map, query, resetting):
+    """Rank facts and sources before inserting the alternate question."""
     from . import structural_memory
 
     if structural_memory.enabled(state) and view.get('phase') != 'finalize' and not resetting:
@@ -400,6 +403,25 @@ def _catalog(state, context, view, workspace, feedback, queued, resetting, compa
             for sid in related_sources
             if query and _score(query, _searchable('source', state.data['sources'].get(sid, {}))) > 0
         ][:SOURCE_DETAILS]
+    return active_facts, related_sources
+
+
+def _catalog(state, context, view, workspace, feedback, queued, resetting, compact_finish):
+    checks = state.data.get('fact_checks', [])
+    sources = context.get('sources', [])
+    query, last = _active_query(state)
+    if resetting:
+        query, last = context['task']['query_text'], {}
+    source_map = {s['source_id']: s for s in sources}
+    current_sid = None if resetting else feedback.get('source_id') or last.get('source')
+    if not resetting and current_sid not in source_map:
+        current_sid = next((sid for sid, row in source_map.items() if row.get('url') == current_sid), None)
+    queue_ids = list(dict.fromkeys(r['source_id'] for r in queued))
+    if compact_finish:
+        # Only unresolved questions need detailed inspection at finish; the
+        # complete supported ledger remains authoritative on disk.
+        checks = [c for c in checks if c['status'] != 'supported']
+    active_facts, related_sources = _active_details(state, view, checks, source_map, query, resetting)
     from .research_direction import question_driven
 
     if workspace is not None and question_driven(state) and not compact_finish:
@@ -751,6 +773,13 @@ class _WorkingView:
         return view
 
 
+def _projection_limits(max_chars, mandatory_size, reserve_chars):
+    feasible = max(0, (max_chars - mandatory_size - 2_048) // 2)
+    reserve = min(reserve_chars, feasible)
+    cap = min(max_chars - reserve, max(WORKING_TARGET - reserve, mandatory_size + 2_048))
+    return reserve, cap
+
+
 def project_memory(context, state, serialize, *, system_chars, max_chars, reserve_chars, queued=()):
     """Project a bounded hot view, preserving exact authoritative state.
 
@@ -774,14 +803,11 @@ def project_memory(context, state, serialize, *, system_chars, max_chars, reserv
     # Reserve a feasible share without treating the soft target as a hard limit.
     mandatory = _mandatory_view(context, workspace)
     mandatory_size = system_chars + len(serialize(mandatory))
-    feasible = max(0, (max_chars - mandatory_size - 2_048) // 2)
-    reserve = min(reserve_chars, feasible)
-    # Keep ordinary full context for small histories: compaction is an access
-    # policy, not a second schema for every early decision.
-    cap = min(max_chars - reserve, max(WORKING_TARGET - reserve, mandatory_size + 2_048))
+    reserve, cap = _projection_limits(max_chars, mandatory_size, reserve_chars)
     feedback = context.get('feedback') or {}
     recalled = feedback.get('kind') == 'memory_recall'
     pending = state.data.get('substantive_progress', {}).get('semantic_pending')
+    # Small histories keep their full context unless a working view is required.
     if before <= cap and not recalled and workspace is None and not resetting and not pending:
         return context
 

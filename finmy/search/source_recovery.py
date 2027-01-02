@@ -474,6 +474,36 @@ def _next_read(state, case, common):
     return None
 
 
+def _case_step(state, case):
+    """Prefer the first admissible read before suggesting a targeted search."""
+    common = dict(case_id=case['case_id'], gap=case['gap'])
+    if case.get('question'):
+        names = _recovery_names(state, case)
+        common['question'] = next(
+            (c['question'] for c in state.data.get('fact_checks', []) if c['question'] in names),
+            case['question'],
+        )
+    if len(case['read_attempts']) >= SOURCE_RECOVERY_READS:
+        return None
+    step = _next_read(state, case, common)
+    if step:
+        return step
+    if (
+        case['kind'] in {'unavailable_source', 'core_gap', 'cached_gap', 'unread_seed'}
+        and not case['search_attempts']
+        and state.data['usage']['search'] < state.config.max_search_requests
+        and len(state.data['read_sources']) < state.config.max_read_sources
+    ):
+        return dict(
+            common,
+            remedy='search',
+            query_hint=case['query_hint'],
+            failed_sources=case.get('failed_sources', []),
+            reason='Form one targeted query for an accessible original using the observed source clues.',
+        )
+    return None
+
+
 def recovery_steps(state):
     """Read-only recovery navigation. Merely requesting steps spends no attempt."""
     recovery = state.data.get('source_recovery')
@@ -490,33 +520,9 @@ def recovery_steps(state):
     for case in recovery['cases']:
         if _recovery_skipped(state, case) or _recovery_complete(state, case):
             continue
-        common = dict(case_id=case['case_id'], gap=case['gap'])
-        if case.get('question'):
-            names = _recovery_names(state, case)
-            common['question'] = next(
-                (c['question'] for c in state.data.get('fact_checks', []) if c['question'] in names),
-                case['question'],
-            )
-        if len(case['read_attempts']) >= SOURCE_RECOVERY_READS:
-            continue
-        step = _next_read(state, case, common)
-        if step:
+        step = _case_step(state, case)
+        if step is not None:
             steps.append(step)
-        elif (
-            case['kind'] in {'unavailable_source', 'core_gap', 'cached_gap', 'unread_seed'}
-            and not case['search_attempts']
-            and state.data['usage']['search'] < state.config.max_search_requests
-            and len(state.data['read_sources']) < state.config.max_read_sources
-        ):
-            steps.append(
-                dict(
-                    common,
-                    remedy='search',
-                    query_hint=case['query_hint'],
-                    failed_sources=case.get('failed_sources', []),
-                    reason='Form one targeted query for an accessible original using the observed source clues.',
-                )
-            )
     return steps
 
 
@@ -541,20 +547,8 @@ def _record_search(state, case, action, result) -> bool:
     return True
 
 
-def _record_read(state, case, sid, action, result) -> bool:
-    """A version change or intersecting original can spend the read."""
-    matches = [c for c in case['candidates'] if c['source_id'] == sid and c.get('status') != 'failed']
-    if not matches or len(case['read_attempts']) >= SOURCE_RECOVERY_READS:
-        return False
-    candidate = matches[0]
-    had_targets = bool(candidate.get('ranges'))
-    if candidate.get('version') != state.data['sources'][sid].get('version'):
-        replacement = _recovery_current_candidate(state, case, candidate)
-        if replacement:
-            candidate.update(replacement)
-        case['status'] = 'pending'
+def _matches_read(action, result, candidate, had_targets, spans):
     # A query on the same source can be unrelated to the proposed range.
-    spans = result.get('spans', [])
     at = action.get('location') or {}
     targets = candidate.get('ranges', [])
     located = not had_targets or any(
@@ -570,7 +564,23 @@ def _record_read(state, case, sid, action, result) -> bool:
         for s in spans
         for r in targets
     )
-    if not (located or advanced or overlap or result.get('kind') == 'source_version_changed'):
+    return located or advanced or overlap or result.get('kind') == 'source_version_changed'
+
+
+def _record_read(state, case, sid, action, result) -> bool:
+    """A version change or intersecting original can spend the read."""
+    matches = [c for c in case['candidates'] if c['source_id'] == sid and c.get('status') != 'failed']
+    if not matches or len(case['read_attempts']) >= SOURCE_RECOVERY_READS:
+        return False
+    candidate = matches[0]
+    had_targets = bool(candidate.get('ranges'))
+    if candidate.get('version') != state.data['sources'][sid].get('version'):
+        replacement = _recovery_current_candidate(state, case, candidate)
+        if replacement:
+            candidate.update(replacement)
+        case['status'] = 'pending'
+    spans = result.get('spans', [])
+    if not _matches_read(action, result, candidate, had_targets, spans):
         return False
     case['read_attempts'].append(
         dict(

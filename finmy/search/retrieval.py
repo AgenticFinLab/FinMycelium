@@ -65,27 +65,39 @@ class RetrievalSession:
     def __init__(self, state):
         self.state, self.options = state, state.config.retrieval
 
-    def rank(self, document, query, *, source_id='', metadata=None, read_ranges=()):
-        from .budget import rank_blocks
-        from .reading import unread_ranges
-        options = self.options; mode = options.get('mode', 'topic'); k = options.get('top_k', 24)
-        if mode != 'bm25':
-            raise ValueError('Use existing topic reader for topic mode')
-        width = options.get('window_chars', 1600)
-        items = passage_windows(document,width)
-        candidates = []; rejected = []
+    def _candidates(self, document, source_id, metadata, width):
+        items = passage_windows(document, width)
+        candidates, rejected = [], []
         expected = self.state.data['task'].get('retrieval_constraints', {})
         base = dict(document.get('metadata', {}).get('evidence_scope', {}))
         if metadata and metadata.get('published_at'):
             base['published_at'] = metadata['published_at']
         for w in items:
             scope = dict(base, **document['blocks'][w['block']].get('evidence_scope', {}))
-            conflict = metadata_conflict(expected, scope, self.state.config.publication_start, self.state.config.publication_end)
+            conflict = metadata_conflict(
+                expected, scope, self.state.config.publication_start, self.state.config.publication_end
+            )
             if conflict:
-                rejected.append(dict(block=w['block'], start=w['start'], end=w['end'], reason=conflict)); continue
-            uid = digest(dict(source=source_id, version=document['version'], block=w['block'], start=w['start'], end=w['end']))[:24]
-            candidates.append(dict(id=uid, block=w['block'], start=w['start'], end=w['end'], text=w['text'],
-                metadata=scope))
+                rejected.append(dict(block=w['block'], start=w['start'], end=w['end'], reason=conflict))
+                continue
+            uid = digest(dict(
+                source=source_id, version=document['version'], block=w['block'], start=w['start'], end=w['end']
+            ))[:24]
+            candidates.append(dict(
+                id=uid, block=w['block'], start=w['start'], end=w['end'], text=w['text'], metadata=scope
+            ))
+        return candidates, rejected
+
+    def rank(self, document, query, *, source_id='', metadata=None, read_ranges=()):
+        from .budget import rank_blocks
+        from .reading import unread_ranges
+        options = self.options
+        mode = options.get('mode', 'topic')
+        k = options.get('top_k', 24)
+        if mode != 'bm25':
+            raise ValueError('Use existing topic reader for topic mode')
+        width = options.get('window_chars', 1600)
+        candidates, rejected = self._candidates(document, source_id, metadata, width)
         rows = rank_blocks({'blocks':list(range(len(candidates)))}, {'blocks':candidates}, [query])
         ordered = [candidates[i] for i, _ in rows[0]['ranking']] if rows else []
         current = [r for r in read_ranges if r['version'] == document['version']]
@@ -220,6 +232,26 @@ def cached_candidates(state, action, selected=None, *, unread_only=False, max_ch
     return _allocate_previews(state, store, plan, index, pools, max_chars)
 
 
+def _known_passages(state, store, action, selected):
+    """Use explicit selections when provided, including an empty selection."""
+    from .coverage import normalized
+
+    marks = [m for m in state.data.get('priority_passages', [])
+             if state.data['sources'].get(m['source_id'], {}).get('version') == m['version']]
+    if selected is None:
+        selected = [dict(source_id=m['source_id'], version=m['version'], ranges=[m]) for m in marks
+                    if m['source_id'] not in action.get('source_exclusions', {})]
+    known = []
+    for entry in selected:
+        doc = store.document(entry['source_id'], entry['version'])
+        ranges = entry.get('ranges', [
+            dict(block=b, start=0, end=len(doc['blocks'][b]['text'])) for b in entry.get('blocks', [])
+        ])
+        known.extend(doc['blocks'][r['block']]['text'][r['start']:r['end']] for r in ranges)
+    known_texts = [normalized(text) for text in known]
+    return marks, known, known_texts
+
+
 def _index_cache(state, store, plan, action, selected, unread_only) -> _CacheIndex:
     """Collect eligible windows in catalog order, keeping offsets on immutable versions."""
     from .coverage import normalized
@@ -228,17 +260,9 @@ def _index_cache(state, store, plan, action, selected, unread_only) -> _CacheInd
     from .metadata import source_metadata
     from .reading import unread_ranges
 
-    candidates, known = [], []
+    candidates = []
     candidate_texts, inspected_texts = set(), set()
-    marks = [m for m in state.data.get('priority_passages', [])
-             if state.data['sources'].get(m['source_id'], {}).get('version') == m['version']]
-    if selected is None:
-        selected = [dict(source_id=m['source_id'], version=m['version'], ranges=[m]) for m in marks
-                    if m['source_id'] not in action.get('source_exclusions', {})]
-    for entry in selected:
-        doc = store.document(entry['source_id'], entry['version'])
-        known.extend(doc['blocks'][r['block']]['text'][r['start']:r['end']] for r in entry.get('ranges', [dict(block=b,start=0,end=len(doc['blocks'][b]['text'])) for b in entry.get('blocks',[])]))
-    known_texts = [normalized(text) for text in known]
+    marks, known, known_texts = _known_passages(state, store, action, selected)
     for sid, entry in state.data['sources'].items():
         version = entry.get('version')
         if not version or entry['status'] not in {'success', 'partial'} or store.target_match(sid) == 'mismatch':
@@ -290,6 +314,28 @@ def _index_cache(state, store, plan, action, selected, unread_only) -> _CacheInd
     return _CacheIndex(candidates, marks, known, known_texts, inspected_texts)
 
 
+def _gap_queries(state, topics, variants, index, focus):
+    from .topic import words
+
+    # Rotation is derived from the persisted call count; no new planning state.
+    # Prefer less covered directions, then rotate ties. Coverage here is a lexical
+    # navigation heuristic, never a factual verdict or a ban on further reads.
+    directions = list(dict.fromkeys(topics))
+    directions = [q for q in directions if not any(focus(q) == focus(v) for v in variants)]
+    turn = state.data['usage']['model']
+    if directions:
+        offset = turn % len(directions)
+        directions = directions[offset:] + directions[:offset]
+    known_terms = [words(text) for text in index.known]
+
+    def coverage(q):
+        terms = focus(q)
+        return max((len(terms & old) / max(1, len(terms)) for old in known_terms), default=0)
+
+    directions.sort(key=coverage)
+    return directions
+
+
 def _rank_pools(state, action, plan, names, index):
     """Rank per query. Preserve the task's persisted rotation and slot order."""
     from .budget import rank_blocks, tokens
@@ -320,20 +366,8 @@ def _rank_pools(state, action, plan, names, index):
                             [' '.join(sorted(focus(query)))], focused=True, query_coverage=True)
         return ranks[0]['ranking'] if ranks else []
 
-    # Rotation is derived from the persisted call count; no new planning state.
-    # Prefer less covered directions, then rotate ties. Coverage here is a lexical
-    # navigation heuristic, never a factual verdict or a ban on further reads.
-    directions = list(dict.fromkeys(questions + plan['facets'] + [state.data['task']['query_text']]))
-    directions = [q for q in directions if not any(focus(q)==focus(v) for v in variants)]
-    turn = state.data['usage']['model']
-    if directions:
-        offset = turn % len(directions)
-        directions = directions[offset:] + directions[:offset]
-    known_terms = [words(text) for text in index.known]
-    def coverage(q):
-        terms = focus(q)
-        return max((len(terms & old)/max(1,len(terms)) for old in known_terms), default=0)
-    directions.sort(key=coverage)
+    topics = questions + plan['facets'] + [state.data['task']['query_text']]
+    directions = _gap_queries(state, topics, variants, index, focus)
     current = [(q, ranked(q)) for q in variants]
     breadth = [(q, ranked(q)) for q in directions]
     exploration = [('Related continuation', [(i,1) for i,c in enumerate(candidates) if c['continuation']])]
@@ -392,9 +426,31 @@ def _preview(state, store, plan, marks, row, chosen, slot, query, limit):
     return candidate
 
 
+def _preview_order(ranking, candidates, originals, chosen, recent_sources):
+    """Reuse novelty against saved originals, but compare with this offer on every pass."""
+    from .coverage import overlap
+
+    for index, _ in ranking:
+        row = candidates[index]
+        if 'novelty' not in row:
+            row['novelty'] = 1 - overlap(row['text'], originals)
+
+    def order(item):
+        index, score = item
+        row = candidates[index]
+        duplicate = row['novelty'] < .5
+        similar = overlap(row['text'], [s['text'] for c in chosen for s in c['spans']]) > .7
+        return (
+            duplicate, similar, row['source_id'] in {c['source_id'] for c in chosen},
+            row['source_id'] in recent_sources, not row['unread'], -score, -row['novelty'], index,
+        )
+
+    return sorted(ranking, key=order)
+
+
 def _allocate_previews(state, store, plan, cache, pools, max_chars):
     """Allocate the shared character and source limits across ranked slots."""
-    from .coverage import normalized, overlap
+    from .coverage import normalized
 
     candidates = cache.candidates
     known_texts = cache.known_texts
@@ -408,19 +464,10 @@ def _allocate_previews(state, store, plan, cache, pools, max_chars):
     def offer(slot, groups, allowance):
         nonlocal remaining
         for query, ranking in groups:
-            for index,_ in ranking:
+            ordered = _preview_order(ranking, candidates, originals, chosen, recent_sources)
+            for index, _ in ordered:
                 row = candidates[index]
-                if 'novelty' not in row:
-                    row['novelty'] = 1-overlap(row['text'], originals)
-            def order(item):
-                index,score = item
-                row = candidates[index]
-                duplicate = row['novelty'] < .5
-                similar = overlap(row['text'], [s['text'] for c in chosen for s in c['spans']]) > .7
-                return (duplicate, similar, row['source_id'] in {c['source_id'] for c in chosen},
-                        row['source_id'] in recent_sources, not row['unread'], -score, -row['novelty'], index)
-            for index,_ in sorted(ranking, key=order):
-                row = candidates[index]; sid = row['source_id']
+                sid = row['source_id']
                 location = (sid,row['block'],row['start'],row['end'])
                 if (location in locations or len(row['text']) > min(allowance,remaining)
                         or any(c['source_id']==sid and s['block']==row['block']
@@ -433,9 +480,11 @@ def _allocate_previews(state, store, plan, cache, pools, max_chars):
                     continue
                 candidate = _preview(state, store, plan, cache.marks, row, chosen, slot, query,
                                      min(allowance,remaining))
-                chosen.append(candidate); locations.add(location)
+                chosen.append(candidate)
+                locations.add(location)
                 known_texts.append(normalized(row['text']))
-                if sid not in state.data['read_sources']: new_sources.add(sid)
+                if sid not in state.data['read_sources']:
+                    new_sources.add(sid)
                 remaining -= sum(len(s['text']) for s in candidate['spans'])
                 return True
         return False

@@ -204,10 +204,34 @@ def review_before_finish(state, issues, *, gaps=(), selected=None):
     return feedback
 
 
-def delivered_checks(checks, selected, *, state=None):
-    """Validate located citations against delivered intervals, without a model."""
+def _citation_delivered(ref, check, delivered, state):
+    """Check source membership, version, interval coverage and optional presentation ID."""
     from .reading import unread_ranges
 
+    if not isinstance(ref, dict) or not isinstance(ref.get('source_id'), str):
+        return False
+    sid = ref['source_id']
+    entry = delivered.get(sid)
+    if not entry or sid not in check['source_ids']:
+        return False
+    block, start, end = (ref.get(k) for k in ('block', 'start', 'end'))
+    ranges = selection_ranges(state, entry) if state is not None else entry.get('ranges', [])
+    if not (
+        ref.get('version', entry['version']) == entry['version']
+        and all(type(v) is int for v in (block, start, end))
+        and 0 <= start < end
+        and not any(unread_ranges(block, start, end, ranges))
+    ):
+        return False
+    if state is not None and 'passage_id' in ref:
+        from .inspection import passage_id_covers
+
+        return passage_id_covers(state, ref['passage_id'], sid, entry['version'], block, start, end)
+    return True
+
+
+def delivered_checks(checks, selected, *, state=None):
+    """Validate located citations against delivered intervals, without a model."""
     delivered = {e['source_id']: e for e in selected}
     result, issues = [], []
     for original in checks:
@@ -225,30 +249,8 @@ def delivered_checks(checks, selected, *, state=None):
         else:
             valid = bool(refs)
             for ref in refs:
-                entry = (
-                    delivered.get(ref['source_id'], {})
-                    if isinstance(ref, dict) and isinstance(ref.get('source_id'), str)
-                    else {}
-                )
-                if not entry or ref['source_id'] not in check['source_ids']:
+                if not _citation_delivered(ref, check, delivered, state):
                     missing_refs.append(ref)
-                    continue
-                b, a, z = (ref.get(k) for k in ('block', 'start', 'end'))
-                ranges = selection_ranges(state, entry) if state is not None else entry.get('ranges', [])
-                if not (
-                    ref.get('version', entry['version']) == entry['version']
-                    and all(type(v) is int for v in (b, a, z))
-                    and 0 <= a < z
-                    and not any(unread_ranges(b, a, z, ranges))
-                ):
-                    missing_refs.append(ref)
-                elif state is not None and 'passage_id' in ref:
-                    from .inspection import passage_id_covers
-
-                    if not passage_id_covers(
-                        state, ref['passage_id'], ref['source_id'], entry['version'], b, a, z
-                    ):
-                        missing_refs.append(ref)
             valid = valid and not missing_refs
             check['citation_status'] = 'delivered' if valid else 'not_delivered'
         if not valid:

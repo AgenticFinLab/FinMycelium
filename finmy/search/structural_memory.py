@@ -27,25 +27,32 @@ def links(data, rid):
             'source':list(dict.fromkeys(a['source_id'] for a in row.get('attempts',[]) if a.get('source_id')))}
 
 
-def rank(state, kind, records, query, *, linked=True):
+def _retrieval_records(state, kind, records):
+    """Attach each evidence span to the original from its own source version."""
     from .memory import _searchable
     rows = []
     docs = {}
-    for mid,r in records.items():
-        metadata={'kind':kind}
-        text=_searchable(kind,r)
+    for mid, record in records.items():
+        metadata = {'kind': kind}
+        text = _searchable(kind, record)
         if kind == 'evidence':
             from .sources import SourceStore
-            location=r['location']; sid,version=location['source_id'],location['version']
-            key=(sid,version)
+            location = record['location']
+            sid, version = location['source_id'], location['version']
+            key = (sid, version)
             if key not in docs:
-                docs[key]=SourceStore(state).document(sid,version)
-            original=docs[key]['blocks'][location['block']]['text'][location['start']:location['end']]
-            text=original+'\n'+text
+                docs[key] = SourceStore(state).document(sid, version)
+            original = docs[key]['blocks'][location['block']]['text'][location['start']:location['end']]
+            text = original + '\n' + text
             metadata.update(location)
         elif kind == 'source':
-            metadata.update(source_id=mid,version=r.get('version'))
-        rows.append(RetrievalRecord(mid,text,metadata))
+            metadata.update(source_id=mid, version=record.get('version'))
+        rows.append(RetrievalRecord(mid, text, metadata))
+    return rows
+
+
+def rank(state, kind, records, query, *, linked=True):
+    rows = _retrieval_records(state, kind, records)
     direct = links(state.data,state.data.get('active_research_direction')).get(kind,[]) if linked else []
     components = [DirectLinkRetriever(rows),GrepRetriever(rows),BM25Retriever(rows)]
     trace = getattr(state, '_rank_trace', None)

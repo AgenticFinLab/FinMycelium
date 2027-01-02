@@ -46,10 +46,8 @@ class Decision:
         return bool(self.reason)
 
 
-def evaluate(state, *, finalize=False) -> Decision:
-    """The saved trigger and hard budget have priority over soft stops."""
-    remaining_model = state.config.max_model_calls - state.data['usage']['model']
-    gain_enabled = research_gain.enabled(state)
+def _stop_reason(state, remaining_model, gain_enabled, finalize):
+    """Determine the trigger before considering the recovery window."""
     stalled = (
         not gain_enabled
         and state.data.get('research_progress', {}).get('consecutive_no_gain', 0) >= NO_PROGRESS_LIMIT
@@ -67,6 +65,14 @@ def evaluate(state, *, finalize=False) -> Decision:
             finalization_reason = 'no_reading_progress'
         else:
             finalization_reason = 'context_limit' if finalize else None
+    return finalization_reason
+
+
+def evaluate(state, *, finalize=False) -> Decision:
+    """The saved trigger and hard budget have priority over soft stops."""
+    remaining_model = state.config.max_model_calls - state.data['usage']['model']
+    gain_enabled = research_gain.enabled(state)
+    finalization_reason = _stop_reason(state, remaining_model, gain_enabled, finalize)
     recovery_steps = source_recovery_steps(state)
     if finalization_reason in SOFT_FINALIZATION and (recovery_steps or pending_review_available(state)):
         finalization_reason = 'context_limit' if finalize else None

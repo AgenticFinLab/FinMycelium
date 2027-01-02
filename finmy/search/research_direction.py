@@ -36,21 +36,8 @@ def question(action):
     return action.get('question') or action.get('gap') or action.get('query') or ''
 
 
-def find_direction(state, action):
-    """Reuse stable identity, explicit question aliases, or conservative lexical links.
-
-    No automatic fact merging. Different dates/negations remain separate checks.
-    Source-only fallback is limited to a near-repeat query or a cursor continuation.
-    """
-    rows = ledger(state)
-    explicit = action.get('direction_id')
-    if explicit is not None and (not isinstance(explicit, str) or explicit not in rows):
-        raise ValueError('direction_id must name an existing research direction')
-    label = action.get('direction_label')
-    if label is not None and (not isinstance(label, str) or not label.strip() or len(label) > 240):
-        raise ValueError('direction_label must be nonempty text, at most 240 characters')
-    q = question(action)
-    sid = source_id(state, action)
+def _match_direction(state, rows, action, explicit, q, sid):
+    """Exact aliases outrank an explicit direction. Otherwise respect explicit selection."""
     aliases = {q}
     for c in state.data.get('fact_checks', []):
         names = {c['question'], *c.get('replaces', [])}
@@ -75,31 +62,38 @@ def find_direction(state, action):
     # A familiar exact question cannot be made new merely by changing its label.
     exact = [x for x in candidates if x[0] == 2.0]
     rid = max(exact or candidates, default=(0, None))[1] if (exact or not explicit) else explicit
-    rid = rid or explicit
-    if rid is None and q:
-        from . import semantic_memory
+    return rid or explicit
 
-        # Semantic association is conservative, and only used for directions.
-        # A candidate must share lexical anchors and not contradict explicit years.
-        # No question, fact, evidence or path ID is ever merged here.
-        years = lambda t: set(re.findall(r'\b(?:18|19|20)\d{2}\b', t))
-        for candidate, score in semantic_memory.related_directions(state, q, rows):
-            old = rows[candidate]
-            anchors = [old['label'], *old.get('questions', [])]
-            compatible = [t for t in anchors if not (years(t) and years(q) and years(t).isdisjoint(years(q)))]
-            if score >= 0.85 and any(
-                similarity(q, t) >= 0.18 and len(terms(q) & terms(t)) >= 2 for t in compatible
-            ):
-                rid = candidate
-                state.trace(
-                    dict(
-                        action='semantic_direction_association',
-                        direction_id=rid,
-                        score=round(score, 5),
-                        question=q[:240],
-                    )
+
+def _semantic_direction(state, rows, q):
+    from . import semantic_memory
+
+    # Semantic association is conservative, and only used for directions.
+    # A candidate must share lexical anchors and not contradict explicit years.
+    # No question, fact, evidence or path ID is ever merged here.
+    years = lambda t: set(re.findall(r'\b(?:18|19|20)\d{2}\b', t))
+    for candidate, score in semantic_memory.related_directions(state, q, rows):
+        old = rows[candidate]
+        anchors = [old['label'], *old.get('questions', [])]
+        compatible = [t for t in anchors if not (years(t) and years(q) and years(t).isdisjoint(years(q)))]
+        if score >= 0.85 and any(
+            similarity(q, t) >= 0.18 and len(terms(q) & terms(t)) >= 2 for t in compatible
+        ):
+            rid = candidate
+            state.trace(
+                dict(
+                    action='semantic_direction_association',
+                    direction_id=rid,
+                    score=round(score, 5),
+                    question=q[:240],
                 )
-                break
+            )
+            return rid
+    return None
+
+
+def _register_question(rows, rid, label, q, sid):
+    """Create the direction on demand and retain each distinct intent once."""
     if rid is None:
         name = label or q or ('Read ' + str(sid))
         rid = 'R-' + sha256(name.encode()).hexdigest()[:16]
@@ -111,6 +105,27 @@ def find_direction(state, action):
     if q and q not in row['questions']:
         row['questions'].append(q)
     return rid, row
+
+
+def find_direction(state, action):
+    """Reuse stable identity, explicit question aliases, or conservative lexical links.
+
+    No automatic fact merging. Different dates/negations remain separate checks.
+    Source-only fallback is limited to a near-repeat query or a cursor continuation.
+    """
+    rows = ledger(state)
+    explicit = action.get('direction_id')
+    if explicit is not None and (not isinstance(explicit, str) or explicit not in rows):
+        raise ValueError('direction_id must name an existing research direction')
+    label = action.get('direction_label')
+    if label is not None and (not isinstance(label, str) or not label.strip() or len(label) > 240):
+        raise ValueError('direction_label must be nonempty text, at most 240 characters')
+    q = question(action)
+    sid = source_id(state, action)
+    rid = _match_direction(state, rows, action, explicit, q, sid)
+    if rid is None and q:
+        rid = _semantic_direction(state, rows, q)
+    return _register_question(rows, rid, label, q, sid)
 
 
 def query_signature(q):
@@ -217,16 +232,19 @@ def view(state, limit=10):
     )
 
 
+def _path_feedback(state, action, rid, row):
+    if state.config.research_direction.get('version') == 'v2':
+        from .research_path import guard as path_guard
+
+        return path_guard(state, action)
+    return guard(state, action, rid, row)
+
+
 def execute_research(state, action, operation):
     if not getattr(state.config, 'research_direction', {}).get('enabled', False):
         return operation()
     rid, row = find_direction(state, action)
-    if state.config.research_direction.get('version') == 'v2':
-        from .research_path import guard as path_guard
-
-        feedback = path_guard(state, action)
-    else:
-        feedback = guard(state, action, rid, row)
+    feedback = _path_feedback(state, action, rid, row)
     if feedback:
         state.trace(dict(action='direction_path_deferred', direction_id=rid, operation=action['action']))
         return feedback

@@ -96,17 +96,9 @@ def _question_activity(state, check):
     return len(history), len(failures)
 
 
-def _question_workspace(state, *, finalizing=False):
+def _ordered_questions(state, data, active_q):
     from .memory import fact_memory_id
 
-    data = state.data
-    rid = data.get('active_research_direction')
-    row = data.get('research_directions', {}).get(rid, {})
-    attempts = research_path.attempts(state)
-    last = attempts[-1][1] if attempts else {}
-    intent = last.get('question') or (row.get('questions') or [None])[-1]
-    active = _check(state, intent)
-    active_q = active['question'] if active else None
     opened, deferred = [], []
     for c in data.get('fact_checks', []):
         if c['status'] == 'supported':
@@ -134,21 +126,14 @@ def _question_workspace(state, *, finalizing=False):
             c['question_id'] != (fact_memory_id(active_q) if active_q else None),
         )
     )
+    return opened, deferred
+
+
+def _question_frontier(state, data, rid, active_q, finalizing):
+    opened, deferred = _ordered_questions(state, data, active_q)
     frontier = dict(open_questions=opened, deferred_questions=deferred, deferred_count=len(deferred))
     if not finalizing:
-        paths = research_path.workspace(state, limit=None)['paths']
-        frontier['paths'] = [
-            dict(
-                path_id=p['path_id'],
-                source_ids=p['source_ids'],
-                query=p['query'],
-                status=p['status'],
-                consecutive_no_gain=p['consecutive_no_gain'],
-                cumulative_rejections=p.get('cumulative_rejections', 0),
-            )
-            for p in paths
-            if rid in p['direction_ids'] or p['status'] == 'exhausted'
-        ]
+        frontier['paths'] = research_path.frontier_paths(state, rid)
         frontier['instruction'] = (
             'Choose the next action for its expected material contribution to the ORIGINAL task. '
             'question is a research intent; only explicit fact_checks create durable factual gaps. '
@@ -160,6 +145,22 @@ def _question_workspace(state, *, finalizing=False):
             'Consider other important gaps; finish with honest gaps when further material gain is unlikely. '
             'Directions are navigation metadata, not required action fields.'
         )
+    return frontier
+
+
+def _question_workspace(state, *, finalizing=False):
+    from .memory import fact_memory_id
+
+    data = state.data
+    rid = data.get('active_research_direction')
+    row = data.get('research_directions', {}).get(rid, {})
+    attempts = research_path.attempts(state)
+    last = attempts[-1][1] if attempts else {}
+    intent = last.get('question') or (row.get('questions') or [None])[-1]
+    active = _check(state, intent)
+    active_q = active['question'] if active else None
+    frontier = _question_frontier(state, data, rid, active_q, finalizing)
+
     from . import research_gain
 
     linked = set(links(data, rid)['fact']) if rid else set()
@@ -201,6 +202,45 @@ def question_attempts(state, check):
     ]
 
 
+def _question_step(state, check, checks, cached_candidates, query_read_feedback):
+    """Suggest one usable cached passage or the first targeted search."""
+    question = check['question']
+    attempts = question_attempts(state, check)
+    candidates = cached_candidates(
+        state, dict(question=question, fact_checks=checks), max_chars=min(1600, state.config.max_read_chars)
+    )
+    candidate = next(
+        (
+            c
+            for c in candidates
+            if not query_read_feedback(state, c['source_id'], question, question=question)
+        ),
+        None,
+    )
+    if candidate:
+        span = candidate['spans'][-1]
+        return dict(
+            question=question,
+            remedy='read_source'
+            if candidate['reading_status'] == 'cached_unread'
+            else 'review_passage',
+            source=candidate['source_id'],
+            version=candidate['version'],
+            location=dict(block=span['block'], offset=span['start']),
+            reason='Check this candidate against the question; cite useful shown support in fact_checks.',
+        )
+    if not any(a['action'] == 'search' for a in attempts) and (
+        state.data['usage']['search'] < state.config.max_search_requests
+        and len(state.data['read_sources']) < state.config.max_read_sources
+    ):
+        return dict(
+            question=question,
+            remedy='search',
+            reason='No usable cached match; this task question has no recorded targeted search.',
+        )
+    return None
+
+
 def research_steps(state, checks=None):
     """One question-driven route for ordinary decisions and a proposed finish.
 
@@ -225,44 +265,9 @@ def research_steps(state, checks=None):
             {check['question'], *check.get('replaces', [])}
         ):
             continue
-        question = check['question']
-        attempts = question_attempts(state, check)
-        candidates = cached_candidates(
-            state, dict(question=question, fact_checks=checks), max_chars=min(1600, state.config.max_read_chars)
-        )
-        candidate = next(
-            (
-                c
-                for c in candidates
-                if not query_read_feedback(state, c['source_id'], question, question=question)
-            ),
-            None,
-        )
-        if candidate:
-            span = candidate['spans'][-1]
-            steps.append(
-                dict(
-                    question=question,
-                    remedy='read_source'
-                    if candidate['reading_status'] == 'cached_unread'
-                    else 'review_passage',
-                    source=candidate['source_id'],
-                    version=candidate['version'],
-                    location=dict(block=span['block'], offset=span['start']),
-                    reason='Check this candidate against the question; cite useful shown support in fact_checks.',
-                )
-            )
-        elif not any(a['action'] == 'search' for a in attempts) and (
-            state.data['usage']['search'] < state.config.max_search_requests
-            and len(state.data['read_sources']) < state.config.max_read_sources
-        ):
-            steps.append(
-                dict(
-                    question=question,
-                    remedy='search',
-                    reason='No usable cached match; this task question has no recorded targeted search.',
-                )
-            )
+        step = _question_step(state, check, checks, cached_candidates, query_read_feedback)
+        if step is not None:
+            steps.append(step)
         if len(steps) == MAX_RESEARCH_STEPS:
             break
     return steps

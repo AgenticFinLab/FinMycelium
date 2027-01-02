@@ -116,8 +116,32 @@ def _parse_failure(config, sid, entry, doc, ocr_feedback):
     )
 
 
+def _record_query_progress(entry, doc, spans, reading):
+    from .reading import read_coverage
+
+    ranges = entry.setdefault('read_ranges', [])
+    for span in spans:
+        record = dict(version=doc['version'], **{k: span[k] for k in ('block', 'start', 'end')})
+        if record not in ranges:
+            ranges.append(record)
+    saved_chars, read_chars = read_coverage(doc, ranges)
+    at_end = bool(saved_chars) and read_chars == saved_chars
+    previous = entry.get('read_progress', {})
+    if (
+        'preview_location' not in reading
+        and previous.get('version') == doc['version']
+        and previous.get('preview_location')
+    ):
+        reading['preview_location'] = previous['preview_location']
+    # Query windows can be disjoint; they do not have a sequential next cursor.
+    entry['read_progress'] = dict(
+        version=doc['version'], next_location=None, at_end_of_saved_text=at_end, **reading
+    )
+    return at_end
+
+
 def _query_read(store, sid, entry, doc, query, mode, reading_mode, ocr_feedback):
-    from .reading import read_coverage, targeted_spans
+    from .reading import targeted_spans
 
     if store.state.config.retrieval.get('mode', 'topic') != 'topic':
         from .metadata import source_metadata
@@ -149,24 +173,7 @@ def _query_read(store, sid, entry, doc, query, mode, reading_mode, ocr_feedback)
             spans = section_spans(doc, spans, store.state.config.max_read_chars, entry.get('read_ranges', []))
             mode = 'section'
         reading['adaptive_mode'] = mode
-    ranges = entry.setdefault('read_ranges', [])
-    for span in spans:
-        record = dict(version=doc['version'], **{k: span[k] for k in ('block', 'start', 'end')})
-        if record not in ranges:
-            ranges.append(record)
-    saved_chars, read_chars = read_coverage(doc, ranges)
-    at_end = bool(saved_chars) and read_chars == saved_chars
-    previous = entry.get('read_progress', {})
-    if (
-        'preview_location' not in reading
-        and previous.get('version') == doc['version']
-        and previous.get('preview_location')
-    ):
-        reading['preview_location'] = previous['preview_location']
-    # Query windows can be disjoint; they do not have a sequential next cursor.
-    entry['read_progress'] = dict(
-        version=doc['version'], next_location=None, at_end_of_saved_text=at_end, **reading
-    )
+    at_end = _record_query_progress(entry, doc, spans, reading)
     store.state.save()
     for span in spans:
         span['read_location'] = dict(block=span['block'], offset=span['start'])
@@ -182,14 +189,8 @@ def _query_read(store, sid, entry, doc, query, mode, reading_mode, ocr_feedback)
     )
 
 
-def _cursor_read(state, sid, entry, doc, block, offset, original_query, mode, ocr_feedback):
-    blocks = doc['blocks']
-    if block > len(blocks) or (block == len(blocks) and offset):
-        raise ValueError('Unknown block')
-    if blocks and (block == len(blocks) or (block == len(blocks) - 1 and offset == len(blocks[-1]['text']))):
-        raise ValueError('End of saved text: choose an earlier location to reread, another source, or finish')
-    requested_location = dict(block=block, offset=offset)
-    remaining, spans = state.config.max_read_chars, []
+def _cursor_spans(blocks, block, offset, remaining):
+    spans = []
     while block < len(blocks) and remaining:
         text = blocks[block]['text']
         if offset > len(text):
@@ -209,6 +210,17 @@ def _cursor_read(state, sid, entry, doc, block, offset, original_query, mode, oc
             block, offset = block + 1, 0
         else:
             offset = end
+    return spans, block, offset
+
+
+def _cursor_read(state, sid, entry, doc, block, offset, original_query, mode, ocr_feedback):
+    blocks = doc['blocks']
+    if block > len(blocks) or (block == len(blocks) and offset):
+        raise ValueError('Unknown block')
+    if blocks and (block == len(blocks) or (block == len(blocks) - 1 and offset == len(blocks[-1]['text']))):
+        raise ValueError('End of saved text: choose an earlier location to reread, another source, or finish')
+    requested_location = dict(block=block, offset=offset)
+    spans, block, offset = _cursor_spans(blocks, block, offset, state.config.max_read_chars)
     result = dict(
         source_id=sid,
         version=doc['version'],

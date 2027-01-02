@@ -152,6 +152,19 @@ def _doc_terms(text):
     return terms(text) - _DOC_NOISE
 
 
+def _same_document_variant(provider, q, kinds, years):
+    if provider != 'baidu' or not re.search(r'[\u3400-\u9fff]', q):
+        return False
+    cues = {'letter': r'股东信|致股东|股东书信', 'report': r'年报|年度报告|财报',
+            'transcript': r'逐字稿|实录', 'interview': r'采访|访谈',
+            'filing': r'监管申报|申报文件', 'agreement': r'协议|合同',
+            'announcement': r'公告', '10k': r'10[ -]?k', '10q': r'10[ -]?q',
+            '8k': r'8[ -]?k', '13f': r'13[ -]?f'}
+    seen_types = {kind for kind, pattern in cues.items() if re.search(pattern, q, re.I)}
+    return bool(seen_types and seen_types <= kinds and all(y in q for y in years)
+                and not re.search(r'完整版|新版本|修订版|不同版本|附录|附件|首次公开|原始文件', q))
+
+
 def _cross_tool_guard(state, action):
     """A web search for an exhausted saved document is not a new evidence route.
 
@@ -210,16 +223,8 @@ def _cross_tool_guard(state, action):
         def same_variant(provider, q):
             if repeats(q):
                 return True
-            if provider != 'baidu' or not re.search(r'[\u3400-\u9fff]', q):
-                return False
-            cues = {'letter': r'股东信|致股东|股东书信', 'report': r'年报|年度报告|财报',
-                    'transcript': r'逐字稿|实录', 'interview': r'采访|访谈',
-                    'filing': r'监管申报|申报文件', 'agreement': r'协议|合同',
-                    'announcement': r'公告', '10k': r'10[ -]?k', '10q': r'10[ -]?q',
-                    '8k': r'8[ -]?k', '13f': r'13[ -]?f'}
-            seen_types = {kind for kind, pattern in cues.items() if re.search(pattern, q, re.I)}
-            return bool(seen_types and seen_types <= kinds and all(y in q for y in years)
-                        and not re.search(r'完整版|新版本|修订版|不同版本|附录|附件|首次公开|原始文件', q))
+            return _same_document_variant(provider, q, kinds, years)
+
         if not all(same_variant(p, q) for p, q in action.get('provider_queries', {}).items()):
             continue
         return _blocked(rows, siblings, 'Search repeats an exhausted cached-document route; seek an independent source or a concrete new clue')
@@ -227,18 +232,29 @@ def _cross_tool_guard(state, action):
 
 
 def guard(state, action):
-    if action['action']=='search':
-        cross = _cross_tool_guard(state, action)
-        if cross:
-            return cross
-        # Exact normalized query + provider overrides across all directions.
-        rows = [a for _,a in attempts(state) if a['operation']=='search' and
-                terms(a.get('query','')) == terms(action.get('query','')) and
-                a.get('provider_queries',{}) == action.get('provider_queries',{})]
-        if streak(rows) >= STALL and not any(a.get('outcome')=='new_lead' for a in rows[-STALL:]):
-            return _blocked(rows,[], 'Repeated search without new leads')
-        return None
-    sid = source_id(state,action)
+    if action['action'] == 'search':
+        return _guard_search(state, action)
+    return _guard_read(state, action)
+
+
+def _guard_search(state, action):
+    cross = _cross_tool_guard(state, action)
+    if cross:
+        return cross
+    # Exact normalized query + provider overrides across all directions.
+    rows = [
+        a for _, a in attempts(state)
+        if a['operation'] == 'search'
+        and terms(a.get('query', '')) == terms(action.get('query', ''))
+        and a.get('provider_queries', {}) == action.get('provider_queries', {})
+    ]
+    if streak(rows) >= STALL and not any(a.get('outcome') == 'new_lead' for a in rows[-STALL:]):
+        return _blocked(rows, [], 'Repeated search without new leads')
+    return None
+
+
+def _guard_read(state, action):
+    sid = source_id(state, action)
     entry = state.data['sources'].get(sid,{})
     if not entry.get('version') or entry.get('status') not in ('success','partial'):
         return None  # acquisition/changed body remains an available path
@@ -279,6 +295,25 @@ def _blocked(rows,siblings,reason):
                      'This is not a claim that the fact is absent.')
 
 
+def _rejection_id(rows, pid, op, versions, probe, action):
+    """Reuse the first matching path even when the proposed ID has changed."""
+    for key, row in rows.items():
+        if row['operation'] != op:
+            continue
+        if op == 'search':
+            matches = (
+                terms(row['query']) == terms(probe['query'])
+                and row.get('provider_queries', {}) == action.get('provider_queries', {})
+            )
+        else:
+            matches = (
+                any(versions.get(s) == v for s, v in row['versions'].items() if s in versions)
+                and _matches(row, probe)
+            )
+        if matches or (key == pid and (op == 'search' or versions == row['versions'])):
+            return key
+    return pid
+
 
 def record_rejection(state, action, blocked):
     """Persist rejected path attempts independently of intervening legal actions.
@@ -302,18 +337,7 @@ def record_rejection(state, action, blocked):
     pid = blocked.get('path_id')
     if not pid:
         return blocked
-    for key, row in rows.items():
-        if row['operation'] != op:
-            continue
-        if op == 'search':
-            matches = (terms(row['query']) == terms(probe['query']) and
-                       row.get('provider_queries',{}) == action.get('provider_queries',{}))
-        else:
-            matches = (any(versions.get(s) == v for s,v in row['versions'].items() if s in versions)
-                       and _matches(row, probe))
-        if matches or (key == pid and (op == 'search' or versions == row['versions'])):
-            pid = key
-            break
+    pid = _rejection_id(rows, pid, op, versions, probe, action)
     row = rows.setdefault(pid, dict(path_id=pid, operation=op, query=probe['query'],
         location=probe['location'], provider_queries=action.get('provider_queries',{}), versions=versions,
         rejected_attempts=0, last_call=None, attempts=[]))
@@ -330,6 +354,7 @@ def record_rejection(state, action, blocked):
     state.trace(dict(action='path_rejection_recorded', path_id=pid, rejected_attempts=row['rejected_attempts']))
     state.save()
     return dict(blocked,path_id=pid,cumulative_rejections=row['rejected_attempts'])
+
 
 def workspace(state, limit=12):
     """Bounded model-facing path view; full original history is recallable."""
@@ -372,3 +397,20 @@ def workspace(state, limit=12):
             p['cumulative_rejections'] = sum(r['rejected_attempts'] for r in matches)
     items.sort(key=lambda p:(p['status']!='exhausted',-p['consecutive_no_gain'],-p['attempts'],p['path_id']))
     return dict(total=len(items),paths=items[:limit])
+
+
+def frontier_paths(state, rid):
+    """Project active and exhausted paths in workspace order, without the display limit."""
+    paths = workspace(state, limit=None)['paths']
+    return [
+        dict(
+            path_id=p['path_id'],
+            source_ids=p['source_ids'],
+            query=p['query'],
+            status=p['status'],
+            consecutive_no_gain=p['consecutive_no_gain'],
+            cumulative_rejections=p.get('cumulative_rejections', 0),
+        )
+        for p in paths
+        if rid in p['direction_ids'] or p['status'] == 'exhausted'
+    ]

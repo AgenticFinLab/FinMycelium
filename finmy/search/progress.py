@@ -7,6 +7,34 @@ from .policy_limits import NO_PROGRESS_WARNING as NO_PROGRESS_WARNING
 from .policy_limits import QUERY_READ_HISTORY
 
 
+def _similar_query(query, previous_query, current, previous):
+    """Numeric and negative qualifiers must agree before lexical overlap counts."""
+    numbers = [
+        {Decimal(n.replace(',', '')) for n in re.findall(r'\d+(?:,\d{3})*(?:\.\d+)?', q)}
+        for q in (query, previous_query)
+    ]
+    negation = [
+        bool(re.search(r"\b(?:not|no|never|without|unless|only)\b|n['’]t\b|不|未|无", q, re.I))
+        for q in (query, previous_query)
+    ]
+    return (
+        numbers[0] == numbers[1] and negation[0] == negation[1]
+        and len(current & previous) / max(1, len(current | previous)) >= .55
+    )
+
+
+def _has_new_mark(state, sid, attempt):
+    added = [
+        p for p in state.data.get('priority_passages', [])
+        if p['source_id'] == sid and p['version'] == attempt['version']
+        and [p['block'], p['start'], p['end']] not in attempt['marks']
+    ]
+    return any(
+        p['block'] == span['block'] and p['start'] < span['end'] and p['end'] > span['start']
+        for p in added for span in attempt['ranges']
+    )
+
+
 def query_read_feedback(state, sid, query, *, question=None):
     """Block a third similar read when neither preceding read gained a mark."""
     from .budget import tokens
@@ -14,7 +42,10 @@ def query_read_feedback(state, sid, query, *, question=None):
 
     entry = state.data['sources'][sid]
     aliases = {word: min(group) for group in SYNONYMS for word in group}
-    terms = lambda text: {aliases.get(word, word) for word in tokens(text)}
+
+    def terms(text):
+        return {aliases.get(word, word) for word in tokens(text)}
+
     current = terms(query)
     attempts = entry.get('query_read_attempts', [])
     failed = []
@@ -22,23 +53,13 @@ def query_read_feedback(state, sid, query, *, question=None):
     for attempt in reversed(attempts):
         if attempt['version'] != entry.get('version'):
             continue
-        previous = terms(attempt['query'])
-        numbers = [{Decimal(n.replace(',', '')) for n in re.findall(r'\d+(?:,\d{3})*(?:\.\d+)?', q)}
-                   for q in (query, attempt['query'])]
-        negation = [bool(re.search(r'\b(?:not|no|never|without|unless|only)\b|n[\'’]t\b|不|未|无', q, re.I))
-                    for q in (query, attempt['query'])]
-        if (numbers[0] != numbers[1] or negation[0] != negation[1]
-                or len(current & previous) / max(1, len(current | previous)) < .55):
+        if not _similar_query(query, attempt['query'], current, terms(attempt['query'])):
             continue
         locations = {(r['block'], r['start'], r['end']) for r in attempt['ranges']}
         if failed and locations != repeated_locations:
             break  # A different returned location is still exploration, not a replay.
         repeated_locations = locations
-        added = [p for p in state.data.get('priority_passages', [])
-                 if p['source_id'] == sid and p['version'] == attempt['version']
-                 and [p['block'], p['start'], p['end']] not in attempt['marks']]
-        if any(p['block'] == span['block'] and p['start'] < span['end'] and p['end'] > span['start']
-               for p in added for span in attempt['ranges']):
+        if _has_new_mark(state, sid, attempt):
             break
         failed.append(attempt['query'])
     if len(failed) < QUERY_READ_HISTORY:

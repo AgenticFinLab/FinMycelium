@@ -116,19 +116,27 @@ def sentence_bounds(block, start, end):
     return start, end
 
 
-def validate_passage(state, item, *, versions=None, align=False):
-    """Keep saved coordinates exact; new annotations may complete inspected sentences."""
-    if not isinstance(item,dict):
+def _passage_fields(item):
+    """Normalize the singular fact_id alias on a copy before source validation."""
+    if not isinstance(item, dict):
         raise ValueError('Each priority passage must be an object')
     if 'fact_id' in item:
         item = dict(item)
         fact_id = item.pop('fact_id')
-        if 'fact_ids' in item and (not isinstance(item['fact_ids'],list) or fact_id not in item['fact_ids']):
+        if 'fact_ids' in item and (not isinstance(item['fact_ids'], list) or fact_id not in item['fact_ids']):
             raise ValueError('fact_id conflicts with fact_ids; use fact_ids: ["fact-key"]')
-        item.setdefault('fact_ids',[fact_id])
-    unknown = set(item)-{'source_id','version','block','start','end','passage_id','reason','fact_ids','claim_id','evidence_role','independence_key'}
+        item.setdefault('fact_ids', [fact_id])
+    unknown = set(item) - {
+        'source_id', 'version', 'block', 'start', 'end', 'passage_id', 'reason',
+        'fact_ids', 'claim_id', 'evidence_role', 'independence_key',
+    }
     if unknown:
-        raise ValueError('Unknown priority passage fields: ' + ', '.join(sorted(map(str,unknown))))
+        raise ValueError('Unknown priority passage fields: ' + ', '.join(sorted(map(str, unknown))))
+    return item
+
+
+def _inspected_location(state, item, versions, align):
+    """Verify the exact citation before extending either end to a read sentence."""
     sid = item.get('source_id')
     if not isinstance(sid,str) or sid not in state.data['sources']:
         raise ValueError('Unknown passage source')
@@ -156,12 +164,35 @@ def validate_passage(state, item, *, versions=None, align=False):
             start = left
         if not any(unread_ranges(block,end,right,ranges)):
             end = right
-    reason = item.get('reason','')
-    if not isinstance(reason,str):
+    return sid, version, block, start, end
+
+
+def validate_passage(state, item, *, versions=None, align=False):
+    """Keep saved coordinates exact; new annotations may complete inspected sentences."""
+    item = _passage_fields(item)
+    sid, version, block, start, end = _inspected_location(state, item, versions, align)
+    reason = item.get('reason', '')
+    if not isinstance(reason, str):
         raise ValueError('Passage reason must be text')
     reason = reason[:300]  # Bound the explanation, never discard or truncate the source evidence.
     from .coverage import annotation
-    return dict(source_id=sid,version=version,block=block,start=start,end=end,reason=reason, **annotation(item))
+
+    return dict(source_id=sid, version=version, block=block, start=start, end=end,
+                reason=reason, **annotation(item))
+
+
+def _merge_passage(saved, original, item):
+    """Update the first matching mark in place and keep the original list order."""
+    fields = ('source_id', 'version', 'block', 'start', 'end')
+    identity = tuple(item[k] for k in fields)
+    original_identity = identity[:3] + (original['start'], original['end'])
+    matches = [x for x in saved if tuple(x[k] for k in fields) in {identity, original_identity}]
+    if not matches:
+        saved.append(item)
+        return
+    matches[0].update(item)
+    for duplicate in matches[1:]:
+        saved.remove(duplicate)
 
 
 def record_passages(state, items):
@@ -176,18 +207,9 @@ def record_passages(state, items):
             except (ValueError,KeyError,IndexError,TypeError,OSError) as exc:
                 rejected.append(dict(index=index,reason=str(exc) if isinstance(exc,ValueError)
                                      else 'Passage cannot be resolved in the saved source'))
-    saved = state.data.setdefault('priority_passages',[])
-    for original,item in accepted:
-        identity = tuple(item[k] for k in ('source_id','version','block','start','end'))
-        original_identity = identity[:3] + (original['start'],original['end'])
-        matches = [x for x in saved if tuple(x[k] for k in
-                    ('source_id','version','block','start','end')) in {identity,original_identity}]
-        if not matches:
-            saved.append(item)
-        else:
-            matches[0].update(item)
-            for duplicate in matches[1:]:
-                saved.remove(duplicate)
+    saved = state.data.setdefault('priority_passages', [])
+    for original, item in accepted:
+        _merge_passage(saved, original, item)
     report = dict(accepted=len(accepted),rejected=rejected)
     state.data['priority_feedback'] = report
     state.trace(dict(action='priority_passages',**report))

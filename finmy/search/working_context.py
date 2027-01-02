@@ -58,6 +58,28 @@ def _passage_groups(source):
         source['saved_passage_groups'] = list(groups.values())
 
 
+def _compact_source(source):
+    """Remove duplicate annotations on the detached copy only."""
+    progress = source.get('read_progress')
+    if isinstance(progress, dict):
+        # Ranked IDs/scores are implementation diagnostics. Keep candidate
+        # locations, cursor, query, match status and all navigation hints.
+        progress.pop('ranking', None)
+        if progress.get('version') == source.get('version'):
+            progress.pop('version', None)
+    acquisition = source.get('acquisition')
+    if isinstance(acquisition, dict):
+        for key in ('started_at', 'duration_seconds', 'raw_sha256', 'artifact', 'previous_version'):
+            acquisition.pop(key, None)
+        if acquisition.get('navigation') == source.get('navigation'):
+            acquisition.pop('navigation', None)
+    # Keep both discovery clues whenever their contents differ.
+    for lead in source.get('leads', []):
+        if lead.get('summary') == lead.get('snippet'):
+            lead.pop('summary', None)
+    _passage_groups(source)
+
+
 def compact_context(context, serialize, *, system_chars, max_chars, reserve_chars=0):
     """Compact before excerpt allocation, at 75% of the existing character ceiling.
 
@@ -71,24 +93,7 @@ def compact_context(context, serialize, *, system_chars, max_chars, reserve_char
         return context
     compact = deepcopy(context)
     for source in compact.get('sources', []):
-        progress = source.get('read_progress')
-        if isinstance(progress, dict):
-            # Ranked IDs/scores are implementation diagnostics. Keep candidate
-            # locations, cursor, query, match status and all navigation hints.
-            progress.pop('ranking', None)
-            if progress.get('version') == source.get('version'):
-                progress.pop('version', None)
-        acquisition = source.get('acquisition')
-        if isinstance(acquisition, dict):
-            for key in ('started_at', 'duration_seconds', 'raw_sha256', 'artifact', 'previous_version'):
-                acquisition.pop(key, None)
-            if acquisition.get('navigation') == source.get('navigation'):
-                acquisition.pop('navigation', None)
-        # Keep both discovery clues whenever their contents differ.
-        for lead in source.get('leads', []):
-            if lead.get('summary') == lead.get('snippet'):
-                lead.pop('summary', None)
-        _passage_groups(source)
+        _compact_source(source)
     compact['context_compaction'] = dict(
         strategy='lossless_annotations_and_diagnostic_clearing',
         before_chars=before,
@@ -187,6 +192,74 @@ def build_context(state, decision: Decision, *, compact=compact_context):
     )
 
 
+def _source_summary(sid, entry, match, reviewed, questions, finalizing):
+    source = dict(
+        source_id=sid,
+        url=entry['url'],
+        title=entry['title'],
+        status=entry['status'],
+        reviewed=reviewed,
+        read_progress=entry.get('read_progress'),
+        last_read=entry.get('last_read'),
+        reading_questions_attempted=questions.get(sid, []),
+    )
+    publication = publication_metadata(entry)
+    if publication['publication_candidates']:
+        source.update(
+            published_at=publication['published_at'], publication_status=publication['publication_status']
+        )
+    source['body_available'] = bool(entry.get('version')) and entry['status'] in {'success', 'partial'}
+    source['acquisition_state'] = (
+        'obtained'
+        if source['body_available']
+        else 'access_failed'
+        if entry['status'] == 'fetch_failed'
+        else 'parse_failed'
+        if entry.get('version')
+        else 'not_attempted'
+    )
+    if match in {'mismatch', 'uncertain'}:
+        source.update(target_match=match, reviewed=False)
+        if match == 'mismatch':
+            source['body_available'] = False
+    if entry.get('document_metadata'):
+        source['navigation'] = navigation_hints(entry['document_metadata'], limit=3 if finalizing else 6)
+    if entry.get('acquisition_attempts'):
+        source['acquisition'] = list(entry['acquisition_attempts'].values())[-1]
+    return source
+
+
+def _add_source_hints(source, entry, reviewed, finalizing):
+    if not reviewed or source.get('unread_saved_chars', 0):
+        # Keep discovery hints for uncached candidates as well as cached ones.
+        # Short hints survive finalization so unresolved leads can be named;
+        # they are never treated as inspected evidence or fetched implicitly.
+        limit = 160 if finalizing else 350
+        source['leads'] = [
+            {k: str(d.get(k) or '')[:limit] for k in ('provider', 'query', 'snippet', 'summary')}
+            for d in entry['discoveries'][-1 if finalizing else -2 :]
+        ]
+    if entry.get('status') == 'fetch_failed':
+        source['fetch_error'] = entry.get('error_type', 'Acquisition failed')
+        source['acquisition_error'] = entry.get('fetch_error')
+        source['fetch_attempts'] = len(entry.get('fetch_attempts', []))
+    # Do not spend the decision context on empty optional fields or repeat
+    # a title already shown in the candidate. Full metadata stays on disk.
+    for key in ('last_read', 'reading_questions_attempted'):
+        if not source.get(key):
+            source.pop(key, None)
+    if finalizing:
+        # Finish cannot read again; visited ranges/counts already establish
+        # inspection. Cursor details need not displace final source choices.
+        source.pop('read_progress', None)
+        source.pop('last_read', None)
+    navigation = source.get('navigation', {})
+    if navigation.get('title') == source['title']:
+        navigation.pop('title', None)
+    if not navigation:
+        source.pop('navigation', None)
+
+
 def _source_catalog(state, questions, queued, located, finalizing):
     sources, documents = [], {}
     store = SourceStore(state)
@@ -195,41 +268,11 @@ def _source_catalog(state, questions, queued, located, finalizing):
         reviewed = any(
             r['version'] == entry.get('version') and r['end'] > r['start'] for r in entry.get('read_ranges', [])
         )
+        # An uncertain match keeps local coverage, even though the summary
+        # reports reviewed=False. A mismatch also rules out loading the body.
         if match == 'mismatch':
             reviewed = False
-        source = dict(
-            source_id=sid,
-            url=entry['url'],
-            title=entry['title'],
-            status=entry['status'],
-            reviewed=reviewed,
-            read_progress=entry.get('read_progress'),
-            last_read=entry.get('last_read'),
-            reading_questions_attempted=questions.get(sid, []),
-        )
-        publication = publication_metadata(entry)
-        if publication['publication_candidates']:
-            source.update(
-                published_at=publication['published_at'], publication_status=publication['publication_status']
-            )
-        source['body_available'] = bool(entry.get('version')) and entry['status'] in {'success', 'partial'}
-        source['acquisition_state'] = (
-            'obtained'
-            if source['body_available']
-            else 'access_failed'
-            if entry['status'] == 'fetch_failed'
-            else 'parse_failed'
-            if entry.get('version')
-            else 'not_attempted'
-        )
-        if match in {'mismatch', 'uncertain'}:
-            source.update(target_match=match, reviewed=False)
-            if match == 'mismatch':
-                source['body_available'] = False
-        if entry.get('document_metadata'):
-            source['navigation'] = navigation_hints(entry['document_metadata'], limit=3 if finalizing else 6)
-        if entry.get('acquisition_attempts'):
-            source['acquisition'] = list(entry['acquisition_attempts'].values())[-1]
+        source = _source_summary(sid, entry, match, reviewed, questions, finalizing)
         if reviewed or source['body_available']:
             document = store.document(sid)
             source['saved_chars'], source['read_chars'] = read_coverage(document, entry.get('read_ranges', []))
@@ -249,34 +292,7 @@ def _source_catalog(state, questions, queued, located, finalizing):
                 for p in state.data.get('priority_passages', [])
                 if p['source_id'] == sid and p['version'] == entry['version']
             ]
-        if not reviewed or source.get('unread_saved_chars', 0):
-            # Keep discovery hints for uncached candidates as well as cached ones.
-            # Short hints survive finalization so unresolved leads can be named;
-            # they are never treated as inspected evidence or fetched implicitly.
-            limit = 160 if finalizing else 350
-            source['leads'] = [
-                {k: str(d.get(k) or '')[:limit] for k in ('provider', 'query', 'snippet', 'summary')}
-                for d in entry['discoveries'][-1 if finalizing else -2 :]
-            ]
-        if entry.get('status') == 'fetch_failed':
-            source['fetch_error'] = entry.get('error_type', 'Acquisition failed')
-            source['acquisition_error'] = entry.get('fetch_error')
-            source['fetch_attempts'] = len(entry.get('fetch_attempts', []))
-        # Do not spend the decision context on empty optional fields or repeat
-        # a title already shown in the candidate. Full metadata stays on disk.
-        for key in ('last_read', 'reading_questions_attempted'):
-            if not source.get(key):
-                source.pop(key, None)
-        if finalizing:
-            # Finish cannot read again; visited ranges/counts already establish
-            # inspection. Cursor details need not displace final source choices.
-            source.pop('read_progress', None)
-            source.pop('last_read', None)
-        navigation = source.get('navigation', {})
-        if navigation.get('title') == source['title']:
-            navigation.pop('title', None)
-        if not navigation:
-            source.pop('navigation', None)
+        _add_source_hints(source, entry, reviewed, finalizing)
         sources.append(source)
 
     return sources, documents

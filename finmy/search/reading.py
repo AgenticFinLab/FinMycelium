@@ -128,6 +128,51 @@ def bound_replayed_text(entry, result, *, priority_key):
     result['spans'] = []
 
 
+def _full_saved_text(document, query, current, replay):
+    # A short notice/interview should not lose qualifications just because the
+    # query used different words. Return unread saved text, still with offsets.
+    spans = []
+    for i, block in enumerate(document['blocks']):
+        for start, end in unread_ranges(i, 0, len(block['text']), current):
+            spans.append(dict(block=i, start=start, end=end, text=block['text'][start:end],
+                              locator={k:v for k,v in block.items() if k != 'text'}))
+    cached = not spans
+    if cached and replay:
+        spans = [dict(block=i, start=0, end=len(b['text']), text=b['text'],
+                      locator={k:v for k,v in b.items() if k != 'text'})
+                 for i,b in enumerate(document['blocks']) if b['text']]
+    reading = dict(mode='full_saved_text', query=query,
+                   match_status='already_read' if cached else 'not_ranked',
+                   replayed=cached and bool(spans),
+                   note='All saved text fits one read; no lexical filtering. '
+                        'This is not full-page acquisition or factual verification; '
+                        'Already-read originals may be returned again for verification.')
+    if spans:
+        terms = set(tokens(query))
+        preview = next((s for s in spans if terms.intersection(tokens(s['text']))), spans[0])
+        reading['preview_location'] = {k:preview[k] for k in ('block', 'start', 'end')}
+    return spans, reading
+
+
+def _replay_matches(document, query, limit, current):
+    spans = []
+    # Revisit saved matches rather than sending an empty tool response. Only
+    # replay previously inspected intervals; do not claim unseen text was read.
+    candidates, _ = targeted_spans(document, query, limit, [], replay=False)
+    for candidate in candidates:
+        covered = []
+        for r in current:
+            if r['block'] != candidate['block']:
+                continue
+            start, end = max(r['start'],candidate['start']), min(r['end'],candidate['end'])
+            for left,right in unread_ranges(r['block'],start,end,covered):
+                item = dict(block=r['block'],start=left,end=right)
+                covered.append(item)
+                spans.append(dict(item,text=document['blocks'][r['block']]['text'][left:right],
+                                  locator=candidate['locator']))
+    return spans
+
+
 def targeted_spans(document, query, limit, read_ranges, *, replay=True, topic_plan=None):
     """Rank temporary text windows, then read anchors and nearby context within limit.
 
@@ -142,29 +187,7 @@ def targeted_spans(document, query, limit, read_ranges, *, replay=True, topic_pl
     current = [r for r in read_ranges if r['version'] == document['version']]
     saved_chars = sum(len(b['text']) for b in document['blocks'])
     if 0 < saved_chars <= limit:
-        # A short notice/interview should not lose qualifications just because the
-        # query used different words. Return unread saved text, still with offsets.
-        spans = []
-        for i, block in enumerate(document['blocks']):
-            for start, end in unread_ranges(i, 0, len(block['text']), current):
-                spans.append(dict(block=i, start=start, end=end, text=block['text'][start:end],
-                                  locator={k:v for k,v in block.items() if k != 'text'}))
-        cached = not spans
-        if cached and replay:
-            spans = [dict(block=i, start=0, end=len(b['text']), text=b['text'],
-                          locator={k:v for k,v in b.items() if k != 'text'})
-                     for i,b in enumerate(document['blocks']) if b['text']]
-        reading = dict(mode='full_saved_text', query=query,
-                       match_status='already_read' if cached else 'not_ranked',
-                       replayed=cached and bool(spans),
-                       note='All saved text fits one read; no lexical filtering. '
-                            'This is not full-page acquisition or factual verification; '
-                            'Already-read originals may be returned again for verification.')
-        if spans:
-            terms = set(tokens(query))
-            preview = next((s for s in spans if terms.intersection(tokens(s['text']))), spans[0])
-            reading['preview_location'] = {k:preview[k] for k in ('block', 'start', 'end')}
-        return spans, reading
+        return _full_saved_text(document, query, current, replay)
 
     windows = []
     for i, block in enumerate(document['blocks']):
@@ -226,20 +249,7 @@ def targeted_spans(document, query, limit, read_ranges, *, replay=True, topic_pl
     if preview is not None:
         reading['preview_location'] = preview
     if not spans and ranking and replay:
-        # Revisit saved matches rather than sending an empty tool response. Only
-        # replay previously inspected intervals; do not claim unseen text was read.
-        candidates, _ = targeted_spans(document, query, limit, [], replay=False)
-        for candidate in candidates:
-            covered = []
-            for r in current:
-                if r['block'] != candidate['block']:
-                    continue
-                start, end = max(r['start'],candidate['start']), min(r['end'],candidate['end'])
-                for left,right in unread_ranges(r['block'],start,end,covered):
-                    item = dict(block=r['block'],start=left,end=right)
-                    covered.append(item)
-                    spans.append(dict(item,text=document['blocks'][r['block']]['text'][left:right],
-                                      locator=candidate['locator']))
+        spans = _replay_matches(document, query, limit, current)
         reading['replayed'] = bool(spans)
         if spans:
             reading['preview_location'] = {k:spans[0][k] for k in ('block','start','end')}
