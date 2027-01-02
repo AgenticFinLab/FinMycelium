@@ -13,7 +13,7 @@ import re
 
 
 # A soft *working-window* target, not a new provider/model or read budget.
-WORKING_TARGET = 80_000
+WORKING_TARGET = 126_000
 RECALL_LIMIT = 8_000
 SOURCE_DETAILS = 4
 FACT_DETAILS = 6
